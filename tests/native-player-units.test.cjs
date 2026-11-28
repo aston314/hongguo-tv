@@ -101,8 +101,9 @@ function fixture(engine = 'webview_media3', options = {}) {
     diagnostics() { return JSON.stringify(this.diagnostic || {}); },
     bounds() {},
     begin() { this.begins++; },
+    beginPreservingPlayer() { this.preservedBegins++; },
     play(id, payload) { this.plays++; this.lastId = id; this.lastPayload = JSON.parse(payload); },
-    plays: 0, resumes: 0, stops: 0, begins: 0, pauses: 0,
+    plays: 0, resumes: 0, stops: 0, begins: 0, preservedBegins: 0, pauses: 0,
     resume() { this.resumes++; },
     pause() { this.pauses++; },
     stop() { this.stops++; },
@@ -400,6 +401,27 @@ test('manual Media3 failures keep the user preference, resume HTML5 once, and re
   assert.equal(f.bridge.plays,2);assert.notEqual(f.bridge.lastId,id);
   f.context.window.HongguoNativePlayback.event(id,'error',{kind:'decoder'});
   assert.equal(adapter.isNative(),true,'late errors must not stop the new source');
+});
+
+test('same-series manual Media3 switches preserve the player only when app.js explicitly requests it', async () => {
+  const f=fixture('webview_media3',{playbackMode:'media3'}),video=f.document.getElementById('hero-video');
+  const adapter=f.context.window.HongguoNativePlaybackAdapter;
+  video.src='/media/episode-1.mp4';video.setSourceCodec('hvc1.1.6.L186');await video.play();
+  assert.equal(f.bridge.lastPayload.video_codec,'hvc1.1.6.L186');
+  const begins=f.bridge.begins;
+  assert.equal(adapter.preservePlayerForNextSource(),true);
+  video.src='/media/episode-2.mp4';video.load();await video.play();
+  assert.equal(f.bridge.preservedBegins,1,'the source is retained once when the new media item is loaded');
+  assert.equal(f.bridge.begins,begins,'the retained player is not released at the transition boundary');
+  assert.equal(f.bridge.plays,2);
+  video.src='';
+  assert.ok(f.bridge.stops>0,'an explicit source clear still releases the native route');
+});
+
+test('automatic Media3 fallback does not opt into primary-route player retention', () => {
+  const f=fixture('webview_media3'),adapter=f.context.window.HongguoNativePlaybackAdapter;
+  assert.equal(adapter.preservePlayerForNextSource(),false);
+  assert.equal(f.bridge.preservedBegins,0);
 });
 
 test('switching an automatic Media3 fallback to manual priority keeps native audio authoritative', async () => {
