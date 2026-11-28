@@ -485,6 +485,15 @@
     if (String(value) === '1003') return '1001';
     return /^[0-9]{1,16}$/.test(String(value || '')) ? String(value) : '';
   }
+  function rememberResolvedPlaybackContentType(item, detail) {
+    var value = String(detail && detail.content_type || '');
+    if (!item || !/^[0-9]{1,16}$/.test(value) ||
+        detail.series_id && String(detail.series_id) !== String(item.series_id)) return;
+    // Launch entries (including Android TV channel cards) may contain only an
+    // ID and title. Keep the authoritative type on the feed item so the next
+    // episode's prefetch key is identical to the active playback's key.
+    item.content_type = value;
+  }
   // webOS can leave the first local Range response waiting on an upstream
   // request for several seconds. Keep that delay bounded for the TV player;
   // desktop and MPV retain their existing recovery windows.
@@ -496,6 +505,7 @@
     retryDelayMs: window.HongguoWebOS ? 1500 : 3000,
     retryWindowMs: window.HongguoWebOS ? 12000 : 0,
     maxAgeMs: window.HongguoWebOS ? 120000 : 0,
+    allowRecoveredTransient5xx: !!window.HongguoWebOS,
     fullMaxAgeMs: 110 * 60 * 1000,
     lookup: function (info, signal) {
       return getDetail(info.item, signal).then(function (detail) {
@@ -5931,6 +5941,9 @@
     var hero = document.getElementById('hero');
     var video = document.getElementById('hero-video');
     var placeholder = document.getElementById('hero-placeholder');
+    var nativeAdapter = typeof window !== 'undefined' ? window.HongguoNativePlaybackAdapter : null;
+    var preserveMedia3PlayerForEpisodeSwitch = !!(sameSeries && nativeAtSwitch &&
+      nativeAdapter && typeof nativeAdapter.primaryPlayback === 'function' && nativeAdapter.primaryPlayback());
     var mpvTransition = sameSeries && nativeAtSwitch && playbackEngineName() === 'mpv' && mpvInPlaceReplaceAvailable();
     var keepRangeFrame = sameSeries && playbackMode === 'range' && !!video.getAttribute('src') &&
       (!nativeAtSwitch || playbackEngineName() === 'mpv');
@@ -5994,6 +6007,12 @@
         updatePlaybackControls();
         return true;
       }
+      if (preserveMedia3PlayerForEpisodeSwitch) {
+        // Keep the paused Media3 item/surface alive behind the transition
+        // cover. The new item replaces it after detail and source preparation.
+        updatePlaybackControls();
+        return true;
+      }
       video.removeAttribute('src');
       video.load();
       updatePlaybackControls();
@@ -6030,6 +6049,7 @@
         var pendingCover = document.getElementById('hero-episode-cover').__episodeTarget;
         if (pendingCover && (pendingCover.series_id !== item.series_id || pendingCover.vid !== vid ||
             pendingCover.generation !== generation || pendingCover.owner !== accountEpoch)) clearEpisodeCover();
+        rememberResolvedPlaybackContentType(item, detail);
         var playing = Object.assign({}, item, detail, { start_episode: episode, vid: vid });
         activePlayback = { item: playing, episode: episode, vid: vid, position: position, generation: generation, owner: accountEpoch, started: false, stableSince: 0, lastWrite: 0, completed: false,
           episodeCoverAllowed: keepEpisodeCover,
@@ -6110,6 +6130,10 @@
           activePlayback.videoWidth = Number(data.video_width) || 0;
           activePlayback.videoHeight = Number(data.video_height) || 0;
           bindPlaybackPresentation(activePlayback, data.path);
+          if (preserveMedia3PlayerForEpisodeSwitch && nativeAdapter &&
+              typeof nativeAdapter.preservePlayerForNextSource === 'function') {
+            nativeAdapter.preservePlayerForNextSource();
+          }
           video.src = data.path;
           stageNativePlaybackStartPosition(activePlayback.position);
           playbackQuality = data.quality || '';

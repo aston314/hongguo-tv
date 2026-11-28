@@ -34,6 +34,9 @@ function fixture({failWrite=false,ready=true,engine='standard',sourceGate=null,d
     fetchData:async url=>{calls.push('source');resolverURLs.push(url);assert.match(url,/\/api\/v1\/play\/info\?/);if(sourceGate)await sourceGate.promise;if(sourceReplies&&sourceReplies.length){const reply=sourceReplies.shift();if(reply instanceof Error)throw reply;}return {path:'/media/next.mp4',quality:'720P',qualities:['720P']};}
   });
   vm.runInContext(source.match(/  function applicationHidden[^\n]+/)[0], c);
+  const contentTypeHelperStart=source.indexOf('  function playbackContentType(');
+  const contentTypeHelperEnd=source.indexOf('  // webOS can leave',contentTypeHelperStart);
+  vm.runInContext(source.slice(contentTypeHelperStart,contentTypeHelperEnd),c);
   vm.runInContext(slice('recoverPlaybackPreparation','clearRangeTransitionHint'), c);
   vm.runInContext(`
     var accountEpoch=2,feedGeneration=1,continuationGeneration=0,seasonSwitchRequest=null;
@@ -383,6 +386,49 @@ test('a completed prefetch is adopted without a second foreground resolver reque
   f.paint();f.paint();await tick();await tick();
   assert.equal(f.video.src,'/media/prefetched.mp4');
   assert.ok(!f.calls.includes('source'));
+});
+test('an ID-only home launch carries resolved content_type into next-episode prefetch handoff',async()=>{
+  const f=fixture(),launch={series_id:'9001',title:'home launch',episode_count:3,vid_list:[]};
+  f.gate.resolve();
+  f.c.feedItems=[launch];f.c.activePlayback=null;f.c.firstVid=item=>item.vid_list&&item.vid_list[0]||'';
+  f.c.getDetail=()=>Promise.resolve({series_id:'9001',title:'home launch',content_type:'1004',vid_list:['111','222','333']});
+  f.c.playFeedItem(0,1,0);
+  await settlePlayback(f,20);
+  assert.equal(launch.content_type,'1004','the resolved type is retained on the feed item');
+
+  const prepared=createPrefetch({fullMaxAgeMs:110*60*1000,
+    lookup:async()=>({series_id:'9001',vid:'222',episode:2,quality:'720P',mode:'',codec_mode:'default',
+      content_type:'1004',prefetch_mode:'full',owner:2}),
+    prepare:async()=>({path:'/media/home-prefetched.mp4',quality:'720P',mode:'full'})});
+  const active=f.c.activePlayback,keepTypes=[],consumeTypes=[];
+  prepared.maybe({item:active.item,series_id:'9001',vid:active.vid,episode:1,quality:'720P',generation:active.generation,
+    owner:2,codec_mode:'default',content_type:'1004',prefetch_mode:'full',mode:'',duration:120,position:100,
+    stable_seconds:20,started:true,active:true});
+  await tick();
+  const keepFor=prepared.keepFor,consume=prepared.consume;
+  prepared.keepFor=function(){keepTypes.push(arguments[7]);return keepFor.apply(prepared,arguments)};
+  prepared.consume=function(target){consumeTypes.push(target.content_type);return consume.call(prepared,target)};
+  f.c.episodePrefetch=prepared;f.c.effectiveEpisodePrefetchMode=()=> 'full';
+  f.c.activePlayback.started=true;
+  f.calls.length=0;f.resolverURLs.length=0;
+  f.c.playFeedItem(0,2,0);
+  await settlePlayback(f,20);
+  assert.deepEqual(keepTypes,['1004']);
+  assert.deepEqual(consumeTypes,['1004']);
+  assert.equal(f.video.src,'/media/home-prefetched.mp4');
+  assert.equal(f.resolverURLs.length,0,'the matching prefetch avoids a foreground resolver request');
+});
+test('same-series primary Media3 switches skip the intermediate source teardown',async()=>{
+  const f=fixture({native:true});
+  f.gate.resolve();
+  f.video.src='/media/current.mp4';f.c.activePlayback.started=true;
+  let preserved=false;
+  f.c.window.HongguoNativePlaybackAdapter={primaryPlayback:()=>true,preservePlayerForNextSource(){preserved=true;return true}};
+  f.c.playFeedItem(0,2,0);
+  await settlePlayback(f,20);
+  assert.equal(f.video.src,'/media/next.mp4');
+  assert.equal(f.calls.filter(value=>value==='load').length,1,'only the new source is loaded');
+  assert.equal(preserved,true,'the new source requests reuse of the existing Media3 player/surface');
 });
 test('webOS automatic continuation recovers a temporary source failure without a retry click', async () => {
   const error = Object.assign(new Error('temporary source failure'), { code: 'VIDEO_MODEL_EMPTY', status: 502 });

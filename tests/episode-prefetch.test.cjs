@@ -231,6 +231,41 @@ test('prefetch never retries throttling, Retry-After or an exhausted provider re
     p.maybe(info());await tick();now+=5000;p.maybe(info());await tick();assert.equal(attempts,1);
   }
 });
+test('webOS retries a recovered transient video-model 5xx, but keeps recovered non-5xx failures terminal',async()=>{
+  for(const error of [
+    Object.assign(Error('video model HTTP 502'),{code:'VIDEO_MODEL_HTTP',status:502,upstreamStatus:502,recoveryComplete:true}),
+    Object.assign(Error('video model HTTP 503'),{code:'VIDEO_MODEL_HTTP',status:503,upstreamStatus:503,recoveryComplete:true})
+  ]) {
+    let now=1000,attempts=0;
+    const p=create({now:()=>now,maxRetries:1,retryDelayMs:1500,allowRecoveredTransient5xx:true,lookup:async()=>target(),prepare:async()=>{
+      attempts++;
+      if(attempts===1)throw error;
+      return {path:'/recovered.mp4'};
+    }});
+    p.maybe(info());await tick();assert.equal(attempts,1);
+    now+=1500;p.maybe(info());await tick();assert.equal(attempts,2,error.message);
+    assert.equal((await p.consume(target()).promise).path,'/recovered.mp4');
+  }
+  for(const error of [
+    Object.assign(Error('video model empty'),{code:'VIDEO_MODEL_EMPTY',status:502,upstreamStatus:200,recoveryComplete:true}),
+    Object.assign(Error('video model rejected'),{code:'VIDEO_MODEL_BUSINESS',status:502,upstreamStatus:502,recoveryComplete:true}),
+    Object.assign(Error('bad request'),{code:'VIDEO_MODEL_HTTP',status:502,upstreamStatus:400,recoveryComplete:true})
+  ]) {
+    let now=1000,attempts=0;
+    const p=create({now:()=>now,maxRetries:1,retryDelayMs:1500,allowRecoveredTransient5xx:true,lookup:async()=>target(),prepare:async()=>{attempts++;throw error;}});
+    p.maybe(info());await tick();now+=1500;p.maybe(info());await tick();
+    assert.equal(attempts,1,error.message);
+  }
+});
+test('recovered transient 5xx remains terminal unless the webOS-only option is enabled',async()=>{
+  let now=1000,attempts=0;
+  const p=create({now:()=>now,maxRetries:1,retryDelayMs:1500,lookup:async()=>target(),prepare:async()=>{
+    attempts++;
+    throw Object.assign(Error('video model HTTP 502'),{code:'VIDEO_MODEL_HTTP',status:502,upstreamStatus:502,recoveryComplete:true});
+  }});
+  p.maybe(info());await tick();now+=1500;p.maybe(info());await tick();
+  assert.equal(attempts,1);
+});
 test('webOS rejects expired prefetches while other platforms keep their existing lifetime',async()=>{
   for(const maxAgeMs of [120000,0]) {
     let now=1000;

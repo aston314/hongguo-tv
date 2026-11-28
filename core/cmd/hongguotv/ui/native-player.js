@@ -21,6 +21,7 @@
   var FALLBACK_POLICY = { zeroProgressMs: 1800, firstFrameMs: 3000, preferenceTtlMs: 30 * 24 * 60 * 60 * 1000 };
   var PREFERENCE_KEY = 'hongguo.native-player.preference.v1';
   var fixedNative = false, sourceCodec = '';
+  var preserveNativePlayerNextSource = false, preserveNativePlayerForLoad = false;
   try { nativeEnabled = !!(bridge && bridge.isAvailable && bridge.isAvailable()); } catch (ignored) {}
   try { fixedNative = !!(nativeEnabled && bridge.engine && bridge.engine() === 'mpv'); } catch (ignoredEngine) {}
   function prefersPrimaryMedia3() {
@@ -298,8 +299,15 @@
     syncBounds();
     nativeDiagnosticId = diagnosticPage + '-' + loadId;
     var payload = JSON.stringify({ source: localSource(state.source), start_position: state.currentTime || 0,
-      paused: false, speed: state.playbackRate || 1, diagnostic_id: nativeDiagnosticId });
+      paused: false, speed: state.playbackRate || 1, video_codec: String(sourceCodec || '').slice(0, 256),
+      diagnostic_id: nativeDiagnosticId });
     try { nativeRequested = true; bridge.play(loadId, payload); } catch (error) { nativeRequested = false; dispatch('error', error); }
+  }
+  function beginNativeSource(id, preservePlayer) {
+    try {
+      if (preservePlayer && typeof bridge.beginPreservingPlayer === 'function') bridge.beginPreservingPlayer(id);
+      else if (bridge.begin) bridge.begin(id);
+    } catch (ignoredBegin) {}
   }
   function startNativeFallback(force, reason) {
     if (!nativeEnabled || usingNative || nativeAttempted || !state.source || !force && state.paused) return false;
@@ -395,6 +403,7 @@
     nativeRequested = false;
     nativeDiagnosticId = '';
     loadId = 'hongguo-' + (++sequence);
+    preserveNativePlayerForLoad = false;
     var wasNative = isNative();
     primaryMedia3 = prefersPrimaryMedia3();
     primaryNative = fixedNative || primaryMedia3;
@@ -419,8 +428,13 @@
     }
     if (primaryMedia3) {
       clearFallbackTimer();
+      var preservePlayer = !!(next && preserveNativePlayerNextSource);
+      preserveNativePlayerNextSource = false;
+      preserveNativePlayerForLoad = preservePlayer;
       try {
-        if (next && bridge.begin) bridge.begin(loadId);
+        // A preserving switch is finalized by proxy.load() immediately after
+        // this source assignment. Avoid clearing the same ExoPlayer twice.
+        if (next && !preservePlayer) beginNativeSource(loadId, false);
         else if (!next && wasNative && bridge.stop) bridge.stop();
       } catch (ignoredBegin) {}
       usingNative = true;
@@ -475,7 +489,11 @@
       proxy.error = null;
       state.currentTime = state.startPosition; state.duration = NaN; state.paused = true; state.ended = false; state.seeking = false;
       state.readyState = 0; state.videoWidth = 0; state.videoHeight = 0; state.seekPending = false; state.started = false;
-      try { bridge.begin(loadId); } catch (ignored) {}
+      var preservePlayer = !!(primaryMedia3 && state.source &&
+        (preserveNativePlayerForLoad || preserveNativePlayerNextSource));
+      preserveNativePlayerNextSource = false;
+      preserveNativePlayerForLoad = false;
+      beginNativeSource(loadId, preservePlayer);
       dispatch('emptied');
     },
     play: function () {
@@ -624,6 +642,12 @@
   window.HongguoNativePlaybackAdapter = {
     enabled: true,
     engine: fixedNative ? 'mpv' : primaryMedia3 ? 'media3' : 'webview_media3',
+    primaryPlayback: function () { return primaryMedia3; },
+    preservePlayerForNextSource: function () {
+      if (!primaryMedia3 || !isNative()) return false;
+      preserveNativePlayerNextSource = true;
+      return true;
+    },
     video: function () { return proxy; },
     domVideo: function () { return domVideo; },
     isNative: isNative,

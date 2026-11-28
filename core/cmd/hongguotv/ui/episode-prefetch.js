@@ -9,7 +9,10 @@
     var retryWindow = Math.max(0, Number(options.retryWindowMs) || 0);
     var maxAge = Math.max(0, Number(options.maxAgeMs) || 0);
     var fullMaxAge = Math.max(0, Number(options.fullMaxAgeMs) || 0);
-    var isRetryableError = options.isRetryableError || retryableError;
+    var allowRecoveredTransient5xx = options.allowRecoveredTransient5xx === true;
+    var isRetryableError = options.isRetryableError || function (error) {
+      return retryableError(error, allowRecoveredTransient5xx);
+    };
     function maxAgeFor(candidate) { return strategyOf(candidate.info) === 'full' ? fullMaxAge : maxAge; }
     function stableThreshold(info) {
       var value = Number(info && info.prefetch_after_seconds);
@@ -137,14 +140,16 @@
     }
     return { maybe: maybe, cancel: cancel, cancelPending: cancelPending, keepFor: keepFor, consume: consume, peek: peek, readyFor: readyFor };
   }
-  function retryableError(error) {
+  function retryableError(error, allowRecoveredTransient5xx) {
     if (!error) return false;
     if (error.name === 'AbortError') return false;
-    if (error.retryAfter || error.recoveryComplete || Number(error.upstreamStatus || error.status) === 429) return false;
+    var status = Number(error.upstreamStatus || error.status);
+    var code = String(error.code || '').toUpperCase();
+    var recoveredTransient5xx = allowRecoveredTransient5xx === true && error.recoveryComplete === true &&
+      code === 'VIDEO_MODEL_HTTP' && [500, 502, 503, 504].indexOf(status) >= 0;
+    if (error.retryAfter || status === 429 || error.recoveryComplete && !recoveredTransient5xx) return false;
     if (error.retryable === false) return false;
     if (error.retryable === true) return true;
-    var code = String(error.code || '').toUpperCase();
-    var status = Number(error.upstreamStatus || error.status);
     var message = String(error.message || error);
     if (/AUTH|LOGIN|PERMISSION|FORBIDDEN|UNAUTHORIZED|LOCKED|ACCESS|REJECTED|INVALID|MISSING|NO[_ -]?QUALITY|PARAMETER|EPISODE[_ -]?LIMIT/.test(code) ||
         /权限|无权|未授权|未登录|登录后|会员|付费|锁定|已锁|不可访问|暂不可播|暂不支持|超出可观看|试看结束|unauthorized|forbidden|locked|permission|access denied|login required|member only|paid episode|拒绝了播放请求|没有可播放清晰度|未返回.*(?:视频|片源)/i.test(message)) return false;
