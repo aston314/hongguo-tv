@@ -505,6 +505,7 @@
     retryDelayMs: window.HongguoWebOS ? 1500 : 3000,
     retryWindowMs: window.HongguoWebOS ? 12000 : 0,
     maxAgeMs: window.HongguoWebOS ? 120000 : 0,
+    allowRecoveredTransient5xx: !!window.HongguoWebOS,
     fullMaxAgeMs: 110 * 60 * 1000,
     lookup: function (info, signal) {
       return getDetail(info.item, signal).then(function (detail) {
