@@ -99,6 +99,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         boolean triedSoftwareHevcFallback;
         boolean forceSoftwareHevc;
         boolean softwareFallbackPending;
+        boolean softwareDecoderInitialized;
         Session(long generation, String id, List<String> urls, Map<String,String> headers,boolean live,boolean compatibility,
                 boolean hardwareHevc,String videoCodec,boolean forceSoftwareHevc) {
             this.generation=generation;this.id=id;this.urls=urls;this.headers=headers;this.live=live;this.compatibility=compatibility;
@@ -247,6 +248,8 @@ final class PlayerBridge implements NativePlayerAdapter {
                 try{
                     diagnosticFields.put(field,name);
                     Format video=active.getVideoFormat();
+                    if("video_decoder".equals(field)&&configuredTarget.forceSoftwareHevc&&
+                            PlaybackCodecPolicy.platformSoftware(name)) current.softwareDecoderInitialized=true;
                     if("video_decoder".equals(field)&&configuredTarget.forceSoftwareHevc&&video!=null
                             &&MimeTypes.VIDEO_H265.equals(video.sampleMimeType)&&PlaybackCodecPolicy.platformSoftware(name)){
                         diagnosticFields.put("hevc_software_retry","initialized");
@@ -277,9 +280,15 @@ final class PlayerBridge implements NativePlayerAdapter {
             @Override public void onVideoSizeChanged(VideoSize size){if(current()){videoWidth=size.width;videoHeight=size.height;pixelRatio=size.pixelWidthHeightRatio;fit();}}
             @Override public void onRenderedFirstFrame(){
                 Session current=session;if(!current())return;current.firstFrame=true;clearTimeout();
-                if(current.softwareFallbackPending&&"webview_media3".equals(BuildConfig.PLAYER_ENGINE)){
-                    SOFTWARE_HEVC_FALLBACK_MEMORY.rememberSuccessfulFallback(current.videoCodec);
-                    current.softwareFallbackPending=false;
+                if(current.softwareFallbackPending&&current.softwareDecoderInitialized&&
+                        "webview_media3".equals(BuildConfig.PLAYER_ENGINE)){
+                    Format video=active.getVideoFormat();
+                    if(video!=null&&MimeTypes.VIDEO_H265.equals(video.sampleMimeType)){
+                        String actualCodec=video.codecs;
+                        if(actualCodec==null||actualCodec.trim().isEmpty())actualCodec="hvc1";
+                        if(SOFTWARE_HEVC_FALLBACK_MEMORY.rememberSuccessfulFallback(current.videoCodec,actualCodec))
+                            current.softwareFallbackPending=false;
+                    }
                 }
                 JSONObject frame = new JSONObject();
                 try { frame.put("width", videoWidth).put("height", videoHeight); } catch (Exception ignored) {}
