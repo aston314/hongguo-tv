@@ -5652,11 +5652,13 @@
     // black cover reach the compositor before touching Android's video layer.
     // This is a paint boundary, not a fixed loading-duration timer.
     return new Promise(function (resolve) {
-      var frame = 0, finished = false;
+      var linuxFallback = typeof desktopShell !== 'undefined' && desktopShell && window.HongguoDesktop && window.HongguoDesktop.platform === 'linux';
+      var frame = 0, timer = null, finished = false;
       function finish(value) {
         if (finished) return;
         finished = true;
-        if (frame) cancelAnimationFrame(frame);
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+        if (frame) { cancelAnimationFrame(frame); frame = 0; }
         if (signal) signal.removeEventListener('abort', abort);
         resolve(value);
       }
@@ -5664,7 +5666,12 @@
       function current() { return generation === feedGeneration && !applicationInBackground && !applicationHidden() && !(signal && signal.aborted); }
       if (!current()) { finish(false); return; }
       if (signal) signal.addEventListener('abort', abort);
+      // Keep the two-frame paint boundary on every platform. Only Linux needs
+      // a bounded fallback when WebKitGTK throttles or pauses rAF while the
+      // window is unfocused, occluded, or switching episodes.
+      if (linuxFallback) timer = setTimeout(function () { finish(current()); }, 200);
       frame = requestAnimationFrame(function () {
+        if (finished) return;
         if (!current()) { finish(false); return; }
         frame = requestAnimationFrame(function () { finish(current()); });
       });
