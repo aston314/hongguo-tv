@@ -1001,12 +1001,55 @@ test('Windows, macOS, Android, webOS and browser previews keep paint-only audio 
       {native:true},{engine:'mpv',native:true},{webos:true},{}]) {
     const f=await prepared(options);f.handlers.playing();
     if(options.engine==='mpv'){f.handlers.nativeframe({coreIdle:false});f.video.currentTime=.033;f.handlers.timeupdate();}
+    assert.equal(f.timers.some(t=>t.delay===200),false,JSON.stringify(options));
     f.paint();f.paint();await tick();
     assert.equal(f.hero.classList.contains('is-preparing-video'),false);
     assert.equal(f.video.muted,true);
     assert.equal(f.timers.some(t=>t.delay===250),false,JSON.stringify(options));
     f.paint();await tick();assert.equal(f.video.muted,false);
   }
+});
+test('Linux completes cover removal and restores audio when waitForPlaybackPaint rAF is stalled',async()=>{
+  for(const stalledAt of ['first-frame','second-frame']) {
+    const f=await prepared({platform:'linux'});
+    f.handlers.playing();
+    assert.equal(f.hero.classList.contains('is-preparing-video'),true);
+    assert.equal(f.video.muted,true);
+    const paintFallback=f.timers.filter(t=>t.delay===200).at(-1);
+    assert.ok(paintFallback,stalledAt);
+    if(stalledAt==='second-frame')f.paint();
+    assert.equal(f.hero.classList.contains('is-preparing-video'),true,stalledAt);
+    paintFallback.fn();
+    await tick();
+    assert.equal(f.frames.size,1,'fallback cancels stalled paint rAF before releasePresentedAudio schedules its own');
+    assert.equal(f.hero.classList.contains('is-preparing-video'),false,stalledAt);
+    const audioRestore=f.timers.filter(t=>t.delay===250).at(-1);
+    assert.ok(audioRestore,stalledAt);
+    audioRestore.fn();
+    assert.equal(f.video.muted,false,stalledAt);
+    assert.equal(f.c.playbackAudioHold,null,stalledAt);
+  }
+});
+test('Linux waitForPlaybackPaint fallback respects background and cancels when rAF completes normally',async()=>{
+  const f1=await prepared({platform:'linux'});
+  const cancelled=[];
+  f1.c.clearTimeout=id=>{cancelled.push(id);};
+  f1.handlers.playing();
+  const paintTimerIndex=f1.timers.length;
+  assert.equal(f1.timers[paintTimerIndex-1].delay,200);
+  f1.paint();f1.paint();await tick();
+  assert.equal(cancelled.includes(paintTimerIndex),true);
+  assert.equal(f1.hero.classList.contains('is-preparing-video'),false);
+
+  const f2=await prepared({platform:'linux'});
+  f2.handlers.playing();
+  const stalled=f2.timers.filter(t=>t.delay===200).at(-1);
+  f2.c.window.HongguoDesktop.background=true;
+  stalled.fn();
+  await tick();
+  assert.equal(f2.hero.classList.contains('is-preparing-video'),true);
+  assert.equal(f2.video.muted,true);
+  assert.equal(f2.c.activePlayback.presentation.pending,false);
 });
 test('temporary audio hold preserves prior mute and in-transition user choices without changing volume',async()=>{
   for(const initial of [false,true]){
