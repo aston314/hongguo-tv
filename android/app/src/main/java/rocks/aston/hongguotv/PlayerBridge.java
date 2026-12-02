@@ -359,7 +359,8 @@ final class PlayerBridge implements NativePlayerAdapter {
                     return;
                 }
                 Session current=session;
-                if(current!=null&&item!=null&&mediaId(current).equals(item.mediaId))renderedFirstFrame(active,current);
+                if(current!=null&&!current.queueParentId.isEmpty()&&item!=null&&mediaId(current).equals(item.mediaId))
+                    renderedFirstFrame(active,current);
             }
             @Override public void onVideoDecoderInitialized(AnalyticsListener.EventTime time,String name,long timestamp,long duration){decoder("video_decoder",name);}
             @Override public void onAudioDecoderInitialized(AnalyticsListener.EventTime time,String name,long timestamp,long duration){decoder("audio_decoder",name);}
@@ -383,6 +384,12 @@ final class PlayerBridge implements NativePlayerAdapter {
                 }
             }
             @Override public void onVideoSizeChanged(VideoSize size){if(current()){videoWidth=size.width;videoHeight=size.height;pixelRatio=size.pixelWidthHeightRatio;fit();}}
+            @Override public void onRenderedFirstFrame(){
+                Session current=session;
+                // Preserve the established callback for every ordinary source.
+                // Only queued sources need AnalyticsListener's period identity.
+                if(queuedNext==null&&current!=null&&current.queueParentId.isEmpty()&&current())renderedFirstFrame(active,current);
+            }
             @Override public void onPlaybackStateChanged(int state){
                 if(!current())return;
                 Session current=session;
@@ -402,31 +409,31 @@ final class PlayerBridge implements NativePlayerAdapter {
         return active;
     }
     private void renderedFirstFrame(ExoPlayer active,Session current){
-                if(destroyed||session!=current||player!=active||!currentMediaMatches(current))return;current.firstFrame=true;clearTimeout();
-                if(current.softwareFallbackPending&&current.softwareDecoderInitialized&&
-                        "webview_media3".equals(BuildConfig.PLAYER_ENGINE)){
-                    Format video=active.getVideoFormat();
-                    if(video!=null&&MimeTypes.VIDEO_H265.equals(video.sampleMimeType)){
-                        String actualCodec=video.codecs;
-                        if(actualCodec==null||actualCodec.trim().isEmpty())actualCodec="hvc1";
-                        if(SOFTWARE_HEVC_FALLBACK_MEMORY.rememberSuccessfulFallback(current.videoCodec,actualCodec))
-                            current.softwareFallbackPending=false;
-                    }
-                }
-                JSONObject frame = new JSONObject();
-                try { frame.put("width", videoWidth).put("height", videoHeight); } catch (Exception ignored) {}
-                if(current.queueTransitionAt>0)try{
-                    diagnosticFields.put("queue_first_frame_ms",Math.max(0,SystemClock.elapsedRealtime()-current.queueTransitionAt));
-                }catch(Exception ignored){}
-                // Keep audio held until the HTML cover has painted. If the
-                // device reports the first frame before STATE_READY or
-                // onIsPlayingChanged, emit playing here as well; otherwise
-                // the page can keep its loading cover while the clock moves.
-                active.setVolume(requestedMuted ? 0 : requestedVolume);
-                event(current,"frame", frame);
-                if(!current.wantsPlay) event(current,"paused");
-                else if(active.isPlaying()) event(current,"playing");
+        if(destroyed||session!=current||player!=active||!currentMediaMatches(current))return;current.firstFrame=true;clearTimeout();
+        if(current.softwareFallbackPending&&current.softwareDecoderInitialized&&
+                "webview_media3".equals(BuildConfig.PLAYER_ENGINE)){
+            Format video=active.getVideoFormat();
+            if(video!=null&&MimeTypes.VIDEO_H265.equals(video.sampleMimeType)){
+                String actualCodec=video.codecs;
+                if(actualCodec==null||actualCodec.trim().isEmpty())actualCodec="hvc1";
+                if(SOFTWARE_HEVC_FALLBACK_MEMORY.rememberSuccessfulFallback(current.videoCodec,actualCodec))
+                    current.softwareFallbackPending=false;
             }
+        }
+        JSONObject frame = new JSONObject();
+        try { frame.put("width", videoWidth).put("height", videoHeight); } catch (Exception ignored) {}
+        if(current.queueTransitionAt>0)try{
+            diagnosticFields.put("queue_first_frame_ms",Math.max(0,SystemClock.elapsedRealtime()-current.queueTransitionAt));
+        }catch(Exception ignored){}
+        // Keep audio held until the HTML cover has painted. If the
+        // device reports the first frame before STATE_READY or
+        // onIsPlayingChanged, emit playing here as well; otherwise
+        // the page can keep its loading cover while the clock moves.
+        active.setVolume(requestedMuted ? 0 : requestedVolume);
+        event(current,"frame", frame);
+        if(!current.wantsPlay) event(current,"paused");
+        else if(active.isPlaying()) event(current,"playing");
+    }
 
     private void recordTrackDiagnostics(Session target,Tracks tracks){
         if(session!=target)return;
