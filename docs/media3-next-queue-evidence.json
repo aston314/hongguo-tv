@@ -1,11 +1,19 @@
 {
-  "tested_code": "0e39c7702d90417295a5e4fdcb66e28ea9fca1c8",
-  "apk_sha256": "4157c94f9b4c80d1073d94bc3a6dad7011e13f95cd2f94f0ebd984cac0bb1347",
-  "apk_github_run": 46900173628,
+  "tested_code": "70c930bd062e5af02fe77f0ee843a83af24e98fb",
+  "apk_sha256": "249d0e672e6ed1f352f0507c2c3ba1236d9b0b06c9331b697bc893b97ab25665",
+  "apk_github_run": 46904677836,
+  "functional_validation_code": "0e39c7702d90417295a5e4fdcb66e28ea9fca1c8",
+  "functional_apk_github_run": 46900173628,
   "scope": "Android standard debug package, manually selected primary Media3. Other playback routes unchanged.",
   "metric": "App playback-confirmation timing; queue starts on native transition delivery, original route on ended handler. Not a photometric measurement of visible black-screen duration.",
   "memory_scope": "dumpsys meminfo for Java main process only; excludes Go child and separate WebView renderer.",
   "fixture": "24s local 1280x720 or 1920x1080 HEVC 25fps + mono AAC 44100Hz. Distinct episode tokens serve the same bitstream.",
+  "excluded_attempts": [
+    {
+      "name": "shield-diagnostic-final-controls",
+      "reason": "Debug reinstall removed ADB reverse for local media fixture server. Five network errors, no media requests received; restored reverse and repeated controls as r2. Not included in successful runs."
+    }
+  ],
   "runs": [
     {
       "name": "shield-queue-r2",
@@ -2342,6 +2350,310 @@
         "width": 1920,
         "height": 1080,
         "queue_transitions": 10,
+        "next_queued": false,
+        "speed": 1,
+        "video_mime": "video/hevc",
+        "audio_mime": "audio/mp4a-latm",
+        "sample_rate": 44100,
+        "channels": 1,
+        "video_track": "video/hevc [hvc1.1.6.L120.90] · 1920x1080 · 25fps · NA/NA/NA/8/8",
+        "track_support": "FORMAT_HANDLED"
+      }
+    },
+    {
+      "name": "shield-diagnostic-final-controls-r2",
+      "kind": "1080p_fixture_controls",
+      "source_ref": "70c930bd062e5af02fe77f0ee843a83af24e98fb",
+      "device": "192.168.2.117:5555",
+      "utc_started": "2026-12-02T14:48:27.020000+00:00",
+      "duration_s": 96.265,
+      "sample_count": 310,
+      "episodes": [
+        "第1集",
+        "第2集",
+        "第4集",
+        "第5集"
+      ],
+      "queue_transition_count": 2,
+      "error_event_count": 0,
+      "timings": [],
+      "native_events": [
+        {
+          "t_s": 10.723,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 27.69,
+          "name": "queue-transition"
+        },
+        {
+          "t_s": 44.77,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 49.796,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 58.378,
+          "name": "queue-transition"
+        },
+        {
+          "t_s": 83.856,
+          "name": "queue-ready"
+        }
+      ],
+      "actions": [
+        {
+          "t_s": 13.077,
+          "name": "pause"
+        },
+        {
+          "t_s": 16.228,
+          "name": "resume"
+        },
+        {
+          "t_s": 32.285,
+          "name": "open-episodes"
+        },
+        {
+          "t_s": 34.331,
+          "name": "manual-episode-4"
+        },
+        {
+          "t_s": 49.191,
+          "name": "open-quality"
+        },
+        {
+          "t_s": 50.037,
+          "name": "choose-1080"
+        },
+        {
+          "t_s": 67.101,
+          "name": "native-background"
+        },
+        {
+          "t_s": 69.32,
+          "name": "native-foreground"
+        },
+        {
+          "t_s": 73.826,
+          "name": "explicit-resume"
+        },
+        {
+          "t_s": 86.239,
+          "name": "leave-player"
+        }
+      ],
+      "memory": [
+        {
+          "t_s": 0.267,
+          "main_process_pss_kib": 296584
+        },
+        {
+          "t_s": 10.473,
+          "main_process_pss_kib": 266982
+        },
+        {
+          "t_s": 20.712,
+          "main_process_pss_kib": 291279
+        },
+        {
+          "t_s": 30.797,
+          "main_process_pss_kib": 276085
+        },
+        {
+          "t_s": 40.863,
+          "main_process_pss_kib": 292642
+        },
+        {
+          "t_s": 51.253,
+          "main_process_pss_kib": 303791
+        },
+        {
+          "t_s": 61.192,
+          "main_process_pss_kib": 278613
+        },
+        {
+          "t_s": 71.972,
+          "main_process_pss_kib": 292324
+        },
+        {
+          "t_s": 81.71,
+          "main_process_pss_kib": 291456
+        },
+        {
+          "t_s": 91.902,
+          "main_process_pss_kib": 228995
+        }
+      ],
+      "last_sample": {
+        "episode": "第5集",
+        "time": 20.526,
+        "duration": 24,
+        "paused": true,
+        "ready": 3,
+        "preparing": false
+      },
+      "last_diagnostic": {
+        "queue_first_frame_ms": 1,
+        "state": "paused",
+        "first_frame": true,
+        "width": 1920,
+        "height": 1080,
+        "queue_transitions": 2,
+        "next_queued": false,
+        "speed": 1,
+        "video_mime": "video/hevc",
+        "audio_mime": "audio/mp4a-latm",
+        "sample_rate": 44100,
+        "channels": 1,
+        "video_track": "video/hevc [hvc1.1.6.L120.90] · 1920x1080 · 25fps · NA/NA/NA/8/8",
+        "track_support": "FORMAT_HANDLED"
+      }
+    },
+    {
+      "name": "zidoo-diagnostic-final-controls",
+      "kind": "1080p_fixture_controls",
+      "source_ref": "70c930bd062e5af02fe77f0ee843a83af24e98fb",
+      "device": "192.168.2.154:5555",
+      "utc_started": "2026-12-02T14:45:18.010000+00:00",
+      "duration_s": 96.244,
+      "sample_count": 331,
+      "episodes": [
+        "第1集",
+        "第2集",
+        "第4集",
+        "第5集"
+      ],
+      "queue_transition_count": 2,
+      "error_event_count": 0,
+      "timings": [],
+      "native_events": [
+        {
+          "t_s": 12.528,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 28.702,
+          "name": "queue-transition"
+        },
+        {
+          "t_s": 46.903,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 51.718,
+          "name": "queue-ready"
+        },
+        {
+          "t_s": 59.774,
+          "name": "queue-transition"
+        },
+        {
+          "t_s": 84.637,
+          "name": "queue-ready"
+        }
+      ],
+      "actions": [
+        {
+          "t_s": 13.13,
+          "name": "pause"
+        },
+        {
+          "t_s": 16.26,
+          "name": "resume"
+        },
+        {
+          "t_s": 32.329,
+          "name": "open-episodes"
+        },
+        {
+          "t_s": 34.267,
+          "name": "manual-episode-4"
+        },
+        {
+          "t_s": 49.268,
+          "name": "open-quality"
+        },
+        {
+          "t_s": 50.11,
+          "name": "choose-1080"
+        },
+        {
+          "t_s": 67.987,
+          "name": "native-background"
+        },
+        {
+          "t_s": 70.339,
+          "name": "native-foreground"
+        },
+        {
+          "t_s": 73.128,
+          "name": "explicit-resume"
+        },
+        {
+          "t_s": 86.353,
+          "name": "leave-player"
+        }
+      ],
+      "memory": [
+        {
+          "t_s": 0.487,
+          "main_process_pss_kib": 170286
+        },
+        {
+          "t_s": 11.046,
+          "main_process_pss_kib": 170707
+        },
+        {
+          "t_s": 21.195,
+          "main_process_pss_kib": 177447
+        },
+        {
+          "t_s": 31.166,
+          "main_process_pss_kib": 177711
+        },
+        {
+          "t_s": 41.246,
+          "main_process_pss_kib": 178863
+        },
+        {
+          "t_s": 51.517,
+          "main_process_pss_kib": 179611
+        },
+        {
+          "t_s": 61.636,
+          "main_process_pss_kib": 180119
+        },
+        {
+          "t_s": 71.33,
+          "main_process_pss_kib": 180427
+        },
+        {
+          "t_s": 81.604,
+          "main_process_pss_kib": 180155
+        },
+        {
+          "t_s": 91.632,
+          "main_process_pss_kib": 181359
+        }
+      ],
+      "last_sample": {
+        "episode": "第5集",
+        "time": 21.293,
+        "duration": 24,
+        "paused": true,
+        "ready": 3,
+        "preparing": false
+      },
+      "last_diagnostic": {
+        "queue_first_frame_ms": 1,
+        "state": "paused",
+        "first_frame": true,
+        "width": 1920,
+        "height": 1080,
+        "queue_transitions": 2,
         "next_queued": false,
         "speed": 1,
         "video_mime": "video/hevc",
