@@ -46,6 +46,32 @@ test('enter/restore keeps video source, position, pause, mute, volume and speed 
   assert.deepEqual(f.changed.at(-1),[false,true]);
 });
 
+test('Windows compact controls recovery follows native confirmation and passive polls never reopen controls',async()=>{
+  let finish;
+  const f=fixture(()=>new Promise(resolve=>{finish=resolve}),{platform:'windows'}),changes=[];
+  f.win.HongguoTV.desktopWindowModeChanged=()=>changes.push({active:f.mini.isActive(),pending:f.mini.isPending(),layout:f.doc.documentElement.classList.contains('desktop-mini-player')});
+  const enter=f.mini.request(true);await Promise.resolve();
+  assert.deepEqual(changes,[]);
+  finish({active:true});await enter;
+  assert.deepEqual(changes,[{active:true,pending:false,layout:true}]);
+  const overlay=f.hero.children[0];f.fireTimer(2500);
+  for(let i=0;i<5;i++)f.mini.render({mini_player:true},f.mini.revision());
+  assert.equal(changes.length,1);assert.equal(overlay.classList.contains('is-visible'),false);
+  const focused=f.doc.activeElement,before={...f.video};f.mini.refreshControls();
+  assert.equal(overlay.classList.contains('is-visible'),true);assert.equal(f.doc.activeElement,focused);assert.deepEqual(f.video,before);
+  const exit=f.mini.request(false);await Promise.resolve();assert.equal(changes.length,1);
+  finish({active:false});await exit;
+  assert.deepEqual(changes.at(-1),{active:false,pending:false,layout:false});
+});
+
+test('other desktop shells keep their current window transition controls behaviour',async()=>{
+  for(const platform of ['darwin','linux','preview']){
+    const f=fixture(enabled=>({active:enabled}),{platform});let refreshes=0;
+    f.win.HongguoTV.desktopWindowModeChanged=()=>refreshes++;
+    await f.mini.request(true);await f.mini.request(false);assert.equal(refreshes,0,platform);
+  }
+});
+
 function aspectFixture(overrides={}) {
   const calls=[],updates=[];let session=0;
   const f=fixture(enabled=>({active:enabled}));

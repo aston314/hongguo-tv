@@ -485,6 +485,8 @@ html.android-shell #playback-command-menu { display: none !important; }
 .app-shell.is-cinema .sidebar { display: none; }
 .app-shell.is-cinema { min-width: 0; min-height: 0; }
 .app-shell.is-cinema .hero { background: #000; }
+/* Applied briefly after confirmed Windows window-mode transitions only. */
+.is-desktop-controls-refreshing { -webkit-transform: translateZ(0); transform: translateZ(0); }
 .notice { position: absolute; z-index: 10; right: 22px; bottom: 70px; padding: 8px 12px; color: #d3d3dc; background: rgba(0,0,0,.45); border-radius: 7px; font-size: 12px; opacity: .8; }
 .notification-popup { position: absolute; z-index: 9; right: 24px; bottom: 24px; width: 390px; max-width: calc(100% - 48px); padding: 15px 18px; color: #fff; background: rgba(27,28,36,.96); border: 1px solid rgba(243,93,123,.75); border-radius: 12px; box-shadow: 0 10px 32px rgba(0,0,0,.35); pointer-events: auto; }
 .notification-popup strong, .notification-popup span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
