@@ -500,6 +500,7 @@
   var webOSRangeStallFallbackMs = 8000;
   // Bounded, memory-only diagnostics. No drama IDs, titles or account data.
   window.HongguoTVPlaybackTiming = { snapshot: function () { return playbackTiming.map(function (item) { return Object.assign({}, item); }); } };
+  var media3EpisodeQueue = null;
   var episodePrefetch = HongguoEpisodePrefetch.create({
     maxRetries: window.HongguoWebOS ? 3 : 0,
     retryDelayMs: window.HongguoWebOS ? 1500 : 3000,
@@ -507,6 +508,12 @@
     maxAgeMs: window.HongguoWebOS ? 120000 : 0,
     allowRecoveredTransient5xx: !!window.HongguoWebOS,
     fullMaxAgeMs: 110 * 60 * 1000,
+    onReady: function (info, target, data, signal) {
+      if (typeof queuePreparedMedia3Episode === 'function') queuePreparedMedia3Episode(info, target, data, signal);
+    },
+    onInvalidate: function (info) {
+      if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue(info);
+    },
     lookup: function (info, signal) {
       return getDetail(info.item, signal).then(function (detail) {
         if (!detail || detail.series_id !== info.series_id) return null;
@@ -5182,6 +5189,7 @@
   }
 
   function cancelPlaybackPreparation() {
+    if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue();
     resetNextSeasonHint();
     if (portraitBackdrop) portraitBackdrop.reset();
     clearPrefetchedEpisodeHint();
@@ -5339,6 +5347,89 @@
       }
       fallbackRangePlayback(playback);
     }, stallDelay);
+  }
+  function cancelMedia3EpisodeQueue(info) {
+    var queued = media3EpisodeQueue;
+    if (!queued || info && queued.info !== info) return;
+    media3EpisodeQueue = null;
+    if (queued.adapter && queued.adapter.cancelQueuedNext) queued.adapter.cancelQueuedNext();
+  }
+  function queuePreparedMedia3Episode(info, target, data, signal) {
+    var adapter = window.HongguoNativePlaybackAdapter, playback = activePlayback;
+    // First experiment: complete local files, same drama, manual Media3 only.
+    // The original network/preparation budget and every other route stay intact.
+    if (typeof androidShell === 'undefined' || !androidShell || !adapter || !adapter.queueNext ||
+        !adapter.primaryPlayback || !adapter.primaryPlayback() || info.prefetch_mode !== 'full' ||
+        !data || !data.path || data.mode !== 'full' || !playback || media3EpisodeQueue) return;
+    var queued = { info: info, target: target, data: data, playback: playback, adapter: adapter };
+    function current() {
+      return media3EpisodeQueue === queued && activePlayback === playback && playback.started && !playback.completed &&
+        playback.owner === accountEpoch && info.owner === accountEpoch && playback.generation === feedGeneration &&
+        info.generation === feedGeneration && target.series_id === playback.item.series_id &&
+        target.episode === playback.episode + 1 && !playback.continuationPending && !seasonSwitchRequest && !qualityPrevious &&
+        !applicationInBackground && !applicationHidden() && isPlaybackPage() && episodePrefetch.readyFor(target);
+    }
+    media3EpisodeQueue = queued;
+    if (!current()) { media3EpisodeQueue = null; return; }
+    // Check the existing file without another source lookup or download. An
+    // evicted file must fall through to the established foreground resolver.
+    fetch(data.path, signal ? { method: 'HEAD', signal: signal } : { method: 'HEAD' }).then(function (response) {
+      if (!current()) return;
+      if (!response.ok) { media3EpisodeQueue = null; return; }
+      if (!adapter.queueNext(data, {
+        accept: current,
+        transition: function (previous) { adoptQueuedMedia3Episode(queued, previous); },
+        cancelled: function () { if (media3EpisodeQueue === queued) media3EpisodeQueue = null; },
+        rejected: function () {
+          if (media3EpisodeQueue === queued) media3EpisodeQueue = null;
+          // Let the established ended handler save completion and either
+          // continue now or defer while backgrounded. Manual selections win.
+          return activePlayback === playback && playback.owner === accountEpoch &&
+            playback.generation === feedGeneration && isPlaybackPage();
+        },
+        failed: function () {
+          media3EpisodeQueue = null;
+          if (playback.owner === accountEpoch && isPlaybackPage()) playFeedItem(feedIndex, target.episode, 0);
+        }
+      })) media3EpisodeQueue = null;
+    }).catch(function () { if (media3EpisodeQueue === queued) media3EpisodeQueue = null; });
+  }
+  function adoptQueuedMedia3Episode(queued, previous) {
+    var old = queued.playback, target = queued.target, data = queued.data;
+    var handoff = episodePrefetch.consume(target);
+    media3EpisodeQueue = null;
+    if (typeof watchStatisticsCollector !== 'undefined' && watchStatisticsCollector) watchStatisticsCollector.stop(false);
+    old.completed = true;
+    var duration = Number(previous.duration) || 0;
+    changeLibrary({ action: 'progress', drama: basicDrama(old.item), episode: old.episode, video_id: old.vid,
+      position: duration > 0 ? duration : Math.max(0, Number(previous.position) || 0), duration: Math.max(0, duration), completed: true }, true);
+    interruptPlaybackPresentation(old);
+    resetNextSeasonHint();
+    clearRangeStallTimer();
+    resetDanmaku();
+    if (portraitBackdrop) portraitBackdrop.reset();
+    var at = Date.now(), generation = ++feedGeneration;
+    ++continuationGeneration;
+    var item = Object.assign({}, old.item, { start_episode: target.episode, vid: target.vid });
+    activePlayback = { item: item, episode: target.episode, vid: target.vid, position: 0, generation: generation,
+      owner: accountEpoch, started: false, stableSince: 0, lastWrite: 0, completed: false,
+      episodeCoverAllowed: false, preserveNativeTransition: true, endedPending: false,
+      pauseStartedAt: 0, resumeAfterPauseRequested: false, longPauseMediaError: false,
+      autoRecommendation: old.autoRecommendation, autoRecommendationRecorded: old.autoRecommendationRecorded,
+      orientationContext: old.orientationContext, orientationChecked: true,
+      mode: data.mode, rangeFallback: data.range_fallback || '', rangeFallbackAttempted: false,
+      videoWidth: Number(data.video_width) || 0, videoHeight: Number(data.video_height) || 0, recoveryAttempts: 0,
+      timing: { episode: target.episode, automatic_next: true, native_queue: true, prefetch_mode: 'full',
+        started_at: at, ready_at: at, prefetch_ms: handoff && handoff.timing ? handoff.timing.ready_at - handoff.timing.started_at : null,
+        handoff_wait_ms: 0, foreground_resolve_ms: null, prepared_before_switch: true, reported: false } };
+    playbackRequest = { index: feedIndex, episode: target.episode, position: 0, vid: target.vid,
+      series_id: item.series_id, owner: accountEpoch, generation: generation };
+    bindPlaybackPresentation(activePlayback, data.path);
+    playbackQuality = data.quality || ''; playbackQualities = data.qualities || [];
+    setFeatured(item, false, 'refresh');
+    updateDetailProgress(); updateSeriesRows(); updatePlaybackControls();
+    // No src/load/play calls, cover, audio hold, focus change or controls timer.
+    // The ordinary native frame/playing callbacks confirm the new episode.
   }
   function maybePrefetchNextEpisode(video) {
     var playback = activePlayback;
@@ -5803,6 +5894,7 @@
       timing.video_start_ms = Math.max(0, Date.now() - timing.ready_at);
       timing.total_ms = Math.max(0, Date.now() - timing.started_at);
       playbackTiming.push({ episode: timing.episode, automatic_next: timing.automatic_next, prefetch_mode: timing.prefetch_mode, prefetch_ms: timing.prefetch_ms,
+        native_queue: !!timing.native_queue,
         handoff_wait_ms: timing.handoff_wait_ms, foreground_resolve_ms: timing.foreground_resolve_ms,
         prepared_before_switch: timing.prepared_before_switch,
         source_ready_ms: Math.max(0, timing.ready_at - timing.started_at),
