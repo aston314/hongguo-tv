@@ -22,6 +22,7 @@
   var PREFERENCE_KEY = 'hongguo.native-player.preference.v1';
   var fixedNative = false, sourceCodec = '';
   var preserveNativePlayerNextSource = false, preserveNativePlayerForLoad = false;
+  var queuedSource = null, retiredQueuedSource = null;
   try { nativeEnabled = !!(bridge && bridge.isAvailable && bridge.isAvailable()); } catch (ignored) {}
   try { fixedNative = !!(nativeEnabled && bridge.engine && bridge.engine() === 'mpv'); } catch (ignoredEngine) {}
   function prefersPrimaryMedia3() {
@@ -309,6 +310,24 @@
       else if (bridge.begin) bridge.begin(id);
     } catch (ignoredBegin) {}
   }
+  function cancelQueuedSource() {
+    var queued = queuedSource;
+    queuedSource = null;
+    if (!queued) return;
+    retiredQueuedSource = queued;
+    try { bridge.cancelQueuedNext(queued.parent, queued.id); } catch (ignoredQueueCancel) {}
+  }
+  function rejectQueuedTransition(queued) {
+    queuedSource = null; retiredQueuedSource = null;
+    try { bridge.cancelQueuedNext(queued.parent, queued.id); } catch (ignoredQueueCancel) {}
+    nativeRequested = false;
+    if (queued.callbacks.rejected && queued.callbacks.rejected()) {
+      if (isFinite(state.duration)) state.currentTime = state.duration;
+      state.ended = true; state.paused = true;
+      notifyPlaybackActive(false);
+      dispatch('ended');
+    }
+  }
   function startNativeFallback(force, reason) {
     if (!nativeEnabled || usingNative || nativeAttempted || !state.source || !force && state.paused) return false;
     nativeAttempted = true;
@@ -348,6 +367,7 @@
   function fallbackToDom() {
     if (fixedNative) return;
     if (!isNative()) return;
+    cancelQueuedSource();
     clearFallbackTimer();
     try { if (bridge.stop) bridge.stop(); } catch (ignoredStop) {}
     clearMedia3Preference();
@@ -396,6 +416,7 @@
     } catch (ignored) {}
   }
   function resetToDomSource(next) {
+    cancelQueuedSource();
     sourceCodec = '';
     clearFallbackTimer();
     pendingDomResume = null;
@@ -482,6 +503,7 @@
     removeEventListener: remove,
     dispatchEvent: function (event) { if (event && event.type) dispatch(event.type, event); return true; },
     load: function () {
+      cancelQueuedSource();
       if (!isNative()) { clearFallbackTimer(); domVideo.load(); return; }
       loadId = 'hongguo-' + (++sequence);
       nativeRequested = false;
@@ -556,6 +578,42 @@
     event: function (id, name, detail) {
       if (!isNative() || id !== loadId) return;
       detail = detail || {};
+      if (name === 'queue-ready') return;
+      if (name === 'queue-unavailable') {
+        if (queuedSource && detail.id === queuedSource.id) {
+          var unavailable = queuedSource; queuedSource = null;
+          if (unavailable.callbacks.cancelled) unavailable.callbacks.cancelled();
+        }
+        return;
+      }
+      if (name === 'queue-transition') {
+        var queued = queuedSource;
+        if (!queued || detail.id !== queued.id) {
+          if (retiredQueuedSource && detail.id === retiredQueuedSource.id) rejectQueuedTransition(retiredQueuedSource);
+          return;
+        }
+        var accepted = false;
+        try { accepted = detail.automatic !== false && primaryMedia3 && prefersPrimaryMedia3() && queued.callbacks.accept(); } catch (ignoredAccept) {}
+        if (!accepted) {
+          rejectQueuedTransition(queued);
+          return;
+        }
+        var previous = { position: state.currentTime, duration: state.duration };
+        queuedSource = null; retiredQueuedSource = null;
+        loadId = queued.id;
+        nativeDiagnosticId = queued.diagnosticId;
+        state.source = queued.data.path;
+        sourceCodec = queued.data.video_codec || '';
+        state.currentTime = 0; state.startPosition = 0; state.duration = NaN;
+        state.ended = false; state.seeking = false; state.seekPending = false; state.started = false;
+        state.readyState = 1; state.videoWidth = 0; state.videoHeight = 0;
+        nativeRequested = true; proxy.error = null;
+        attempt = newAttempt(); attempt.started = true; attempt.started_at = now(); attempt.outcome = 'queued';
+        try { queued.callbacks.transition(previous); }
+        catch (error) { if (queued.callbacks.failed) queued.callbacks.failed(); return; }
+        dispatch('nativequeuetransition');
+        return;
+      }
       if (name === 'buffering' || name === 'waiting') { state.readyState = 1; state.seeking = false; dispatch('waiting', detail); return; }
       if (name === 'outputstate') { dispatch('nativeoutputstate', { type: 'nativeoutputstate', coreIdle: detail.core_idle }); return; }
       if (name === 'frame') {
@@ -582,6 +640,7 @@
       if (name === 'paused') { state.paused = true; notifyPlaybackActive(false); dispatch('pause', detail); return; }
       if (name === 'ended') { state.ended = true; state.paused = true; state.seeking = false; notifyPlaybackActive(false); dispatch('ended', detail); return; }
       if (name === 'error') {
+        cancelQueuedSource();
         notifyPlaybackActive(false);
         if (fixedNative) {
           state.paused = true; state.started = false; state.readyState = 0;
@@ -643,6 +702,21 @@
     enabled: true,
     engine: fixedNative ? 'mpv' : primaryMedia3 ? 'media3' : 'webview_media3',
     primaryPlayback: function () { return primaryMedia3; },
+    queueNext: function (data, callbacks) {
+      if (!primaryMedia3 || !isNative() || !nativeRequested || !state.started || state.paused || state.ended || queuedSource ||
+          !bridge.queueNext || !bridge.cancelQueuedNext || !bridge.supportsEpisodeQueue) return false;
+      try {
+        if (!bridge.supportsEpisodeQueue()) return false;
+        var id = 'hongguo-' + (++sequence);
+        retiredQueuedSource = null;
+        queuedSource = { id: id, parent: loadId, data: data, callbacks: callbacks, diagnosticId: diagnosticPage + '-' + id };
+        bridge.queueNext(loadId, id, JSON.stringify({ source: localSource(data.path), video_codec: data.video_codec || '',
+          video_width: Number(data.video_width) || 0, video_height: Number(data.video_height) || 0,
+          diagnostic_id: queuedSource.diagnosticId }));
+        return true;
+      } catch (ignoredQueue) { cancelQueuedSource(); return false; }
+    },
+    cancelQueuedNext: cancelQueuedSource,
     preservePlayerForNextSource: function () {
       if (!primaryMedia3 || !isNative()) return false;
       preserveNativePlayerNextSource = true;
