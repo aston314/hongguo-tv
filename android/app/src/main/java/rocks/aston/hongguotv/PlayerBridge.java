@@ -431,7 +431,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         }
         JSONObject frame = new JSONObject();
         try { frame.put("width", videoWidth).put("height", videoHeight); } catch (Exception ignored) {}
-        if(current.queueTransitionAt>0)try{
+        if(current.queueTransitionAt>0&&!diagnosticFields.has("queue_first_frame_ms"))try{
             diagnosticFields.put("queue_first_frame_ms",Math.max(0,SystemClock.elapsedRealtime()-current.queueTransitionAt));
         }catch(Exception ignored){}
         // Keep audio held until the HTML cover has painted. If the
