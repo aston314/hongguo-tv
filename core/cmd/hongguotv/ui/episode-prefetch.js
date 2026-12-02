@@ -39,6 +39,7 @@
       if (!candidate) return;
       candidate.cancelled = true;
       if (candidate.request) candidate.request.abort();
+      if (options.onInvalidate) try { options.onInvalidate(candidate.info); } catch (ignoredInvalidate) {}
     }
     function key(info) {
       return [info.series_id, info.vid, info.episode, info.quality || '', info.mode || '', strategyOf(info), info.codec_mode || 'default', info.content_type || '', info.generation, info.owner].join(':');
@@ -71,6 +72,8 @@
       run(candidate);
     }
     function run(candidate) {
+      if (candidate.state === 'ready' && options.onInvalidate)
+        try { options.onInvalidate(candidate.info); } catch (ignoredInvalidate) {}
       candidate.state = 'pending';
       candidate.attempts++;
       candidate.target = null;
@@ -89,7 +92,11 @@
       }).then(function (data) {
         if (!current(candidate)) return null;
         candidate.state = data && data.path ? 'ready' : 'unavailable';
-        if (candidate.state === 'ready') candidate.timing.ready_at = now();
+        if (candidate.state === 'ready') {
+          candidate.timing.ready_at = now();
+          if (options.onReady && entry === candidate && !candidate.claimed)
+            try { options.onReady(candidate.info, candidate.target, data, candidate.request && candidate.request.signal); } catch (ignoredReady) {}
+        }
         return data;
       }).catch(function (error) {
         // Retry only on a later eligible playback tick, never while paused,

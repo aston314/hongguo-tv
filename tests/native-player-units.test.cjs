@@ -102,6 +102,10 @@ function fixture(engine = 'webview_media3', options = {}) {
     bounds() {},
     begin() { this.begins++; },
     beginPreservingPlayer() { this.preservedBegins++; },
+    supportsEpisodeQueue() { return options.episodeQueue === true; },
+    queueNext(parent, id, payload) { this.queueCalls.push({ parent, id, data: JSON.parse(payload) }); },
+    cancelQueuedNext(parent, id) { this.queueCancels.push({ parent, id }); },
+    queueCalls: [], queueCancels: [],
     play(id, payload) { this.plays++; this.lastId = id; this.lastPayload = JSON.parse(payload); },
     plays: 0, resumes: 0, stops: 0, begins: 0, preservedBegins: 0, pauses: 0,
     resume() { this.resumes++; },
@@ -422,6 +426,82 @@ test('automatic Media3 fallback does not opt into primary-route player retention
   const f=fixture('webview_media3'),adapter=f.context.window.HongguoNativePlaybackAdapter;
   assert.equal(adapter.preservePlayerForNextSource(),false);
   assert.equal(f.bridge.preservedBegins,0);
+});
+
+test('Media3 queue advances callback identity without reloading or changing audio, speed and pause intent', async () => {
+  const f=fixture('webview_media3',{playbackMode:'media3',episodeQueue:true});
+  const v=f.document.getElementById('hero-video'),a=f.context.window.HongguoNativePlaybackAdapter;
+  v.src='/media/first.mp4';v.setSourceCodec('bytevc1');v.volume=.6;v.muted=false;v.playbackRate=1.5;await v.play();
+  const old=f.bridge.lastId,events=[];
+  f.context.window.HongguoNativePlayback.event(old,'frame',{width:1080,height:1920});
+  f.context.window.HongguoNativePlayback.event(old,'playing');
+  f.context.window.HongguoNativePlayback.progress(old,59000,60000);
+  v.addEventListener('ended',()=>events.push('ended'));
+  const calls={play:f.bridge.plays,begin:f.bridge.begins,preserve:f.bridge.preservedBegins,volume:f.bridge.volumeCalls.length};
+  let transitions=0;
+  const data={path:'/media/next.mp4',video_codec:'bytevc1',video_width:1080,video_height:1920};
+  assert.equal(a.queueNext(data,{accept:()=>true,transition:previous=>{
+    assert.equal(previous.position,59);assert.equal(previous.duration,60);transitions++;
+  }}),true);
+  assert.equal(a.queueNext(data,{}),false,'only one successor is admitted');
+  const queued=f.bridge.queueCalls[0];
+  f.context.window.HongguoNativePlayback.event('wrong','queue-transition',{id:queued.id});
+  assert.equal(transitions,0);
+  f.context.window.HongguoNativePlayback.event(old,'queue-transition',{id:queued.id});
+  assert.equal(transitions,1);
+  assert.equal(v.src,data.path);assert.equal(v.currentTime,0);assert.equal(v.readyState,1);
+  f.context.window.HongguoNativePlayback.progress(old,60000,60000);
+  f.context.window.HongguoNativePlayback.event(old,'ended');
+  assert.equal(v.currentTime,0);assert.deepEqual(events,[],'retired events cannot end the successor');
+  f.context.window.HongguoNativePlayback.event(queued.id,'frame',{width:1080,height:1920});
+  f.context.window.HongguoNativePlayback.event(queued.id,'playing');
+  f.context.window.HongguoNativePlayback.progress(queued.id,250,62000);
+  assert.equal(v.currentTime,.25);assert.equal(v.duration,62);
+  assert.equal(v.volume,.6);assert.equal(v.muted,false);assert.equal(v.playbackRate,1.5);assert.equal(v.paused,false);
+  assert.deepEqual({play:f.bridge.plays,begin:f.bridge.begins,preserve:f.bridge.preservedBegins,volume:f.bridge.volumeCalls.length},calls);
+  assert.equal(a.queueNext({...data,path:'/media/third.mp4'},{accept:()=>true,transition(){}}),true);
+  assert.equal(f.bridge.queueCalls[1].parent,queued.id,'the next queue is owned by the successor');
+});
+
+test('cancelled native boundary defers to the original ended path once and manual source changes discard it',async()=>{
+  for(const manual of [false,true]){
+    const f=fixture('webview_media3',{playbackMode:'media3',episodeQueue:true}),v=f.document.getElementById('hero-video');
+    const a=f.context.window.HongguoNativePlaybackAdapter;
+    v.src='/media/first.mp4';await v.play();const old=f.bridge.lastId;
+    f.context.window.HongguoNativePlayback.event(old,'playing');
+    f.context.window.HongguoNativePlayback.progress(old,59000,60000);
+    let ended=0,activated=0;
+    v.addEventListener('ended',()=>ended++);
+    a.queueNext({path:'/media/next.mp4'},{accept:()=>false,transition(){activated++},rejected:()=>true});
+    const q=f.bridge.queueCalls[0];
+    a.cancelQueuedNext();
+    if(manual){v.src='/media/selected.mp4';v.load();await v.play();}
+    f.context.window.HongguoNativePlayback.event(old,'queue-transition',{id:q.id});
+    f.context.window.HongguoNativePlayback.event(old,'queue-transition',{id:q.id});
+    assert.equal(activated,0);
+    assert.equal(ended,manual?0:1);
+    assert.ok(f.bridge.queueCancels.length>=1);
+    assert.equal(v.src,manual?'/media/selected.mp4':'/media/first.mp4');
+  }
+});
+
+test('queue refusal leaves current native playback intact and other playback routes never append',async()=>{
+  for(const [engine,mode] of [['mpv','auto'],['webview_media3','auto'],['webview_media3','media3']]){
+    const f=fixture(engine,{playbackMode:mode,episodeQueue:mode!=='media3'}),v=f.document.getElementById('hero-video');
+    v.src='/media/first.mp4';await v.play();
+    if(f.bridge.lastId)f.context.window.HongguoNativePlayback.event(f.bridge.lastId,'playing');
+    assert.equal(f.context.window.HongguoNativePlaybackAdapter.queueNext({path:'/media/next.mp4'},{}),false);
+    assert.equal(f.bridge.queueCalls.length,0);
+  }
+  const f=fixture('webview_media3',{playbackMode:'media3',episodeQueue:true}),v=f.document.getElementById('hero-video');
+  v.src='/media/first.mp4';await v.play();const old=f.bridge.lastId;
+  f.context.window.HongguoNativePlayback.event(old,'playing');
+  let cancelled=0;
+  f.context.window.HongguoNativePlaybackAdapter.queueNext({path:'/media/next.mp4'},{cancelled(){cancelled++}});
+  const q=f.bridge.queueCalls[0];
+  f.context.window.HongguoNativePlayback.event(old,'queue-unavailable',{id:q.id});
+  assert.equal(cancelled,1);assert.equal(v.paused,false);assert.equal(v.src,'/media/first.mp4');
+  assert.equal(f.bridge.plays,1);
 });
 
 test('switching an automatic Media3 fallback to manual priority keeps native audio authoritative', async () => {
