@@ -267,8 +267,16 @@ final class PlayerBridge implements NativePlayerAdapter {
     }
 
     private void discardQueuedNext(boolean notify) {
-        Session old=queuedNext;queuedNext=null;
+        Session old=queuedNext;
         if(old==null)return;
+        // The playback thread can advance before its listener message reaches
+        // this handler. Preserve that boundary so JS can defer/recover it;
+        // otherwise backgrounding at this instant strands the old session.
+        if(player!=null&&player.getCurrentMediaItem()!=null&&mediaId(old).equals(player.getCurrentMediaItem().mediaId)){
+            advanceQueuedNext(player,player.getCurrentMediaItem(),Player.MEDIA_ITEM_TRANSITION_REASON_AUTO);
+            return;
+        }
+        queuedNext=null;
         if(player!=null&&player.getMediaItemCount()>1&&player.getCurrentMediaItemIndex()==0)
             player.removeMediaItems(1,player.getMediaItemCount());
         if(notify){
@@ -291,6 +299,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         int index=active.getCurrentMediaItemIndex();
         if(index>0)active.removeMediaItems(0,index);
         if(next.queuedFrameReceived)renderedFirstFrame(active,next);
+        if(next.firstFrame)return;
         timeout=()->{if(session==next&&player==active&&!next.firstFrame&&!background)retry(next,"first_frame_timeout",0);};
         handler.postDelayed(timeout,25000);
     }
