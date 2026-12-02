@@ -137,6 +137,7 @@
       if (overlay) overlay.setAttribute('aria-hidden', active ? 'false' : 'true');
       if (changed && app() && app().miniPlayerChanged) app().miniPlayerChanged(active, savedCinema);
       if (changed) { render(); if (state().available) focus(active ? buttons.pause : entry); reveal(); }
+      if (changed && config.platform === 'windows' && app() && app().desktopWindowModeChanged) app().desktopWindowModeChanged();
     }
     function request(enabled) {
       if (pending || !supported() || enabled && !state().available) return Promise.resolve(false);
@@ -289,7 +290,8 @@
       copy(); render();
     }
     install();
-    return { isActive: function () { return active; }, isPending: function () { return pending; }, revision: function () { return revision; }, request: request, render: render, handleKey: handleKey, chooseTitlebar: chooseTitlebar };
+    return { isActive: function () { return active; }, isPending: function () { return pending; }, revision: function () { return revision; }, request: request, render: render, handleKey: handleKey, chooseTitlebar: chooseTitlebar,
+      refreshControls: function () { if (active && !pending && state().available) { render(); reveal(); } } };
   }
   return { create: create };
 }));

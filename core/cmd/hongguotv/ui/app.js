@@ -457,6 +457,7 @@
   var lastPlaybackControl = null;
   var nativeFullscreen = false;
   var desktopFullscreenRequest = Promise.resolve();
+  var desktopControlsRefresh = null;
   var fullscreenExitKeepsHidden = false;
   var playbackQuality = '';
   var playbackQualities = [];
@@ -2825,6 +2826,7 @@
   function hideControls() {
     clearTimeout(controlsTimer);
     if (!isPlaybackPage() || (typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen) || detailModalOpen || (typeof actorWorksOpen !== 'undefined' && actorWorksOpen) || confirmOpen || playerOptionsOpen || discussionOpen || zoneOf(document.activeElement) === 'sidebar') return;
+    if (typeof desktopControlsRefresh !== 'undefined' && desktopControlsRefresh) desktopControlsRefresh.cancel();
     var wasHidden = shell.classList.contains('is-controls-hidden');
     shell.classList.add('is-controls-hidden');
     goFocus(document.getElementById('hero-feed-focus'));
@@ -3536,11 +3538,54 @@
   }
   function desktopFullscreenChanged(enabled) {
     if (!desktopShell) return;
+    var changed = nativeFullscreen !== !!enabled;
     nativeFullscreen = !!enabled;
     if (window.HongguoDesktopMini && (window.HongguoDesktopMini.isActive() || window.HongguoDesktopMini.isPending())) return;
     setCinema(enabled);
     if (!enabled && fullscreenExitKeepsHidden) hideControls();
+    else if (changed && window.HongguoDesktop.platform === 'windows') refreshDesktopPlaybackControls();
     fullscreenExitKeepsHidden = false;
+  }
+  function refreshDesktopPlaybackControls() {
+    if (!desktopShell || window.HongguoDesktop.platform !== 'windows') return;
+    var previous = desktopControlsRefresh;
+    if (previous) previous.cancel();
+    var playback = activePlayback, mini = window.HongguoDesktopMini;
+    if (!playback || mini && mini.isPending()) return;
+    var compact = !!(mini && mini.isActive()), fullscreen = nativeFullscreen;
+    var job = { timers: [], nodes: [] };
+    function current() {
+      return desktopControlsRefresh === job && activePlayback === playback && playback.generation === feedGeneration &&
+        playback.owner === accountEpoch && isPlaybackPage() && !applicationInBackground && !applicationHidden() &&
+        nativeFullscreen === fullscreen && !(mini && mini.isPending()) && !!(mini && mini.isActive()) === compact &&
+        miniPlayerState().available;
+    }
+    job.cancel = function () {
+      if (desktopControlsRefresh !== job) return;
+      job.timers.forEach(function (timer) { clearTimeout(timer); });
+      job.nodes.forEach(function (node) { node.classList.remove('is-desktop-controls-refreshing'); });
+      if (desktopControlsRefresh === job) desktopControlsRefresh = null;
+    };
+    function refresh() {
+      if (!current()) { job.cancel(); return; }
+      if (compact) { if (mini.refreshControls) mini.refreshControls(); }
+      else revealControls();
+      // A native Windows mode change can leave the controls' compositor/hit
+      // regions stale. Re-layout and briefly promote only the active controls;
+      // retain the video element, its decoder, source, time and audio state.
+      var node = document.querySelector(compact ? '.mini-player-overlay' : '.bottom-controls');
+      if (!node) return;
+      if (job.nodes.indexOf(node) < 0) job.nodes.push(node);
+      node.classList.remove('is-desktop-controls-refreshing');
+      void node.offsetHeight;
+      node.classList.add('is-desktop-controls-refreshing');
+    }
+    desktopControlsRefresh = job;
+    // Native bounds may settle after the mode response. Coalesce rapid
+    // switches and do not depend on rAF while the compositor is changing.
+    job.timers.push(setTimeout(refresh, 0));
+    job.timers.push(setTimeout(refresh, 120));
+    job.timers.push(setTimeout(job.cancel, 320));
   }
   function handleBack() {
     var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement;
@@ -3714,6 +3759,7 @@
     window.HongguoTV.miniPlayerCommand = miniPlayerCommand;
     window.HongguoTV.miniPlayerFocus = goFocus;
     window.HongguoTV.miniPlayerNotify = showNotice;
+    window.HongguoTV.desktopWindowModeChanged = refreshDesktopPlaybackControls;
     window.HongguoTV.miniPlayerChanged = function (enabled, cinema) {
       if (enabled) { cancelPendingAutoCinema(); closePlaybackMenuHint(); }
       else if (isPlaybackPage()) { setCinema(!!cinema); revealControls(); }

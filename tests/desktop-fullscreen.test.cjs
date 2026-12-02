@@ -8,7 +8,7 @@ const fn = name => source.match(new RegExp('  function ' + name + '\\([^]*?\\n  
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture(platform = 'windows') {
-  const classes = new Set(), calls = [], notices = [], bounds = [], timers = [];
+  const classes = new Set(), calls = [], notices = [], bounds = [], timers = [], refreshes = [];
   const attrs = {}, icon = {}, label = { dataset: {}, removeAttribute() {} };
   const button = { setAttribute: (key, value) => { attrs[key] = value; },
     querySelector: selector => selector === 'use' ? { setAttribute: (key, value) => { icon[key] = value; }, setAttributeNS() {} } : label };
@@ -27,12 +27,12 @@ function fixture(platform = 'windows') {
     playbackCommandMenuSeasonButton: () => null,
     updatePlaybackControls() {}, syncNativePlayerBounds() { bounds.push(classes.has('is-cinema')); },
     setTimeout(callback) { timers.push(callback); }, showNotice: text => notices.push(text), uiText,
-    revealControls() {}, hideControls() {}, fullscreenExitKeepsHidden: false,
+    revealControls() {}, hideControls() {}, refreshDesktopPlaybackControls() { refreshes.push(context.nativeFullscreen); }, fullscreenExitKeepsHidden: false,
     autoCinemaCandidate: false, autoCinemaSession: null, autoCinemaGeneration: 0
   });
   vm.runInContext(['hasDesktopFullscreenWindow', 'playbackFullscreenActive', 'setCinema', 'cancelPendingAutoCinema',
     'requestDesktopFullscreen', 'enterCinema', 'exitCinema', 'toggleCinema', 'desktopFullscreenChanged', 'updatePlaybackCommandMenu'].map(fn).join('\n'), context);
-  return { context, classes, calls, notices, bounds, timers, attrs, icon, label, state };
+  return { context, classes, calls, notices, bounds, timers, attrs, icon, label, state, refreshes };
 }
 
 test('all desktop shells request native fullscreen and wait for its observed state before hiding the sidebar', async () => {
@@ -134,4 +134,18 @@ test('native window monitoring during mini mode records fullscreen without repla
   assert.equal(f.context.nativeFullscreen, true);
   f.state.mini = false; f.context.desktopFullscreenChanged(false);
   assert.equal(f.classes.has('is-cinema'), false);
+});
+
+test('only observed fullscreen changes request controls recovery; mini transitions and explicit hidden exits keep ownership', async () => {
+  const f = fixture(); f.context.enterCinema(); await flush();
+  assert.deepEqual(f.refreshes, [], 'request completion alone is not native confirmation');
+  f.context.desktopFullscreenChanged(false);
+  assert.deepEqual(f.refreshes, [], 'initial polling does not reopen controls');
+  f.context.desktopFullscreenChanged(true); f.context.desktopFullscreenChanged(true);
+  assert.deepEqual(f.refreshes, [true]);
+  f.state.pending = true; f.context.desktopFullscreenChanged(false);
+  assert.deepEqual(f.refreshes, [true], 'mini controller owns its transition');
+  f.state.pending = false; f.context.desktopFullscreenChanged(true);
+  f.context.fullscreenExitKeepsHidden = true; f.context.desktopFullscreenChanged(false);
+  assert.deepEqual(f.refreshes, [true, true], 'intentional clear-screen exit stays hidden');
 });
