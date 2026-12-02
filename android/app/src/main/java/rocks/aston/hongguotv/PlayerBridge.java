@@ -24,6 +24,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Format;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.Timeline;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -102,6 +103,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         boolean forceSoftwareHevc;
         boolean softwareFallbackPending;
         boolean softwareDecoderInitialized;
+        boolean queuedFrameReceived;
         String queueParentId = "";
         long queueTransitionAt;
         Session(long generation, String id, List<String> urls, Map<String,String> headers,boolean live,boolean compatibility,
@@ -288,6 +290,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         // Retire the finished item as soon as the successor owns playback.
         int index=active.getCurrentMediaItemIndex();
         if(index>0)active.removeMediaItems(0,index);
+        if(next.queuedFrameReceived)renderedFirstFrame(active,next);
         timeout=()->{if(session==next&&player==active&&!next.firstFrame&&!background)retry(next,"first_frame_timeout",0);};
         handler.postDelayed(timeout,25000);
     }
@@ -343,6 +346,21 @@ final class PlayerBridge implements NativePlayerAdapter {
                 }catch(Exception ignored){}
                 updateDiagnostic(current,"preparing");saveDiagnostic();
             }
+            @Override public void onRenderedFirstFrame(AnalyticsListener.EventTime time,Object output,long renderTimeMs){
+                if(player!=active||destroyed)return;
+                MediaItem item=null;
+                if(time.windowIndex>=0&&time.windowIndex<time.timeline.getWindowCount())
+                    item=time.timeline.getWindow(time.windowIndex,new Timeline.Window()).mediaItem;
+                Session next=queuedNext;
+                if(next!=null&&item!=null&&mediaId(next).equals(item.mediaId)){
+                    // Decoding/output may run ahead of the timeline transition.
+                    // Keep that real frame evidence on its own successor only.
+                    next.queuedFrameReceived=true;
+                    return;
+                }
+                Session current=session;
+                if(current!=null&&item!=null&&mediaId(current).equals(item.mediaId))renderedFirstFrame(active,current);
+            }
             @Override public void onVideoDecoderInitialized(AnalyticsListener.EventTime time,String name,long timestamp,long duration){decoder("video_decoder",name);}
             @Override public void onAudioDecoderInitialized(AnalyticsListener.EventTime time,String name,long timestamp,long duration){decoder("audio_decoder",name);}
         });
@@ -365,8 +383,26 @@ final class PlayerBridge implements NativePlayerAdapter {
                 }
             }
             @Override public void onVideoSizeChanged(VideoSize size){if(current()){videoWidth=size.width;videoHeight=size.height;pixelRatio=size.pixelWidthHeightRatio;fit();}}
-            @Override public void onRenderedFirstFrame(){
-                Session current=session;if(!current())return;current.firstFrame=true;clearTimeout();
+            @Override public void onPlaybackStateChanged(int state){
+                if(!current())return;
+                Session current=session;
+                if(state==Player.STATE_BUFFERING){current.clock.reset();event(current,"buffering");}
+                if(state==Player.STATE_READY&&current.firstFrame)event(current,current.wantsPlay?"playing":"paused");
+                if(state==Player.STATE_ENDED){event(current,"ended");markInactive();}
+            }
+            @Override public void onIsPlayingChanged(boolean playing){Session current=session;if(current()){if(!playing)current.clock.reset();else if(current.firstFrame)event(current,"playing");}}
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(current()){Session current=session;current.clock.reset();}}
+            @Override public void onPlayerError(PlaybackException error){
+                if(!current())return;
+                Session current=session;
+                String kind=PlaybackCodecPolicy.failureKind(error.errorCode);
+                if("decoder".equals(kind))fail(current,kind,error.errorCode);else retry(current,kind,error.errorCode);
+            }
+        });
+        return active;
+    }
+    private void renderedFirstFrame(ExoPlayer active,Session current){
+                if(destroyed||session!=current||player!=active||!currentMediaMatches(current))return;current.firstFrame=true;clearTimeout();
                 if(current.softwareFallbackPending&&current.softwareDecoderInitialized&&
                         "webview_media3".equals(BuildConfig.PLAYER_ENGINE)){
                     Format video=active.getVideoFormat();
@@ -391,24 +427,7 @@ final class PlayerBridge implements NativePlayerAdapter {
                 if(!current.wantsPlay) event(current,"paused");
                 else if(active.isPlaying()) event(current,"playing");
             }
-            @Override public void onPlaybackStateChanged(int state){
-                if(!current())return;
-                Session current=session;
-                if(state==Player.STATE_BUFFERING){current.clock.reset();event(current,"buffering");}
-                if(state==Player.STATE_READY&&current.firstFrame)event(current,current.wantsPlay?"playing":"paused");
-                if(state==Player.STATE_ENDED){event(current,"ended");markInactive();}
-            }
-            @Override public void onIsPlayingChanged(boolean playing){Session current=session;if(current()){if(!playing)current.clock.reset();else if(current.firstFrame)event(current,"playing");}}
-            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(current()){Session current=session;current.clock.reset();}}
-            @Override public void onPlayerError(PlaybackException error){
-                if(!current())return;
-                Session current=session;
-                String kind=PlaybackCodecPolicy.failureKind(error.errorCode);
-                if("decoder".equals(kind))fail(current,kind,error.errorCode);else retry(current,kind,error.errorCode);
-            }
-        });
-        return active;
-    }
+
     private void recordTrackDiagnostics(Session target,Tracks tracks){
         if(session!=target)return;
         Format selectedVideo=null;int selectedSupport=-1;boolean selected=false;int videoTracks=0;
