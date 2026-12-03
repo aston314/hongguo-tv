@@ -51,7 +51,7 @@ function lab(t,options={}){
         const app=reqOptions.path.startsWith('/novel/player/multi_video_detail/preload/v1');
         if(app){
           assert.equal(JSON.parse(Buffer.concat(chunks).toString()).series_id,sid);
-          assert.ok(reqOptions.headers['X-Gorgon']);assert.ok(reqOptions.headers['X-Medusa']);
+          assert.equal(reqOptions.headers['X-Gorgon'],undefined);assert.ok(reqOptions.headers['X-Helios']);assert.ok(reqOptions.headers['X-Medusa']);
           assert.equal(reqOptions.headers.Cookie,undefined);
           if(options.app==='hang')return;
         }else if(options.web==='hang')return;
@@ -95,5 +95,10 @@ test('absolute website deadline advances to App; overall deadline aborts an unfi
 });
 test('packaged directory parser runs in the configured legacy Node without transpilation',()=>{
   const driver=path.join(__dirname,'fixtures/series-directory-legacy.cjs');
+  cp.execFileSync(process.env.WEBOS_LEGACY_NODE||process.execPath,[driver],{timeout:15000});
+});
+
+test('metadata V5 signature and endpoint isolation run in the configured legacy Node',()=>{
+  const driver=path.join(__dirname,'fixtures/series-detail-sign-legacy.cjs');
   cp.execFileSync(process.env.WEBOS_LEGACY_NODE||process.execPath,[driver],{timeout:15000});
 });

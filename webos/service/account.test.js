@@ -77,6 +77,12 @@ async function run() {
   assert.strictEqual(account.state.session.token, 'next-token');
   assert.strictEqual(calls[calls.length - 1].headers.Cookie.indexOf('old-session') >= 0, true);
 
+  await account.client.request('/novel/player/multi_video_detail/preload/v1', 'POST', {}, { series_id: '1234567890123456789' }, false);
+  var metadataCall = calls[calls.length - 1];
+  assert(metadataCall.headers['X-Helios'] && metadataCall.headers['X-Medusa'], 'account card metadata uses V5');
+  assert.strictEqual(metadataCall.headers['X-Gorgon'], undefined, 'metadata does not use Passport signing');
+  assert(metadataCall.headers.Cookie.indexOf('next-session') >= 0, 'metadata keeps the existing account scope');
+
   var followRecommendations = await account.recommend({ channel: '45' });
   assert.strictEqual(followRecommendations.items.length, 1, 'only the follow cell is parsed');
   assert.strictEqual(followRecommendations.items[0].title, '追更剧', 'actor recommendations are not mixed into follow content');

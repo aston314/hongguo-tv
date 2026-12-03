@@ -7,6 +7,7 @@ node_bin=${NODE:-node}
 "$node_bin" --check "$repo_dir/scripts/run_webos_http_direct_service.js"
 "$node_bin" --check "$repo_dir/webos/service/watch-statistics.js"
 "$node_bin" --check "$repo_dir/webos/service/series-directory.js"
+"$node_bin" --check "$repo_dir/webos/service/series-detail-sign.js"
 "$node_bin" --check "$repo_dir/webos/service/range-media.js"
 "$node_bin" --check "$repo_dir/webos/service/account-scan.js"
 "$node_bin" --check "$repo_dir/webos/app/webos-updates.js"
@@ -151,7 +152,7 @@ var audioAt = html.indexOf('src="./webos-audio.js"');
 if (controllerAt < 0 || localAt <= controllerAt || audioAt <= localAt || audioAt >= html.indexOf('src="./app.js"')) throw new Error('webOS audio modules must load before the shared application');
 if (!fs.existsSync(path.join(root, 'app', 'webos-audio-local.js'))) throw new Error('webOS local audio asset missing');
 ['webos-audio-worker.js', 'webos-wsola.js'].forEach(function (file) { if (!fs.existsSync(path.join(root, 'app', file))) throw new Error('audio worker asset missing'); });
-['series-directory.js', 'audio-media.js', 'audio-range.js', 'audio-cancel.js', 'audio-multipart.js'].forEach(function (file) { if (!fs.existsSync(path.join(root, 'service', file))) throw new Error('service asset missing: ' + file); });
+['series-directory.js', 'series-detail-sign.js', 'audio-media.js', 'audio-range.js', 'audio-cancel.js', 'audio-multipart.js'].forEach(function (file) { if (!fs.existsSync(path.join(root, 'service', file))) throw new Error('service asset missing: ' + file); });
 if (fs.readFileSync(path.join(root, 'app', 'webos-simulator-config.js'), 'utf8').indexOf('http://127.0.0.1:17658/report') < 0) throw new Error('staging report URL was not injected');
 console.log('webOS staged configuration: PASS');
 NODE

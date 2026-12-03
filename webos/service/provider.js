@@ -16,6 +16,7 @@
   var seriesDirectory = require('./series-directory');
   var relatedSeasons = require('./related-seasons');
   var passportSign = require('./passport-sign');
+  var seriesDetailSign = require('./series-detail-sign');
   var createPlaybackIdentity = require('./playback-identity');
   var singleProfile = require('./single-playback-profile');
   var registeredSingleProfile = require('./single-registered-profile');
@@ -210,7 +211,8 @@
       var params = appQuery(device);
       Object.keys(values || {}).forEach(function (key) { params[key] = String(values[key]); });
       params._rticket = String(stamp);
-      var signed = passportSign.sign(params, raw, stamp, device.deviceID, policy && policy.signatureVersion);
+      var signed = seriesDetailSign(pathName, method || 'GET', params, raw, stamp) ||
+        passportSign.sign(params, raw, stamp, device.deviceID, policy && policy.signatureVersion);
       var headers = signed.headers;
       headers['User-Agent'] = APP_UA;
       headers.Accept = 'application/json';

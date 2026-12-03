@@ -90,6 +90,8 @@ func (c *passportClient) requestWithSignatureHeaders(ctx context.Context, path, 
 	stamp := time.Now().UnixMilli()
 	if mode == passportSignatureInternational {
 		raw, h, err = signInternationalPassportRequest(q, body, stamp)
+	} else if method == http.MethodPost && path == seriesDetailPreloadPath {
+		raw, h, err = signSeriesDetailPreload(q, body, stamp)
 	} else {
 		raw, h, err = signPassportRequestVersion(q, body, stamp, c.session.DeviceID, firstNonEmpty(c.signatureVersion, "7.3.5.32"))
 	}

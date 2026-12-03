@@ -1,5 +1,9 @@
 # 完整分集目录恢复（2026-11-27）
 
+2026-12-04：原详情签名组合开始返回 HTTP 200 空正文；此端点现改用已有 V5
+签名，完整目录与互动统计一并恢复。请求范围及真实验证见
+[详情端点签名修复](series-detail-v5-validation.md)。下文保留首次目录恢复证据。
+
 ## 根因与实现
 
 官网详情页 `https://hongguoduanju.com/detail?series_id=...` 的
@@ -64,7 +68,7 @@ node --test tests/webos-series-directory.test.cjs
 ./scripts/verify_webos.sh
 
 # 显式启用真实网络、完整下载和本机 FFmpeg 解码；无需登录。
-HONGGUO_LIVE_SERIES_DIRECTORY=1 go test ./core/cmd/hongguotv -run '^TestSeriesDirectoryLivePlayback$' -count=1 -v
+HONGGUO_LIVE_SERIES_DIRECTORY=1 go test ./core/cmd/hongguotv -run '^TestSeriesDirectoryLive(Playback|Engagement)$' -count=1 -v
 HONGGUO_LIVE_SERIES_DIRECTORY=1 node scripts/verify_series_directory_webos.cjs
 ```
 
