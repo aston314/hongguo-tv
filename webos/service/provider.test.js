@@ -336,7 +336,10 @@ async function run() {
     assert.strictEqual(stats.rank_badge, '收藏月榜 No.2');
     assert.deepStrictEqual(stats.metadata, {content_type:'1004',video_category_type:'ai_video',tags:['都市']}, 'existing preload carries public classification for every playback entry');
     assert.strictEqual(engagementRequests.length, 2, 'an empty upstream response is retried');
-    assert(engagementRequests[0].options.headers['X-Gorgon'] && engagementRequests[1].options.headers['X-Gorgon'], 'both attempts are signed');
+    engagementRequests.forEach(function (call) {
+      assert(call.options.headers['X-Helios'] && call.options.headers['X-Medusa'], 'both metadata attempts use V5');
+      assert.strictEqual(call.options.headers['X-Gorgon'], undefined, 'metadata does not use the old Passport envelope');
+    });
     assert.notStrictEqual(engagementRequests[0].query.device_id, engagementRequests[1].query.device_id, 'retry uses a fresh device identity');
 
     var fullToken = crypto.createHash('sha256').update(seriesID + ':4234567890123456789').digest('hex').slice(0, 24);

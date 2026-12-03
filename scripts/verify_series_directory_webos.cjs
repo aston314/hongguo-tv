@@ -21,6 +21,7 @@ const deadline = setTimeout(() => control.abort(), 180000);
 (async () => {
   try {
     for (const sample of [
+      {series: '7687919221593885758', episode: 2, total: 76},
       {series: '7687919221593885758', episode: 4, total: 76},
       {series: '7704857878514895896', episode: 153, total: 193},
       {series: '7690163276214176792', episode: 209, total: 209}
@@ -29,6 +30,8 @@ const deadline = setTimeout(() => control.abort(), 180000);
       if (detail.episodes.length !== sample.total || detail.vid_list.length !== sample.total) throw Error('DIRECTORY_INCOMPLETE');
       const vid = detail.vid_list[sample.episode - 1];
       if (sample.episode === 153 && vid !== '7704857946630409240') throw Error('EPISODE_IDENTITY_MISMATCH');
+      const stats = await provider.engagement(sample.series, vid);
+      if (stats.series_id !== sample.series || stats.vid !== vid || !Number.isFinite(stats.likes) || !Number.isFinite(stats.favorites) || !Number.isFinite(stats.comments)) throw Error('EPISODE_STATS_MISMATCH');
       const started = Date.now();
       const result = await provider.prepare(sample.series, vid, '1080P', true, 'full', false, control.signal, '1004');
       const token = path.basename(result.path, '.mp4');
@@ -39,6 +42,7 @@ const deadline = setTimeout(() => control.abort(), 180000);
       execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', file, '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], {timeout: 90000, stdio: ['ignore', 'pipe', 'pipe']});
       console.log(JSON.stringify({series: sample.series, directory: detail.episodes.length, episode: sample.episode, vid,
         codec: video.codec_name, width: video.width, height: video.height, quality: result.quality,
+        likes: stats.likes, favorites: stats.favorites, comments: stats.comments,
         bytes: media.format.size, duration: media.format.duration, prepare_and_decode_ms: Date.now() - started, full_decode: true}));
     }
   } catch (error) {

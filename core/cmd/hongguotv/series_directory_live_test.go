@@ -29,7 +29,8 @@ func TestSeriesDirectoryLivePlayback(t *testing.T) {
 		series         string
 		episode, total int
 	}{
-		{"7687919221593885758", 1, 76}, {"7687919221593885758", 4, 76},
+		{"7687919221593885758", 1, 76}, {"7687919221593885758", 2, 76},
+		{"7687919221593885758", 3, 76}, {"7687919221593885758", 4, 76},
 		{"7704857878514895896", 153, 193}, {"7690163276214176792", 209, 209},
 		{"7687919221593885758", 1, 76},
 	} {
@@ -101,5 +102,35 @@ func TestSeriesDirectoryLivePlayback(t *testing.T) {
 			}
 			t.Logf("directory=%d episode=%d vid=%s codec=%s resolution=%dx%d resolve_ms=%d bytes=%d duration=%s full_decode=true", tc.total, tc.episode, vid, option.Codec, actualWidth, actualHeight, resolveMS, info.Size(), media.Format["duration"])
 		})
+	}
+}
+
+func TestSeriesDirectoryLiveEngagement(t *testing.T) {
+	if os.Getenv("HONGGUO_LIVE_SERIES_DIRECTORY") != "1" {
+		t.Skip("live upstream verification is opt-in")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	for _, sample := range []struct {
+		series    string
+		count     int
+		positions []int
+	}{
+		{"7687919221593885758", 76, []int{1, 2, 4, 76}},
+		{"7704857878514895896", 193, []int{1, 2, 153, 193}},
+		{"7690163276214176792", 209, []int{1, 2, 209}},
+	} {
+		detail, err := newHongguoClient().SeriesDetail(ctx, sample.series)
+		if err != nil || len(detail.VidList) != sample.count {
+			t.Fatalf("directory failed for %s", sample.series)
+		}
+		for _, episode := range sample.positions {
+			client := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
+			stats, err := client.Engagement(ctx, sample.series, detail.VidList[episode-1])
+			if err != nil || stats.SeriesID != sample.series || stats.VideoID != detail.VidList[episode-1] || stats.Likes == nil || stats.Favorites == nil || stats.Comments == nil {
+				t.Fatalf("statistics missing or mismatched for %s episode %d", sample.series, episode)
+			}
+			t.Logf("directory=%d episode=%d likes=%d favorites=%d comments=%d", sample.count, episode, *stats.Likes, *stats.Favorites, *stats.Comments)
+		}
 	}
 }

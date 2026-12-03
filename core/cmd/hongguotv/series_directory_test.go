@@ -163,7 +163,7 @@ func TestSeriesDirectoryRepairsPreviewAndPreservesMetadata(t *testing.T) {
 				}
 				reads.Add(1)
 				var body map[string]any
-				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil || body["series_id"] != directoryFixtureID || body["dr_scene"] != "preload" || r.Header.Get("X-Gorgon") == "" || r.Header.Get("X-Medusa") == "" || r.Header.Get("Cookie") != "" {
+				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil || body["series_id"] != directoryFixtureID || body["dr_scene"] != "preload" || r.Header.Get("X-Gorgon") != "" || r.Header.Get("X-Helios") == "" || r.Header.Get("X-Medusa") == "" || r.Header.Get("Cookie") != "" {
 					t.Error("invalid signed anonymous directory request")
 				}
 				if mode == "app-down" {
