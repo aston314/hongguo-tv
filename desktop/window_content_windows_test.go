@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"golang.org/x/sys/windows"
 )
 
 // Runs the actual Wails/WebView2 window in isolation from the go test runner.
@@ -50,6 +52,14 @@ type windowContentReport struct {
 }
 
 func testWindowsWebViewTransitions() error {
+	// Tests execute on a testing goroutine, rather than the main goroutine
+	// on which WebView2 initialises COM during package init.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
+		return err
+	}
+	defer windows.CoUninitialize()
 	data, err := os.MkdirTemp("", "hongguo-window-test-")
 	if err != nil {
 		return err
