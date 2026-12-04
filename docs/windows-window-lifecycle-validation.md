@@ -10,6 +10,10 @@ change does not claim to fix those symptoms. Minimise/pause policy is unchanged.
 
 ## Implementation
 
+- Real Wails integration exposed an existing window lookup mismatch: the
+  application class is `wailsWindow`, whereas mini-window helpers searched for
+  `winc_Form`. Use the actual pinned Wails window class and align the native
+  test fixtures, so content resizing and mini-window helpers find the host.
 - Both desktop fullscreen entry points now request a Windows-only content
   resize after Wails changes mode, then once after 150 ms. Each resize uses
   the current client rectangle and delivers `WM_SIZE` to the owning UI thread

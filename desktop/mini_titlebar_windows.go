@@ -22,13 +22,18 @@ var miniSetWindowPos = miniUser32.NewProc("SetWindowPos")
 var miniTitlebarHWND, miniTitlebarStyle uintptr
 var miniWindowFound uintptr
 var miniWindowLookup sync.Mutex
+
+// Wails v2.11's NewWindow registers this class; winc_Form is only the
+// generic Form helper and is not the actual application window.
+const desktopWindowsWindowClass = "wailsWindow"
+
 var miniWindowCallback = syscall.NewCallback(func(hwnd, unused uintptr) uintptr {
 	var pid uint32
 	miniGetPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	if pid == uint32(os.Getpid()) {
 		var name [64]uint16
 		miniGetClass.Call(hwnd, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
-		if windows.UTF16ToString(name[:]) == "winc_Form" {
+		if windows.UTF16ToString(name[:]) == desktopWindowsWindowClass {
 			miniWindowFound = hwnd
 			return 0
 		}

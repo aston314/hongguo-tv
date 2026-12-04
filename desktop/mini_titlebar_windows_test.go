@@ -25,7 +25,7 @@ func TestNativeMiniTitlebarWindows(t *testing.T) {
 	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	def := miniUser32.NewProc("DefWindowProcW")
-	class := miniWindowClass{instance: instance, name: windows.StringToUTF16Ptr("winc_Form"), procedure: syscall.NewCallback(func(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
+	class := miniWindowClass{instance: instance, name: windows.StringToUTF16Ptr(desktopWindowsWindowClass), procedure: syscall.NewCallback(func(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		result, _, _ := def.Call(hwnd, uintptr(msg), wparam, lparam)
 		return result
 	})}

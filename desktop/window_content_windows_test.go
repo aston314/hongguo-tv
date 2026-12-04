@@ -56,7 +56,7 @@ func testWindowsWebViewTransitions() error {
 	// on which WebView2 initialises COM during package init.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != windows.Errno(windows.S_FALSE) {
 		return err
 	}
 	defer windows.CoUninitialize()
