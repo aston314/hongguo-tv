@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -20,6 +21,7 @@ var miniSetStyle = miniUser32.NewProc("SetWindowLongW")
 var miniSetWindowPos = miniUser32.NewProc("SetWindowPos")
 var miniTitlebarHWND, miniTitlebarStyle uintptr
 var miniWindowFound uintptr
+var miniWindowLookup sync.Mutex
 var miniWindowCallback = syscall.NewCallback(func(hwnd, unused uintptr) uintptr {
 	var pid uint32
 	miniGetPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
@@ -35,6 +37,8 @@ var miniWindowCallback = syscall.NewCallback(func(hwnd, unused uintptr) uintptr 
 })
 
 func miniWindowHandle() uintptr {
+	miniWindowLookup.Lock()
+	defer miniWindowLookup.Unlock()
 	miniWindowFound = 0
 	miniEnumWindows.Call(miniWindowCallback, 0)
 	return miniWindowFound

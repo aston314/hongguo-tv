@@ -54,9 +54,24 @@ func watchParent(ctx context.Context, expectedPID int, interval time.Duration, p
 }
 
 func serveLocalCore(ctx context.Context, port int, instanceID string, parentPID int, handler http.Handler) error {
-	// Do not publish a child that has already outlived its Android host.
-	if parentPID > 0 && os.Getppid() != parentPID {
-		return errors.New("Android host process has stopped")
+	// Acquire the host identity before publishing readiness. On Windows the
+	// creation-time parent PID remains unchanged after that process exits.
+	parent, err := openCoreParent(parentPID)
+	if err != nil {
+		return err
+	}
+	runtimeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if parent != nil {
+		go func() {
+			defer parent.close()
+			watchParent(runtimeCtx, parentPID, time.Second, func() int {
+				if parent.alive() {
+					return parentPID
+				}
+				return 0
+			}, cancel)
+		}()
 	}
 	listener, err := coreListener(port, instanceID, os.Stdout)
 	if err != nil {
@@ -64,9 +79,6 @@ func serveLocalCore(ctx context.Context, port int, instanceID string, parentPID 
 	}
 	defer listener.Close()
 	log.Printf("hongguo-tv core %s listening on %s", version, listener.Addr())
-	runtimeCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go watchParent(runtimeCtx, parentPID, time.Second, os.Getppid, cancel)
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-runtimeCtx.Done()

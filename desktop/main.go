@@ -51,11 +51,7 @@ func (a *desktopApp) shutdown(ctx context.Context) {
 }
 func (a *desktopApp) SetPlaybackAwake(active bool) { desktopSetPlaybackAwake(active) }
 func (a *desktopApp) SetFullscreen(enabled bool) {
-	if enabled {
-		wruntime.WindowFullscreen(a.ctx)
-	} else {
-		wruntime.WindowUnfullscreen(a.ctx)
-	}
+	setDesktopFullscreen(a.ctx, enabled)
 }
 func (a *desktopApp) GetWindowState() string {
 	state := struct {
