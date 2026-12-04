@@ -40,11 +40,7 @@ func (w runtimeMiniWindow) setAspectGeometry(aspect miniAspect, refit bool, init
 }
 func (w runtimeMiniWindow) fullscreen() bool { return wruntime.WindowIsFullscreen(w.ctx) }
 func (w runtimeMiniWindow) setFullscreen(enabled bool) {
-	if enabled {
-		wruntime.WindowFullscreen(w.ctx)
-	} else {
-		wruntime.WindowUnfullscreen(w.ctx)
-	}
+	setDesktopFullscreen(w.ctx, enabled)
 }
 func (w runtimeMiniWindow) maximised() bool { return wruntime.WindowIsMaximised(w.ctx) }
 func (w runtimeMiniWindow) setMaximised(enabled bool) {

@@ -55,7 +55,7 @@ type statusResponse struct {
 func main() {
 	port := flag.Int("port", 8797, "local HTTP port")
 	instanceID := flag.String("instance-id", "", "Android child process identity")
-	parentPID := flag.Int("parent-pid", 0, "exit when the Android host process ends")
+	parentPID := flag.Int("parent-pid", 0, "exit when the host process ends")
 	dataDir := flag.String("data-dir", defaultLibraryDir(), "persistent local library directory")
 	flag.Parse()
 
