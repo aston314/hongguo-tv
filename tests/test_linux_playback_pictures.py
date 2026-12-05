@@ -37,9 +37,10 @@ class VideoGeometryTests(unittest.TestCase):
                                      'scripts/verify_linux_playback.py',
                                      'scripts/linux_release_source.py',
                                      '.github/workflows/linux-appimage.yml',
-                                     'tests/test_linux_playback_pictures.py']))
+                                     'tests/test_linux_playback_pictures.py',
+                                     'scripts/linux_playback_probe.js']))
         for path in ('core/cmd/hongguotv/ui/app.js', 'desktop/main.go',
-                     'scripts/build_linux_appimage.sh', 'scripts/linux_playback_probe.js',
+                     'scripts/build_linux_appimage.sh',
                      'docs/linux-appimage.md', 'go.mod'):
             self.assertFalse(harness_only([path]))
 
