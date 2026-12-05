@@ -17,7 +17,7 @@
     series_id: '7696023326375808024', steps: [], events: [], requests: [] };
   var video = document.getElementById('hero-video');
   var started = performance.now(), presented = 0, lastPTS = null, sourceNumber = 0, lastSource = '';
-  var originalFetch = window.fetch, mediaPaths = Object.create(null);
+  var originalFetch = window.fetch, mediaPaths = Object.create(null), expectedTitle = '';
   // Keep status/mode evidence without retaining signed URLs, response bodies,
   // keys, local media tokens, or account data in the test report.
   window.fetch = function (input, options) {
@@ -30,6 +30,12 @@
         response.clone().json().then(function (body) {
           var data = body.data || body;
           entry.ok = body.ok;
+          if (entry.endpoint === 'series/detail' && body.ok && data.series_id === report.series_id &&
+              data.vid_list && data.vid_list[0] === '7696024766267804697' && data.vid_list[1] === '7696024585514257433') {
+            // Upstream can rename a series without changing its episode IDs.
+            // Keep identity checks exact; compare UI text to current metadata.
+            expectedTitle = typeof data.title === 'string' ? data.title.trim() : '';
+          }
           if (entry.endpoint === 'play/info') {
             entry.mode = data.mode || null;
             entry.vid = data.vid || null;
@@ -98,9 +104,9 @@
     try {
       // The normal shell/API/account startup must finish before card launch.
       await sleep(4000);
-      if (!window.HongguoTV.openHomeProgram({ series_id: report.series_id, title: '神豪外挂第一季' })) throw new Error('card launch rejected');
+      if (!window.HongguoTV.openHomeProgram({ series_id: report.series_id, title: 'Linux 播放验证' })) throw new Error('card launch rejected');
       await waitFor('episode 1 metadata', function () {
-        return isEpisodeSource('7696024766267804697') && text('#hero-series-title') === '神豪外挂第一季' && /第1集/.test(text('#hero-top-episode')) &&
+        return isEpisodeSource('7696024766267804697') && expectedTitle && text('#hero-series-title') === expectedTitle && /第1集/.test(text('#hero-top-episode')) &&
           video.videoWidth > 0 && video.readyState >= 2;
       }, 100000);
       await sleep(700);
@@ -114,7 +120,7 @@
         report.initialUserPlay = await send('activate', {});
       }
       await waitFor('episode 1 first decoded picture', function () {
-        return isEpisodeSource('7696024766267804697') && text('#hero-series-title') === '神豪外挂第一季' && /第1集/.test(text('#hero-top-episode')) &&
+        return isEpisodeSource('7696024766267804697') && expectedTitle && text('#hero-series-title') === expectedTitle && /第1集/.test(text('#hero-top-episode')) &&
           video.videoWidth > 0 && video.readyState >= 2 && video.currentTime > 2 && !video.paused;
       }, 40000);
       var first = await capture('first-a');
