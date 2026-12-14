@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -103,6 +105,58 @@ func TestSeriesDirectoryLivePlayback(t *testing.T) {
 			t.Logf("directory=%d episode=%d vid=%s codec=%s resolution=%dx%d resolve_ms=%d bytes=%d duration=%s full_decode=true", tc.total, tc.episode, vid, option.Codec, actualWidth, actualHeight, resolveMS, info.Size(), media.Format["duration"])
 		})
 	}
+}
+
+// Opt-in production check that every episode of a long directory exposes its
+// own still. Covers are signed, so only hashes and counts are logged.
+func TestSeriesDirectoryLiveEpisodeCovers(t *testing.T) {
+	if os.Getenv("HONGGUO_LIVE_SERIES_DIRECTORY") != "1" {
+		t.Skip("live upstream verification is opt-in")
+	}
+	const series, total = "7717144511784176702", 200
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	detail, err := newHongguoClient().SeriesDetail(ctx, series)
+	if err != nil || len(detail.Episodes) != total || len(detail.VidList) != total {
+		t.Fatalf("directory failed: %v episodes=%d", err, len(detail.Episodes))
+	}
+	distinct := make(map[string]struct{}, total)
+	for i, episode := range detail.Episodes {
+		if episode.Index != i+1 || episode.VideoID != detail.VidList[i] {
+			t.Fatalf("episode %d identity changed", i+1)
+		}
+		cover, err := url.Parse(episode.CoverURL)
+		if episode.CoverURL == "" || err != nil || cover.Scheme != "https" || cover.Host == "" {
+			t.Fatalf("episode %d has no usable cover", i+1)
+		}
+		distinct[episodeCoverHash(episode.CoverURL)] = struct{}{}
+	}
+	// player/stats reports the same still through an independent endpoint.
+	for _, position := range []int{1, total / 2, total} {
+		client := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
+		stats, err := client.Engagement(ctx, series, detail.VidList[position-1])
+		if err != nil || stats.EpisodeCover == "" {
+			t.Fatalf("episode %d statistics lack a cover", position)
+		}
+		if got, want := episodeCoverHash(stats.EpisodeCover), episodeCoverHash(detail.Episodes[position-1].CoverURL); got != want {
+			t.Fatalf("episode %d cover disagrees with statistics", position)
+		}
+	}
+	t.Logf("directory=%d episodes_with_cover=%d distinct_covers=%d", total, len(detail.Episodes), len(distinct))
+}
+
+// episodeCoverHash identifies the underlying image while ignoring the CDN host
+// and size template that upstream rotates between endpoints.
+func episodeCoverHash(cover string) string {
+	parsed, err := url.Parse(cover)
+	if err != nil {
+		return ""
+	}
+	path := parsed.Path
+	if index := strings.IndexByte(path, '~'); index >= 0 {
+		path = path[:index]
+	}
+	return path
 }
 
 func TestSeriesDirectoryLiveEngagement(t *testing.T) {
