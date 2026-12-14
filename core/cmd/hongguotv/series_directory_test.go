@@ -86,6 +86,39 @@ func TestAppSeriesDirectoryValidatesWholeOrderedIdentity(t *testing.T) {
 	}
 }
 
+func TestSeriesDirectoryExposesEpisodeCover(t *testing.T) {
+	p := directoryFixture(t)
+	d, err := parseAppSeriesDirectory(p, directoryFixtureID)
+	if err != nil || len(d.Episodes) != 5 {
+		t.Fatalf("directory=%+v err=%v", d, err)
+	}
+	if cover := d.Episodes[0].CoverURL; !strings.HasPrefix(cover, "https://") || !strings.Contains(cover, "x-expires=") {
+		t.Fatalf("https episode cover was dropped: %q", cover)
+	}
+	// Upstream signatures and size templates must survive verbatim.
+	if cover := d.Episodes[3].CoverURL; cover != "https://p3-novel.example.test/novel-pic/cover-4~tplv-resize:225:300.webp" {
+		t.Fatalf("episode cover was rewritten instead of trimmed: %q", cover)
+	}
+	// http fails the shared https filter, and a missing field stays empty.
+	if d.Episodes[2].CoverURL != "" || d.Episodes[4].CoverURL != "" {
+		t.Fatalf("insecure or missing cover leaked: %q / %q", d.Episodes[2].CoverURL, d.Episodes[4].CoverURL)
+	}
+	for i, episode := range d.Episodes {
+		if episode.VideoID == "" || episode.Title == "" || episode.Index != i+1 {
+			t.Fatalf("episode metadata regressed: %+v", episode)
+		}
+	}
+	raw, err := json.Marshal(d.Episodes[0])
+	if err != nil || !strings.Contains(string(raw), `"cover_url":"https://`) {
+		t.Fatalf("cover_url missing from the JSON contract: %s err=%v", raw, err)
+	}
+	// Java reads this with optString, so an absent key must stay absent.
+	raw, err = json.Marshal(d.Episodes[2])
+	if err != nil || strings.Contains(string(raw), "cover_url") {
+		t.Fatalf("empty cover should be omitted: %s err=%v", raw, err)
+	}
+}
+
 func TestSeriesDirectoryPreservesNotYetReleasedDetails(t *testing.T) {
 	p := directoryFixture(t)
 	v := directoryVideo(p)

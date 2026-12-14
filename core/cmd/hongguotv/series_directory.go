@@ -121,7 +121,13 @@ func parseAppSeriesDirectory(payload map[string]any, seriesID string) (SeriesDet
 			}
 		}
 		drama.VidList = append(drama.VidList, id)
-		drama.Episodes = append(drama.Episodes, Episode{Index: i + 1, VideoID: id, Title: fmt.Sprintf("第%d集", i+1), Locked: asBool(row["disable_play"])})
+		drama.Episodes = append(drama.Episodes, Episode{
+			Index: i + 1, VideoID: id, Title: fmt.Sprintf("第%d集", i+1),
+			Locked: asBool(row["disable_play"]),
+			// Reuse the same https-only filter as player/stats so both
+			// endpoints report the identical cover for an episode.
+			CoverURL: episodeCoverURL(row["episode_cover"]),
+		})
 	}
 	if !completeSeriesDirectory(drama) {
 		return invalid()

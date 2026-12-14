@@ -17,28 +17,32 @@
             "vid": 9000000000000000011,
             "vid_index": 1,
             "disable_play": false,
-            "title": "第1集"
+            "title": "第1集",
+            "episode_cover": "https://p3-novel.example.test/novel-pic/cover-1~tplv-resize:225:300.webp?x-expires=1900000000&x-signature=aaa"
           },
           {
             "series_id": 9000000000000000001,
             "vid": 9000000000000000012,
             "vid_index": 2,
             "disable_play": false,
-            "title": "第2集"
+            "title": "第2集",
+            "episode_cover": "https://p6-novel.example.test/novel-pic/cover-2~tplv-resize:225:300.webp?x-expires=1900000000&x-signature=bbb"
           },
           {
             "series_id": 9000000000000000001,
             "vid": 9000000000000000013,
             "vid_index": 3,
             "disable_play": false,
-            "title": "第3集"
+            "title": "第3集",
+            "episode_cover": "http://p3-novel.example.test/novel-pic/cover-3.webp"
           },
           {
             "series_id": 9000000000000000001,
             "vid": 9000000000000000014,
             "vid_index": 4,
             "disable_play": false,
-            "title": "第4集"
+            "title": "第4集",
+            "episode_cover": " https://p3-novel.example.test/novel-pic/cover-4~tplv-resize:225:300.webp "
           },
           {
             "series_id": 9000000000000000001,

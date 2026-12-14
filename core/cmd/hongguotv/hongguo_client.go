@@ -73,6 +73,10 @@ type Episode struct {
 	Title          string `json:"title,omitempty"`
 	Locked         bool   `json:"locked"`
 	LockedInferred bool   `json:"locked_inferred,omitempty"`
+	// CoverURL is the per-episode still from preload's episode_cover. It is
+	// empty when the directory came from the website (IDs only) or when the
+	// upstream value fails the https check, so callers must test for "".
+	CoverURL string `json:"cover_url,omitempty"`
 }
 
 type CategoryRequest struct {
@@ -526,6 +530,8 @@ func (c *hongguoClient) webSeriesDetail(ctx context.Context, seriesID string) (S
 	}
 	drama.Episodes = make([]Episode, 0, len(drama.VidList))
 	for index, vid := range drama.VidList {
+		// The website exposes only vid_list, so there is no per-episode still
+		// here; CoverURL stays empty and the preload path owns covers.
 		drama.Episodes = append(drama.Episodes, Episode{
 			Index: index + 1, VideoID: vid,
 			Title:  fmt.Sprintf("第%d集", index+1),
