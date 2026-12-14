@@ -145,6 +145,25 @@ func TestSeriesDirectoryLiveEpisodeCovers(t *testing.T) {
 	t.Logf("directory=%d episodes_with_cover=%d distinct_covers=%d", total, len(detail.Episodes), len(distinct))
 }
 
+// Opt-in dump of every per-episode still for one series so the raw URLs can be
+// inspected by hand. Run with -v to see one line per episode.
+func TestSeriesDirectoryLiveEpisodeCoverDump(t *testing.T) {
+	if os.Getenv("HONGGUO_LIVE_SERIES_DIRECTORY") != "1" {
+		t.Skip("live upstream verification is opt-in")
+	}
+	const series = "7717144511784176702"
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	detail, err := newHongguoClient().SeriesDetail(ctx, series)
+	if err != nil {
+		t.Fatalf("directory failed: %v", err)
+	}
+	t.Logf("series=%s title=%s episodes=%d", series, detail.Title, len(detail.Episodes))
+	for _, episode := range detail.Episodes {
+		t.Logf("index=%d vid=%s cover=%s", episode.Index, episode.VideoID, episode.CoverURL)
+	}
+}
+
 // episodeCoverHash identifies the underlying image while ignoring the CDN host
 // and size template that upstream rotates between endpoints.
 func episodeCoverHash(cover string) string {
