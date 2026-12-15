@@ -231,6 +231,62 @@ test('focusing a notification keeps the complete row outline inside the scroll v
   f.plays[0].listeners.focus(); assert.equal(list.scrollTop, 100);
 });
 
+test('repeated account polls preserve the focused reminder action and its scroll position', async () => {
+  for (const column of ['plays', 'details']) {
+    const f = fixture();
+    const account = { logged_in: true, profile: { uid: 'test-account' }, sync: { last_sync: 1 } };
+    f.c.followView = 'notifications';
+    f.view.classList.remove('is-hidden');
+    f.c.accountData = account;
+    f.c.accountStatusInitialized = true;
+    f.c.accountEpoch = 1;
+    f.c.accountRequestGeneration = 0;
+    f.c.accountPollBusy = false;
+    f.c.accountBusy = false;
+    f.c.libraryData = { owner_id: 'test-account' };
+    f.c.smsVerification = null;
+    f.c.pageMode = () => 'follows';
+    f.c.renderAccount = () => {};
+    let polls = 0;
+    f.c.fetch = async () => {
+      polls++;
+      return { json: async () => ({ ok: true, data: account }) };
+    };
+    vm.runInContext(slice('updateFollowNotificationAccess', 'notificationCanPopup') +
+      slice('acceptAccountStatus', 'renderAccount') + slice('pollAccount', 'accountRequest'), f.c);
+
+    const target = f[column][1];
+    f.c.goFocus(target);
+    f.notificationList.scrollTop = 140;
+    const rows = f.notificationList.children.slice();
+    let redraws = 0;
+    Object.defineProperty(f.notificationList, 'innerHTML', {
+      get() { return ''; },
+      set() {
+        redraws++;
+        if (this.contains(f.c.document.activeElement)) f.c.document.activeElement = f.c.document.body;
+        this.children = [];
+        this.scrollTop = 0;
+      }
+    });
+
+    for (let i = 0; i < 20; i++) await f.c.pollAccount();
+    assert.equal(polls, 20);
+    assert.equal(f.c.document.activeElement, target, column + ' keeps the same focused DOM node');
+    assert.equal(redraws, 0, 'unchanged account status does not rebuild reminder cards');
+    assert.deepEqual(f.notificationList.children, rows);
+    assert.equal(f.notificationList.scrollTop, 140);
+    assert.equal(f.readAll.disabled, false);
+
+    f.c.followNotificationUnread = 0;
+    await f.c.pollAccount();
+    assert.equal(f.readAll.disabled, true, 'access and unread controls still update');
+    assert.equal(f.sidebarBadge.classList.contains('is-hidden'), true);
+    assert.equal(f.c.document.activeElement, target);
+    assert.equal(redraws, 0);
+  }
+});
+
 test('a reminder response from the previous account is discarded after an account switch', async () => {
   let account = 'account-a';
   let resolveRequest;

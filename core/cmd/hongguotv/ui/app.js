@@ -2669,7 +2669,9 @@
     var button = document.getElementById('follow-notifications-read-all');
     if (button) button.disabled = !notificationAccountKey() || followNotificationUnread < 1;
     renderNotificationBadge();
-    if (followView === 'notifications') renderFollowNotifications();
+    // Account status is polled every eight seconds. Keep the reminder nodes
+    // and their focus/scroll stable; data responses and account changes render
+    // the list through their own paths.
   }
   function notificationCanPopup() {
     return !applicationInBackground && !applicationHidden() && !isPlaybackPage() && !detailModalOpen && !(typeof actorWorksOpen !== 'undefined' && actorWorksOpen) && !playerOptionsOpen && !discussionOpen && !confirmOpen && !supportModalOpen;
