@@ -7,6 +7,10 @@ var p=JSON.parse(raw.replace(/("(?:vid|series_id)"\s*:\s*)(\d{16,})/g,'$1"$2"'))
 var d=api.parse(p,sid).directory;
 assert.strictEqual(d.episodes.length,5);assert.strictEqual(d.vid_list[3],'9000000000000000014');
 assert.strictEqual(d.episodes[4].locked,true);assert.strictEqual(api.complete(d),true);
+var single={code:p.code,data:p.data[sid]};
+assert.deepEqual(api.parseSingle(single,sid).directory,d);
+assert.throws(function(){api.parseSingle(p,sid);});
 p.data[sid].video_data.video_list.pop();assert.throws(function(){api.parse(p,sid);});
+assert.throws(function(){api.parseSingle(single,sid);});
 assert.strictEqual(api.complete({episode_count:5,vid_list:['v1_preview']}),false);
 console.log(process.version+': exact ordered full directory PASS');

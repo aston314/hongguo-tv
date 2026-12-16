@@ -35,28 +35,59 @@ test('App directory retains exact IDs and rejects partial, duplicate, foreign an
   assert.equal(directory.complete({episode_count:0,vid_list:[]}),true);
 });
 
+test('single-detail envelope applies the same exact identity and complete-directory checks',()=>{
+  const single=()=>{const p=fixture();p.data=p.data[sid];return p;};
+  const good=single();
+  assert.deepEqual(directory.parseSingle(good,sid),directory.parse(fixture(),sid));
+  assert.throws(()=>directory.parseSingle(fixture(),sid));
+  const mutations=[
+    p=>{p.code=403;},p=>{p.data.has_more=true;},
+    p=>{p.data.video_data.series_id_str='9000000000000000002';},
+    p=>{p.data.video_data.video_list.pop();},
+    p=>{p.data.video_data.video_list[3].vid=p.data.video_data.video_list[0].vid;},
+    p=>{p.data.video_data.video_list[3].vid='v1_preview';},
+    p=>{p.data.video_data.video_list[3].vid_index=5;},
+    p=>{p.data.video_data.video_list[3].series_id='9000000000000000002';},
+    p=>{p.data.video_data.content_type=1003;},
+    p=>{delete p.data.video_data.episode_cnt;},
+    p=>{p.data.video_data.has_more=true;}
+  ];
+  for(const change of mutations){const p=single();change(p);assert.throws(()=>directory.parseSingle(p,sid));}
+});
+
 function lab(t,options={}){
   const calls=[];
   const file=require.resolve('../webos/service/provider'),m=new Module(file,module);
   m.filename=file;m.paths=Module._nodeModulePaths(path.dirname(file));
   const original=m.require.bind(m);
   m.require=name=>{
-    if(name==='./__directory_clock')return {setTimeout:(fn,ms)=>setTimeout(fn,options.shortTimers?(ms===6000?15:ms===20000?40:ms):ms),clearTimeout};
+    if(name==='./__directory_clock')return {setTimeout:(fn,ms)=>setTimeout(fn,options.shortTimers?(ms===6000?15:ms===20000?80:ms===5000?20:ms):ms),clearTimeout};
     if(name!=='https')return original(name);
     return {request(reqOptions){
       const req=new EventEmitter(),chunks=[];calls.push(reqOptions);
       req.write=chunk=>chunks.push(chunk);
       req.destroy=error=>process.nextTick(()=>req.emit('error',error||Error('closed')));
       req.end=()=>process.nextTick(()=>{
-        const app=reqOptions.path.startsWith('/novel/player/multi_video_detail/preload/v1');
+        const single=reqOptions.path.startsWith('/novel/player/video_detail/v1/');
+        const app=single||reqOptions.path.startsWith('/novel/player/multi_video_detail/preload/v1');
         if(app){
-          assert.equal(JSON.parse(Buffer.concat(chunks).toString()).series_id,sid);
+          const body=JSON.parse(Buffer.concat(chunks).toString());
+          assert.equal(body.series_id,sid);
           assert.equal(reqOptions.headers['X-Gorgon'],undefined);assert.ok(reqOptions.headers['X-Helios']);assert.ok(reqOptions.headers['X-Medusa']);
           assert.equal(reqOptions.headers.Cookie,undefined);
-          if(options.app==='hang')return;
+          if(single){
+            assert.deepEqual(body.biz_param,{caller_scene:'single_col',detail_page_version:0,from_video_id:'',need_all_video_definition:false,need_mp4_align:false,source:4,video_id_type:1});
+            if(options.single==='hang')return;
+          }else if(options.app==='hang')return;
         }else if(options.web==='hang')return;
         const res=new PassThrough();res.statusCode=!app&&options.web==='fail'?503:200;res.headers={};req.emit('response',res);
-        if(app){res.end(options.app==='invalid'?'{}':raw);return;}
+        if(single){
+          const p=fixture();p.data=p.data[sid];
+          if(options.single==='partial')p.data.video_data.video_list.pop();
+          if(options.single==='wrong')p.data.video_data.series_id_str='9000000000000000002';
+          res.end(options.single==='invalid'?'{}':JSON.stringify(p));return;
+        }
+        if(app){res.end(options.app==='empty'?'':options.app==='invalid'?'{}':raw);return;}
         const vids=options.web==='complete'?['9000000000000000011','9000000000000000012','9000000000000000013','9000000000000000014','9000000000000000015']:['v1_first','v1_second','v1_third'];
         res.end('<script>window._ROUTER_DATA='+JSON.stringify({loaderData:{detail_page:{
           seriesDetail:options.web==='missing'?null:{series_id:options.web==='wrong'?'9000000000000000002':sid,series_name:'网页片名',series_intro:'网页简介',score:'9.1',episode_cnt:options.web==='upcoming'?0:5,vid_list:options.web==='upcoming'?[]:vids,
@@ -86,12 +117,28 @@ test('complete numeric website avoids another request; website failure can use A
   const upcoming=lab(t,{web:'upcoming'});assert.equal((await upcoming.provider.detail(sid)).episodes.length,0);assert.equal(upcoming.calls.length,1);
 });
 test('a failed App directory never turns a three-episode preview into a success; wrong web identity is rejected',async t=>{
-  const bad=lab(t,{app:'invalid'});await assert.rejects(bad.provider.detail(sid));assert.equal(bad.calls.length,2);
+  const bad=lab(t,{app:'invalid',single:'invalid'});await assert.rejects(bad.provider.detail(sid));assert.equal(bad.calls.length,3);
   const foreign=lab(t,{web:'wrong'});await assert.rejects(foreign.provider.detail(sid));assert.equal(foreign.calls.length,1);
+});
+test('empty or invalid preload falls back once to single detail, preserving website metadata',async t=>{
+  for(const app of ['empty','invalid']){
+    const f=lab(t,{app}),d=await f.provider.detail(sid);
+    assert.equal(f.calls.length,3);assert.equal(d.episodes.length,5);
+    assert.equal(d.vid_list[3],'9000000000000000014');assert.equal(d.episodes[4].locked,true);
+    assert.equal(d.title,'网页片名');assert.equal(d.score,'9.1');assert.equal(d.reviews.length,1);
+  }
+  for(const single of ['partial','wrong']){
+    const f=lab(t,{app:'empty',single});await assert.rejects(f.provider.detail(sid));assert.equal(f.calls.length,3);
+  }
+});
+test('overall deadline aborts single detail and no further request is started',async t=>{
+  const f=lab(t,{app:'empty',single:'hang',shortTimers:true});
+  await assert.rejects(f.provider.detail(sid));assert.equal(f.calls.length,3);
 });
 test('absolute website deadline advances to App; overall deadline aborts an unfinished App read',async t=>{
   const web=lab(t,{web:'hang',shortTimers:true});assert.equal((await web.provider.detail(sid)).episodes.length,5);
-  const app=lab(t,{app:'hang',shortTimers:true});await assert.rejects(app.provider.detail(sid));assert.equal(app.calls.length,2);
+  const app=lab(t,{app:'hang',shortTimers:true});assert.equal((await app.provider.detail(sid)).episodes.length,5);assert.equal(app.calls.length,3);
+  const all=lab(t,{app:'hang',single:'hang',shortTimers:true});await assert.rejects(all.provider.detail(sid));assert.equal(all.calls.length,3);
 });
 test('packaged directory parser runs in the configured legacy Node without transpilation',()=>{
   const driver=path.join(__dirname,'fixtures/series-directory-legacy.cjs');

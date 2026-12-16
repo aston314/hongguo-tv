@@ -2023,10 +2023,12 @@
         return item;
       });
     }
-    var web = null, webCancel = audioCancel.create(), directoryCancel = audioCancel.create();
+    var web = null, webCancel = audioCancel.create(), directoryCancel = audioCancel.create(), preloadCancel = audioCancel.create(), preloadTimer = null;
     var webTimer = setTimeout(function () { webCancel.abort(); }, 6000);
     var totalTimer = setTimeout(function () { directoryCancel.abort(); webCancel.abort(); }, 20000);
-    function cleanup() { clearTimeout(webTimer); clearTimeout(totalTimer); }
+    function stopPreload() { preloadCancel.abort(); }
+    directoryCancel.signal.addEventListener('abort', stopPreload);
+    function cleanup() { clearTimeout(webTimer); clearTimeout(totalTimer); clearTimeout(preloadTimer); directoryCancel.signal.removeEventListener('abort', stopPreload); }
     return fetchHTML(WEB_BASE + '/detail?series_id=' + encodeURIComponent(seriesID), webCancel.signal, 6000).then(function (html) {
       var router = routerData(html), raw = findObject(router, 'seriesDetail'), drama = normalize(raw);
       if (!drama) throw fail('详情响应缺少剧集信息');
@@ -2042,12 +2044,25 @@
       clearTimeout(webTimer);
       if (directoryCancel.signal.aborted) throw fail('分集目录读取超时，请重试', 504, 'DETAIL_TIMEOUT');
       if (web && seriesDirectory.complete(web)) return web;
+      preloadTimer = setTimeout(stopPreload, 5000);
       return signedJSON('/novel/player/multi_video_detail/preload/v1', 'POST', {}, {
         dr_scene: 'preload', series_id: seriesID,
         biz_param: { detail_page_version: 0, disable_digg_stat: false, disable_video_relate_book: false, need_all_video_definition: false, need_mp4_align: false, source: 7, use_os_player: false, use_server_dns: false }
-      }, { attempts: 1, timeout: 12000, signal: directoryCancel.signal }).then(function (payload) {
+      }, { attempts: 1, timeout: 5000, signal: preloadCancel.signal }).then(function (payload) {
+        clearTimeout(preloadTimer);
+        return seriesDirectory.parse(payload, seriesID);
+      }).catch(function () {
+        clearTimeout(preloadTimer);
         if (directoryCancel.signal.aborted) throw fail('分集目录读取超时，请重试', 504, 'DETAIL_TIMEOUT');
-        var parsed = seriesDirectory.parse(payload, seriesID), app = normalize(parsed.video), result = web || app;
+        return signedJSON('/novel/player/video_detail/v1/', 'POST', {}, {
+          series_id: seriesID,
+          biz_param: { caller_scene: 'single_col', detail_page_version: 0, from_video_id: '', need_all_video_definition: false, need_mp4_align: false, source: 4, video_id_type: 1 }
+        }, { attempts: 1, timeout: 12000, signal: directoryCancel.signal }).then(function (payload) {
+          return seriesDirectory.parseSingle(payload, seriesID);
+        });
+      }).then(function (parsed) {
+        if (directoryCancel.signal.aborted) throw fail('分集目录读取超时，请重试', 504, 'DETAIL_TIMEOUT');
+        var app = normalize(parsed.video), result = web || app;
         Object.keys(parsed.directory).forEach(function (key) { result[key] = parsed.directory[key]; });
         if (!result.actors || !result.actors.length) result.actors = normalizeSeriesActors(parsed.video);
         if (!result.tags || !result.tags.length) result.tags = app.tags;

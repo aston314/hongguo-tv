@@ -15,8 +15,14 @@ function complete(item) {
   return true;
 }
 function parse(payload, seriesID) {
+  return parseEntry(payload, seriesID, payload && payload.data && payload.data[seriesID]);
+}
+function parseSingle(payload, seriesID) {
+  return parseEntry(payload, seriesID, payload && payload.data);
+}
+function parseEntry(payload, seriesID, entry) {
   function invalid() { throw new Error('分集目录不完整或身份不一致，请重试'); }
-  var entry = payload && payload.data && payload.data[seriesID], video = entry && entry.video_data;
+  var video = entry && entry.video_data;
   if (!payload || String(payload.code) !== '0' || !video || String(video.content_type) === '1003') invalid();
   if (String(video.series_id_str || video.series_id || '') !== seriesID) invalid();
   ['series_id', 'series_id_str'].forEach(function (key) { if (video[key] != null && String(video[key]) !== seriesID) invalid(); });
@@ -34,4 +40,4 @@ function parse(payload, seriesID) {
   directory.vid = directory.vid_list[0] || '';
   return { video: video, directory: directory };
 }
-module.exports = { complete: complete, parse: parse };
+module.exports = { complete: complete, parse: parse, parseSingle: parseSingle };
