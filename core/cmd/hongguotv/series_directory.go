@@ -50,14 +50,7 @@ func (c *hongguoClient) SeriesDetail(ctx context.Context, seriesID string) (Seri
 	client := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
 	client.base = c.apiBase
 	client.http.Transport = c.httpClient.Transport
-	payload, err := client.cloudJSON(ctx, "/novel/player/multi_video_detail/preload/v1", http.MethodPost, nil, map[string]any{
-		"dr_scene": "preload", "series_id": seriesID,
-		"biz_param": map[string]any{"detail_page_version": 0, "disable_digg_stat": false, "disable_video_relate_book": false, "need_all_video_definition": false, "need_mp4_align": false, "source": 7, "use_os_player": false, "use_server_dns": false},
-	})
-	if err != nil {
-		return SeriesDetailResult{}, err
-	}
-	app, err := parseAppSeriesDirectory(payload, seriesID)
+	app, err := client.seriesDirectory(ctx, seriesID)
 	if err != nil {
 		return SeriesDetailResult{}, err
 	}
@@ -83,15 +76,53 @@ func (c *hongguoClient) SeriesDetail(ctx context.Context, seriesID string) (Seri
 	return app, nil
 }
 
+func (c *passportClient) seriesDirectory(ctx context.Context, seriesID string) (SeriesDetailResult, error) {
+	// Reserve time for the single-detail fallback within the caller's existing
+	// overall budget. A failed/partial preload must never become a preview.
+	preloadCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	payload, err := c.cloudJSON(preloadCtx, seriesDetailPreloadPath, http.MethodPost, nil, map[string]any{
+		"dr_scene": "preload", "series_id": seriesID,
+		"biz_param": map[string]any{"detail_page_version": 0, "disable_digg_stat": false, "disable_video_relate_book": false, "need_all_video_definition": false, "need_mp4_align": false, "source": 7, "use_os_player": false, "use_server_dns": false},
+	})
+	stop()
+	if ctx.Err() != nil {
+		return SeriesDetailResult{}, ctx.Err()
+	}
+	if err == nil {
+		if result, parseErr := parseAppSeriesDirectory(payload, seriesID); parseErr == nil {
+			return result, nil
+		}
+	}
+	// This endpoint returns data.video_data, not data[seriesID].video_data.
+	// Keep its envelope explicit and apply the same full-directory checks.
+	payload, err = c.cloudJSON(ctx, seriesDetailSinglePath, http.MethodPost, nil, map[string]any{
+		"series_id": seriesID,
+		"biz_param": map[string]any{"caller_scene": "single_col", "detail_page_version": 0, "from_video_id": "", "need_all_video_definition": false, "need_mp4_align": false, "source": 4, "video_id_type": 1},
+	})
+	if err != nil {
+		return SeriesDetailResult{}, err
+	}
+	return parseSingleSeriesDirectory(payload, seriesID)
+}
+
 func parseAppSeriesDirectory(payload map[string]any, seriesID string) (SeriesDetailResult, error) {
+	data, _ := asMap(payload["data"])
+	entry, _ := asMap(data[seriesID])
+	return parseSeriesDirectoryEntry(payload["code"], entry, seriesID)
+}
+
+func parseSingleSeriesDirectory(payload map[string]any, seriesID string) (SeriesDetailResult, error) {
+	entry, _ := asMap(payload["data"])
+	return parseSeriesDirectoryEntry(payload["code"], entry, seriesID)
+}
+
+func parseSeriesDirectoryEntry(code any, entry map[string]any, seriesID string) (SeriesDetailResult, error) {
 	invalid := func() (SeriesDetailResult, error) {
 		return SeriesDetailResult{}, errors.New("分集目录不完整或身份不一致，请重试")
 	}
-	if asString(payload["code"]) != "0" {
+	if asString(code) != "0" {
 		return invalid()
 	}
-	data, _ := asMap(payload["data"])
-	entry, _ := asMap(data[seriesID])
 	video, _ := asMap(entry["video_data"])
 	drama, ok := normalizeDrama(video)
 	if !ok || drama.SeriesID != seriesID || drama.ContentType == creatorAlbumContentType {

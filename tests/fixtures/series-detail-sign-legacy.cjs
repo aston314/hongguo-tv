@@ -22,9 +22,17 @@ assert.strictEqual(passport.branch(signed.query, body, 1800000000).iv & 15, 12);
 var medusa = Buffer.from(signed.headers['X-Medusa'], 'base64');
 assert.strictEqual((medusa.readUInt32LE(0) ^ 1800000000) >>> 0, 5);
 assert(signed.headers['X-Helios']);
+var single = sign('/novel/player/video_detail/v1/', 'POST', values, body, 1800000000000);
+assert(single && single.headers['X-Helios']);
+assert.strictEqual(single.headers['X-Gorgon'], undefined);
+assert.strictEqual(single.headers['X-SS-STUB'], signed.headers['X-SS-STUB']);
+assert.strictEqual(passport.branch(single.query, body, 1800000000).iv & 15, 12);
 [
   ['GET', '/novel/player/multi_video_detail/preload/v1'],
   ['POST', '/novel/player/multi_video_detail/preload/v1/extra'],
+  ['GET', '/novel/player/video_detail/v1/'],
+  ['POST', '/novel/player/video_detail/v1'],
+  ['POST', '/novel/player/video_detail/v1/extra'],
   ['POST', '/passport/mobile/sms_login/'],
   ['POST', '/reading/bookapi/bookshelf/video/update/v'],
   ['POST', '/novel/articleapi/do_action/v1/'],

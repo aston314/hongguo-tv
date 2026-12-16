@@ -48,6 +48,7 @@ func TestSeriesDetailV5EndpointIsolation(t *testing.T) {
 		v5                 bool
 	}{
 		{"directory-stats-metadata", "POST", seriesDetailPreloadPath, true},
+		{"single-directory", "POST", seriesDetailSinglePath, true},
 		{"login", "POST", "/passport/mobile/sms_login/", false},
 		{"favorite-write", "POST", "/reading/bookapi/bookshelf/video/update/v", false},
 		{"like-write", "POST", "/novel/articleapi/do_action/v1/", false},
@@ -56,6 +57,9 @@ func TestSeriesDetailV5EndpointIsolation(t *testing.T) {
 		{"playback-model", "POST", "/novel/player/multi_video_model/player/v1", false},
 		{"different-method", "GET", seriesDetailPreloadPath, false},
 		{"different-path", "POST", seriesDetailPreloadPath + "/extra", false},
+		{"single-different-method", "GET", seriesDetailSinglePath, false},
+		{"single-different-path", "POST", seriesDetailSinglePath + "extra", false},
+		{"single-missing-slash", "POST", strings.TrimSuffix(seriesDetailSinglePath, "/"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

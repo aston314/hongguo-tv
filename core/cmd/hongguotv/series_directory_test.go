@@ -190,6 +190,10 @@ func TestSeriesDirectoryRepairsPreviewAndPreservesMetadata(t *testing.T) {
 					return
 				}
 				if r.URL.Path != "/novel/player/multi_video_detail/preload/v1" {
+					if r.URL.Path == seriesDetailSinglePath && mode == "app-down" {
+						io.WriteString(w, `{"code":0,"data":{}}`)
+						return
+					}
 					t.Errorf("unexpected path %s", r.URL.Path)
 					w.WriteHeader(404)
 					return
@@ -239,18 +243,21 @@ func TestSeriesDirectoryRepairsPreviewAndPreservesMetadata(t *testing.T) {
 }
 
 func TestSeriesDirectoryCancellationStopsFallback(t *testing.T) {
-	for _, phase := range []string{"web", "app"} {
+	for _, phase := range []string{"web", "app", "single"} {
 		t.Run(phase, func(t *testing.T) {
 			started := make(chan struct{})
 			release := make(chan struct{})
 			var reads atomic.Int32
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/detail" && phase == "app" {
+				if r.URL.Path == "/detail" && phase != "web" {
 					io.WriteString(w, directoryWebPage([]string{"v1_preview"}))
 					return
 				}
 				if strings.Contains(r.URL.Path, "preload") {
 					reads.Add(1)
+					if phase == "single" {
+						return // HTTP 200 + empty body, as seen upstream.
+					}
 				}
 				io.Copy(io.Discard, r.Body)
 				close(started)
@@ -281,6 +288,131 @@ func TestSeriesDirectoryCancellationStopsFallback(t *testing.T) {
 			}
 			if phase == "web" && reads.Load() != 0 {
 				t.Fatal("cancel started App fallback")
+			}
+		})
+	}
+}
+
+func TestSeriesDirectorySingleEnvelope(t *testing.T) {
+	single := func() map[string]any {
+		p := directoryFixture(t)
+		p["data"] = p["data"].(map[string]any)[directoryFixtureID]
+		return p
+	}
+	d, err := parseSingleSeriesDirectory(single(), directoryFixtureID)
+	if err != nil || len(d.Episodes) != 5 || d.VidList[3] != "9000000000000000014" || !d.Episodes[4].Locked {
+		t.Fatalf("single detail directory: %+v err=%v", d, err)
+	}
+	for _, change := range []func(map[string]any, map[string]any){
+		func(p, v map[string]any) { p["code"] = json.Number("403") },
+		func(p, v map[string]any) { p["data"].(map[string]any)["has_more"] = true },
+		func(p, v map[string]any) { v["series_id_str"] = "9000000000000000002" },
+		func(p, v map[string]any) { v["series_id"] = json.Number("9000000000000000002") },
+		func(p, v map[string]any) { delete(v, "episode_cnt") },
+		func(p, v map[string]any) { v["video_list"] = v["video_list"].([]any)[:3] },
+		func(p, v map[string]any) { v["has_more"] = true },
+		func(p, v map[string]any) { v["content_type"] = "1003" },
+		func(p, v map[string]any) {
+			r := v["video_list"].([]any)
+			r[3].(map[string]any)["vid"] = r[0].(map[string]any)["vid"]
+		},
+		func(p, v map[string]any) { v["video_list"].([]any)[3].(map[string]any)["vid"] = "v1_preview" },
+		func(p, v map[string]any) { v["video_list"].([]any)[3].(map[string]any)["vid_index"] = json.Number("5") },
+		func(p, v map[string]any) {
+			v["video_list"].([]any)[3].(map[string]any)["series_id"] = json.Number("9000000000000000002")
+		},
+	} {
+		p := single()
+		change(p, p["data"].(map[string]any)["video_data"].(map[string]any))
+		if out, err := parseSingleSeriesDirectory(p, directoryFixtureID); err == nil || len(out.VidList) > 0 {
+			t.Fatal("single detail accepted corrupt directory")
+		}
+	}
+	if _, err := parseSingleSeriesDirectory(directoryFixture(t), directoryFixtureID); err == nil {
+		t.Fatal("single detail accepted the other endpoint's envelope")
+	}
+}
+
+func TestSeriesDirectorySingleFallback(t *testing.T) {
+	for _, mode := range []string{"empty", "business", "malformed", "partial", "timeout", "web-down", "single-invalid", "single-wrong"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls []string
+			c := newHongguoClient()
+			c.httpClient.Transport = miniReelTestRoundTripper(func(r *http.Request) (*http.Response, error) {
+				calls = append(calls, r.URL.Path)
+				body := ""
+				status := 200
+				switch r.URL.Path {
+				case "/detail":
+					body = directoryWebPage([]string{"v1_preview"})
+					if mode == "web-down" {
+						status = 503
+					}
+				case seriesDetailPreloadPath:
+					if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > 5*time.Second {
+						t.Fatal("preload has no bounded fallback budget")
+					}
+					switch mode {
+					case "business":
+						body = `{"code":403}`
+					case "malformed":
+						body = `{`
+					case "partial":
+						p := directoryFixture(t)
+						directoryVideo(p)["video_list"] = directoryVideo(p)["video_list"].([]any)[:3]
+						b, _ := json.Marshal(p)
+						body = string(b)
+					case "timeout":
+						return nil, context.DeadlineExceeded
+					}
+				case seriesDetailSinglePath:
+					var request map[string]any
+					actual, _ := io.ReadAll(r.Body)
+					if r.Method != http.MethodPost || json.Unmarshal(actual, &request) != nil || request["series_id"] != directoryFixtureID || request["dr_scene"] != nil {
+						t.Fatal("single detail request changed")
+					}
+					biz, _ := asMap(request["biz_param"])
+					if asString(biz["source"]) != "4" || biz["caller_scene"] != "single_col" || asString(biz["video_id_type"]) != "1" {
+						t.Fatal("single detail request profile changed")
+					}
+					if r.Header.Get("Cookie") != "" || r.Header.Get("X-Tt-Token") != "" {
+						t.Fatal("anonymous directory borrowed user account")
+					}
+					assertDetailV5Request(t, r, actual)
+					p := directoryFixture(t)
+					p["data"] = p["data"].(map[string]any)[directoryFixtureID]
+					if mode == "single-wrong" {
+						p["data"].(map[string]any)["video_data"].(map[string]any)["series_id_str"] = "9000000000000000002"
+					}
+					b, _ := json.Marshal(p)
+					body = string(b)
+					if mode == "single-invalid" {
+						body = `{"code":0,"data":{}}`
+					}
+				default:
+					t.Fatalf("unexpected directory request %s", r.URL.Path)
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			d, err := c.SeriesDetail(context.Background(), directoryFixtureID)
+			if strings.Join(calls, ",") != "/detail,"+seriesDetailPreloadPath+","+seriesDetailSinglePath {
+				t.Fatalf("unexpected fallback sequence: %v", calls)
+			}
+			if strings.HasPrefix(mode, "single-") {
+				if err == nil || len(d.Episodes) > 0 {
+					t.Fatal("failed single detail became a partial success")
+				}
+				return
+			}
+			if err != nil || len(d.Episodes) != 5 || d.VidList[3] != "9000000000000000014" {
+				t.Fatalf("single detail recovery failed: %v count=%d", err, len(d.Episodes))
+			}
+			if mode == "web-down" {
+				if d.Title != "完整目录样例" {
+					t.Fatal("single detail metadata unavailable")
+				}
+			} else if d.Title != "网页片名" || d.Score != "9.1" || len(d.Reviews) != 1 {
+				t.Fatal("single detail lost website metadata")
 			}
 		})
 	}
