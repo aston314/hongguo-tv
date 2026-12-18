@@ -87,6 +87,34 @@ test('v5 signs the actual gzip bytes and binds timestamp, identity and selected 
     assert.deepEqual(profile.normalize({ code: 0, data }, '123', '1004').data, {});
 });
 
+test('MyDouyin V5 profile signs its ordered Xiaomi query with the mobile Medusa branch', () => {
+  const stamp = 1800000000000,
+    built = profile.buildGoProfile('123', '1004', device, stamp),
+    url = new URL(built.url),
+    keys = [
+      'device_platform', 'os', 'ssmix', '_rticket', 'cdid', 'channel', 'aid', 'app_name',
+      'version_code', 'version_name', 'manifest_version_code', 'update_version_code',
+      'resolution', 'dpi', 'device_type', 'device_brand', 'language', 'os_api', 'os_version',
+      'ac', 'host_abi', 'dragon_device_type', 'pv_player', 'compliance_status',
+      'need_personal_recommend', 'player_so_load', 'is_android_pad_screen', 'iid', 'device_id'
+    ];
+  assert.deepEqual([...url.searchParams.keys()], keys);
+  assert.equal(url.searchParams.get('channel'), 'xiaomi_8662_64');
+  assert.equal(url.searchParams.get('device_type'), '23127PN0CC');
+  assert.equal(url.searchParams.get('device_brand'), 'Xiaomi');
+  assert.equal(url.searchParams.get('resolution'), '1200*2670');
+  assert.equal(url.searchParams.get('os_api'), '34');
+  assert.equal(url.searchParams.get('version_name'), '7.4.3.32');
+  assert.equal(passport.branch(url.search.slice(1), built.body, 1800000000).iv & 15, 12);
+  assert.equal(
+    built.headers['X-SS-STUB'],
+    crypto.createHash('md5').update(built.body).digest('hex').toUpperCase()
+  );
+  for (const header of ['X-Khronos', 'X-Helios', 'X-Medusa', 'X-Reading-Request'])
+    assert.ok(built.headers[header], 'missing ' + header);
+  assert.equal(built.headers.Cookie, undefined);
+});
+
 // Load the production provider with an isolated transport and expose only its
 // existing resolver entry point. Neither identity nor signing is mocked.
 function fixture(reply, registrationReply) {
