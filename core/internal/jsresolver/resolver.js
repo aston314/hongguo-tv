@@ -502,7 +502,8 @@ function officialProto(values, ts, nonce, q, hash, process) {
   text(p, 24, '{"cmr":16777216,"cmr2":16777216,"un_h":11,"vpn":0,"kd":0,"dyn":"","do":1,"tk":true}');
   return Buffer.from(p);
 }
-// MyDouyin hgsign V5 profile (margbug01/MyDouyin 6cb8c13) builds the
+// MyDouyin hgsign V5 profile (margbug01/MyDouyin
+// fe6d00e4c8d74cb9c3afd9e1d2a5671d719e8d56, Apache-2.0) builds the
 // real-device v04.10.03 Medusa envelope. Device statistics are stable
 // pseudorandom values derived from device_id; keep this separate from the
 // earlier OOIUa profile because their message layouts and branch selection differ.
