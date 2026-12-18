@@ -1,6 +1,6 @@
 {
   "id": "com.aston314.hongguo.webos",
-  "version": "0.2.188",
+  "version": "0.2.189",
   "vendor": "aston314",
   "type": "web",
   "main": "index.html",
