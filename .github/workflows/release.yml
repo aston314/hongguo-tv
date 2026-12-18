@@ -131,6 +131,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/hongguo-release.keystore"
       - name: Build release APK
         env:
+          # The MPV variant contains large native libraries; Zipflinger can
+          # exceed Gradle's 512 MiB default heap while compressing the APK.
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g"
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/hongguo-release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
