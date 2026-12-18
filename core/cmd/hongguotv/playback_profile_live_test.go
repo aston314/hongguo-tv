@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aston314/hongguo-tv/core/internal/jsresolver"
 	"github.com/aston314/hongguo-tv/core/internal/playbackprofile"
 	"github.com/aston314/hongguo-tv/core/internal/resolverwire"
 )
@@ -28,7 +30,15 @@ func TestNativeProfileLiveMedia(t *testing.T) {
 	if value := os.Getenv("HONGGUO_LIVE_MINIREEL_VIDEO_ID"); value != "" {
 		ids = strings.Split(value, ",")
 	}
-	loaded, err := loadNativeProfile(context.Background(), playbackprofile.Builtin(), playbackprofile.Version)
+	profileBytes := playbackprofile.Builtin()
+	var err error
+	if profilePath := os.Getenv("HONGGUO_LIVE_PROFILE_FILE"); profilePath != "" {
+		profileBytes, err = os.ReadFile(profilePath)
+		if err != nil {
+			t.Fatal("candidate profile could not be read")
+		}
+	}
+	loaded, err := loadNativeProfile(context.Background(), profileBytes, playbackprofile.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +62,10 @@ func TestNativeProfileLiveMedia(t *testing.T) {
 						return nil, e
 					}
 					res.Body = io.NopCloser(bytes.NewReader(raw))
+					t.Logf("upstream stage=%s status=%d response_bytes=%d retry_after=%t", r.URL.Path, res.StatusCode, len(raw), res.Header.Get("Retry-After") != "")
 					var root map[string]any
 					if json.Unmarshal(raw, &root) == nil {
+						t.Logf("upstream stage=%s business_code=%s", r.URL.Path, miniReelBusinessCodeFromEnvelope(root))
 						value := nestedMiniReelValue(root, "data", id, "video_model")
 						if value == nil {
 							value = nestedMiniReelValue(root, "data", "1004", id, "video_model")
@@ -95,6 +107,10 @@ func TestNativeProfileLiveMedia(t *testing.T) {
 			stop()
 			if err != nil {
 				d := playbackPreparationDetails(err)
+				var upstream *jsresolver.Error
+				if errors.As(err, &upstream) {
+					t.Fatalf("model failed stage=%s code=%s business=%s", upstream.Stage, upstream.Code, d.BusinessCode)
+				}
 				t.Fatalf("model failed stage=%s code=%s business=%s", d.Stage, d.Code, d.BusinessCode)
 			}
 			resolveMS := time.Since(start).Milliseconds()

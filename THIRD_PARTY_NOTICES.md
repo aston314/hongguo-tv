@@ -73,3 +73,15 @@ and full license at `licenses/GPL-3.0-only.txt` when distributing covered work.
 The local baseline adds an explicit content-type placeholder instead of a fixed
 1004 request body; validation rejects invalid types and dependencies before
 activation. Original copyright remains with the upstream authors.
+
+## MyDouyin V5 profile
+
+The configurable V5 device-envelope profile in
+[`webos/service/playback-v5-sign.js`](webos/service/playback-v5-sign.js) and the
+data-only profile in `webos/service/playback-profile.json` are based on
+[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin), commit
+`fe6d00e4c8d74cb9c3afd9e1d2a5671d719e8d56`, specifically
+`internal/hg/hgsign/medusa_v5.go` and `internal/hg/hgsign/profile.go`.
+The local implementation and profile are adaptations; copyright remains with
+the upstream authors. The source repository is licensed under Apache-2.0; its
+license text is included at [`licenses/Apache-2.0-MyDouyin.txt`](licenses/Apache-2.0-MyDouyin.txt).

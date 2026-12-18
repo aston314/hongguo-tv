@@ -13,6 +13,20 @@ func TestBaselineAndIndependentKotlinVectors(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if p.Revision != 2 {
+		t.Fatalf("unexpected built-in profile revision %d", p.Revision)
+	}
+	// These independent vectors describe the original V5 envelope. Keep
+	// checking that cryptographic baseline separately; the new data-only
+	// device profile has its own live upstream/media acceptance evidence.
+	previous, e := os.ReadFile("testdata/playback-profile-2026.11.25.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e = Parse(previous)
+	if e != nil {
+		t.Fatal(e)
+	}
 	var rows []struct {
 		Values                map[string]string `json:"values"`
 		Stamp                 int64             `json:"stamp"`
@@ -97,7 +111,7 @@ func TestProfileOnlyChangesAndCancel(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	b := strings.Replace(string(Builtin()), `"value": 312`, `"value": 377`, 1)
+	b := strings.Replace(string(Builtin()), `"value": 369`, `"value": 377`, 1)
 	q, e := Parse([]byte(b))
 	if e != nil {
 		t.Fatal(e)

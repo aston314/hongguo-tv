@@ -2,6 +2,7 @@ package jsupdate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -58,11 +59,20 @@ func (l *lab) offerProfile(rev uint64, b []byte, enabled bool) {
 	l.mu.Unlock()
 }
 func revisedProfile(rev int) []byte {
-	return []byte(strings.Replace(string(playbackprofile.Builtin()), `"revision": 1`, `"revision": `+string(rune('0'+rev)), 1))
+	var value map[string]any
+	if err := json.Unmarshal(playbackprofile.Builtin(), &value); err != nil {
+		panic(err)
+	}
+	value["revision"] = rev
+	updated, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return updated
 }
 func TestProfileAutomaticDataActivationRestoreAndDisable(t *testing.T) {
 	l := profileLab(t)
-	l.quality("1") // no preference or JS enable required
+	l.quality("2") // no preference or JS enable required
 	if _, ok := l.m.runtime.(*dataRuntime); !ok {
 		t.Fatal("not native data runtime")
 	}
@@ -80,14 +90,14 @@ func TestProfileAutomaticDataActivationRestoreAndDisable(t *testing.T) {
 	l.quality("2")
 	l.offerProfile(2, nil, false)
 	l.check()
-	l.quality("1")
+	l.quality("2")
 	l.restart()
-	l.quality("1")
+	l.quality("2")
 	l.offerProfile(1, revisedProfile(2), true)
 	if l.m.Check(context.Background()) == nil {
 		t.Fatal("accepted replay after disable")
 	}
-	l.quality("1")
+	l.quality("2")
 }
 func TestProfileRejectsInvalidCandidateAndCrossChannelControls(t *testing.T) {
 	l := profileLab(t)
