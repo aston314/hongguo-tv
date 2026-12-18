@@ -14,13 +14,17 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/beilunyang/openhongguo/sdk"
 )
 
 const (
-	defaultHongguoAPI = "https://api5-normal-sinfonlineb.fqnovel.com"
-	defaultHongguoWeb = "https://hongguoduanju.com"
-	defaultHongguoUA  = "com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)"
+	defaultHongguoAPI  = "https://api5-normal-sinfonlineb.fqnovel.com"
+	defaultHongguoWeb  = "https://hongguoduanju.com"
+	defaultRegisterAPI = "https://log5-applog-lq.fqnovel.com"
+	defaultHongguoUA   = "com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)"
 )
 
 // Drama is the stable TV-facing model shared by category cards and details.
@@ -178,8 +182,11 @@ type PlayInfo struct {
 type hongguoClient struct {
 	httpClient                  *http.Client
 	apiBase                     string
+	registerBase                string
 	webBase                     string
 	userAgent                   string
+	playerDirectoryMu           sync.Mutex
+	playerDirectory             *sdk.Client
 	internalPlayback            func(context.Context, string, string, string, bool) (PlayInfo, error)
 	internalPlaybackContentType func(context.Context, string, string, string, bool, string) (PlayInfo, error)
 }
@@ -190,6 +197,7 @@ func newHongguoClient() *hongguoClient {
 	return &hongguoClient{
 		httpClient:                  &http.Client{Timeout: 80 * time.Second},
 		apiBase:                     apiBase,
+		registerBase:                defaultRegisterAPI,
 		webBase:                     webBase,
 		userAgent:                   envOr("HONGGUO_USER_AGENT", defaultHongguoUA),
 		internalPlayback:            embeddedMiniReelPlayInfo,

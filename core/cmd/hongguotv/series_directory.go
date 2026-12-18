@@ -50,7 +50,7 @@ func (c *hongguoClient) SeriesDetail(ctx context.Context, seriesID string) (Seri
 	client := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
 	client.base = c.apiBase
 	client.http.Transport = c.httpClient.Transport
-	app, err := client.seriesDirectory(ctx, seriesID)
+	app, err := client.seriesDirectory(ctx, seriesID, c.playerSeriesDirectory)
 	if err != nil {
 		return SeriesDetailResult{}, err
 	}
@@ -76,7 +76,7 @@ func (c *hongguoClient) SeriesDetail(ctx context.Context, seriesID string) (Seri
 	return app, nil
 }
 
-func (c *passportClient) seriesDirectory(ctx context.Context, seriesID string) (SeriesDetailResult, error) {
+func (c *passportClient) seriesDirectory(ctx context.Context, seriesID string, playerBatch func(context.Context, string) (SeriesDetailResult, error)) (SeriesDetailResult, error) {
 	// Reserve time for the single-detail fallback within the caller's existing
 	// overall budget. A failed/partial preload must never become a preview.
 	preloadCtx, stop := context.WithTimeout(ctx, 5*time.Second)
@@ -95,14 +95,34 @@ func (c *passportClient) seriesDirectory(ctx context.Context, seriesID string) (
 	}
 	// This endpoint returns data.video_data, not data[seriesID].video_data.
 	// Keep its envelope explicit and apply the same full-directory checks.
-	payload, err = c.cloudJSON(ctx, seriesDetailSinglePath, http.MethodPost, nil, map[string]any{
+	singleCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	payload, err = c.cloudJSON(singleCtx, seriesDetailSinglePath, http.MethodPost, nil, map[string]any{
 		"series_id": seriesID,
 		"biz_param": map[string]any{"caller_scene": "single_col", "detail_page_version": 0, "from_video_id": "", "need_all_video_definition": false, "need_mp4_align": false, "source": 4, "video_id_type": 1},
 	})
-	if err != nil {
-		return SeriesDetailResult{}, err
+	stop()
+	if ctx.Err() != nil {
+		return SeriesDetailResult{}, ctx.Err()
 	}
-	return parseSingleSeriesDirectory(payload, seriesID)
+	if err == nil {
+		if result, parseErr := parseSingleSeriesDirectory(payload, seriesID); parseErr == nil {
+			return result, nil
+		}
+	}
+
+	// MyDouyin's player flow uses a registered anonymous device and its own
+	// app signing profile. Reuse that protocol only after both existing
+	// directory routes return an error or unusable response.
+	playerCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	result, playerErr := playerBatch(playerCtx, seriesID)
+	stop()
+	if ctx.Err() != nil {
+		return SeriesDetailResult{}, ctx.Err()
+	}
+	if playerErr != nil {
+		return SeriesDetailResult{}, playerErr
+	}
+	return result, nil
 }
 
 func parseAppSeriesDirectory(payload map[string]any, seriesID string) (SeriesDetailResult, error) {

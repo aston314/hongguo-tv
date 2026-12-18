@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,6 +105,74 @@ func TestSeriesDirectoryLivePlayback(t *testing.T) {
 			t.Logf("directory=%d episode=%d vid=%s codec=%s resolution=%dx%d resolve_ms=%d bytes=%d duration=%s full_decode=true", tc.total, tc.episode, vid, option.Codec, actualWidth, actualHeight, resolveMS, info.Size(), media.Format["duration"])
 		})
 	}
+}
+
+// This isolates the newly added fallback: the first two App directory routes
+// are forced to return 502 while the player batch route reaches the live
+// service. It verifies the request profile and full directory for a known
+// 419-episode series without downloading media.
+func TestSeriesDirectoryLivePlayerBatchAfter502(t *testing.T) {
+	if os.Getenv("HONGGUO_LIVE_SERIES_DIRECTORY") != "1" {
+		t.Skip("live upstream verification is opt-in")
+	}
+	const seriesID = "7712778124802411582"
+	profile, err := newNativeProfileService(t.TempDir())
+	if err != nil {
+		t.Fatal("initialize builtin native profile")
+	}
+	previous := defaultNativeProfile.Swap(profile)
+	defer func() { defaultNativeProfile.Store(previous); _ = profile.close(context.Background()) }()
+	client := newHongguoClient()
+	base := http.DefaultTransport
+	client.httpClient.Transport = miniReelTestRoundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == seriesDetailPreloadPath || r.URL.Path == seriesDetailSinglePath {
+			return &http.Response{
+				StatusCode: http.StatusBadGateway,
+				Header:     make(http.Header),
+				Body:       http.NoBody,
+				Request:    r,
+			}, nil
+		}
+		resp, err := base.RoundTrip(r)
+		if resp != nil {
+			raw, readErr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if readErr != nil {
+				return nil, readErr
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			t.Logf("live route path=%s host=%s status=%d bytes=%d", r.URL.Path, r.URL.Host, resp.StatusCode, len(raw))
+		}
+		return resp, err
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	detail, err := client.SeriesDetail(ctx, seriesID)
+	if err != nil {
+		t.Fatalf("player batch fallback failed after simulated 502s: %v", err)
+	}
+	if detail.SeriesID != seriesID || detail.Title != "大乾烽商录" || detail.EpisodeCount != 419 || len(detail.Episodes) != 419 || len(detail.VidList) != 419 {
+		t.Fatalf("player batch returned an incomplete or mismatched directory: title=%q count=%d episodes=%d vids=%d", detail.Title, detail.EpisodeCount, len(detail.Episodes), len(detail.VidList))
+	}
+	seen := make(map[string]bool, len(detail.VidList))
+	for i, id := range detail.VidList {
+		if !validID(id) || seen[id] || detail.Episodes[i].Index != i+1 {
+			t.Fatalf("player batch directory invalid at episode %d", i+1)
+		}
+		seen[id] = true
+	}
+	// Exercise the actual next-episode handoff too: a valid directory is useful
+	// only if its second VID reaches the existing playback resolver.
+	options, err := miniReelNativeOptionsWithSources(ctx, detail.VidList[1], "default", "1004", miniReelProductionSources())
+	if err != nil {
+		d := playbackPreparationDetails(err)
+		t.Fatalf("second episode playback resolution failed stage=%s code=%s status=%v", d.Stage, d.Code, d.HTTPStatus)
+	}
+	option, err := selectMiniReelQuality(options, "", true)
+	if err != nil || option.URL == "" {
+		t.Fatal("second episode did not return a playable source")
+	}
+	t.Logf("live player batch fallback recovered %d consecutive episodes after simulated HTTP 502; episode 2 playback source resolved", len(detail.Episodes))
 }
 
 func TestSeriesDirectoryLiveEngagement(t *testing.T) {

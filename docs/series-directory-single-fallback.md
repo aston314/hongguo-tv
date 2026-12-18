@@ -1,5 +1,30 @@
 # 单剧详情目录回退（2026-12-16）
 
+## 2026-12-18：旧目录接口同时失败时的 player 批量回退
+
+后续复现中，preload 和单剧详情路径都可能失败，继续只增加单剧详情回退仍无法恢复选集。
+Go 与 webOS 现在仅在这两条旧目录路径都返回错误或无效目录后，才尝试
+`POST /novel/player/multi_video_detail/player/v1`。该请求使用独立注册的匿名设备身份、
+`dr_scene=player` 和与参考 SDK 一致的请求签名，不读取用户账号 Cookie。
+播放器、媒体流、在线 JS/JSON 规则及正常的目录快路径均未改变。
+
+本机使用《大乾烽商录》（系列 ID `7712778124802411582`）真实上游验证：
+将 preload 与单剧详情两条旧路由强制模拟为 HTTP 502 后，webOS 生产 provider
+从 player 批量接口恢复 419 集完整有序目录；Go 同样恢复 419 集，并进一步用
+现有播放解析器确认第 2 集返回了可播放源。player 接口响应及真实请求链路均为
+HTTP 200。此验证覆盖的是目录回退和后续集取源，不是 Android 电视或 webOS 电视的
+真机画面播放验收，也不代表所有上游时段和剧集永久可用。
+
+隔离回归覆盖注册和 player 请求顺序、匿名身份隔离、完整目录/系列身份/顺序校验、
+两条旧路由失败后的兜底，以及 player 失败时拒绝不完整结果。重现命令：
+
+```sh
+HONGGUO_LIVE_SERIES_DIRECTORY=1 go test ./core/cmd/hongguotv -run '^TestSeriesDirectoryLivePlayerBatchAfter502$' -count=1 -v
+HONGGUO_LIVE_SERIES_DIRECTORY=1 node scripts/verify_series_directory_webos_player.cjs
+go test -race ./core/cmd/hongguotv -run 'SeriesDirectory' -count=1
+node --test tests/webos-series-directory.test.cjs
+```
+
 ## 故障与接口证据
 
 标准正式版 0.2.188 的本地详情 API 对多部剧返回 HTTP 502；直接检查上游，
@@ -40,7 +65,8 @@ v0.3.18 发布源码：红果模块通过 `internal/hg/client.go` 的 SDK 读取
 
 - Android、桌面共用的 Go core 和 webOS provider 同步增加回退。
 - 保留“官网完整目录直接返回”和原 preload 路径。preload 空正文、业务错误、
-  无效 JSON、不完整目录或超时后，只尝试一次单剧详情。
+  无效 JSON、不完整目录或超时后，只尝试一次单剧详情；单剧详情也失败或无效时，
+  再尝试注册匿名身份的 player 批量接口。
 - 官网最多 6 秒，preload 增加 5 秒独立截止时间，整个详情仍最多 20 秒。
   父请求取消或总超时后不启动后续请求；webOS 清理定时器及取消监听。
 - 两种响应显式适配不同 envelope，复用相同的严格目录校验：
