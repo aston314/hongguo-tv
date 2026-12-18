@@ -116,6 +116,71 @@ func TestProductionJSV5HostsReuseIdentity(t *testing.T) {
 		t.Fatal(regs, hosts, ids)
 	}
 }
+
+func TestProductionJSMyDouyinProfileFollowsEmptyV5(t *testing.T) {
+	var attempts []string
+	regs := 0
+	r := newTest(t, func(ctx context.Context, in resolverwire.HTTPRequest) (resolverwire.HTTPResponse, error) {
+		u, _ := url.Parse(in.URL)
+		if u.Path == "/service/2/device_register/" {
+			regs++
+			return regFixture(regs), nil
+		}
+		if u.Path == "/service/2/app_alert_check/" {
+			return encoded(map[string]any{}), nil
+		}
+		switch u.Path {
+		case tabPath:
+			attempts = append(attempts, "video_tab")
+			return resolverwire.HTTPResponse{Status: 200}, nil
+		case "/novel/player/multi_video_model/player/v1":
+			channel := u.Query().Get("channel")
+			attempts = append(attempts, channel)
+			if channel == "xiaomi_8662_64" {
+				for key, want := range map[string]string{
+					"os": "android", "ssmix": "a", "resolution": "1200*2670", "dpi": "460",
+					"device_type": "23127PN0CC", "device_brand": "Xiaomi", "os_api": "34",
+					"version_code": "74332", "version_name": "7.4.3.32", "_rticket": u.Query().Get("_rticket"),
+				} {
+					if u.Query().Get(key) != want || want == "" {
+						t.Fatalf("MyDouyin query %s = %q, want %q", key, u.Query().Get(key), want)
+					}
+				}
+				if in.Headers["X-Medusa"] == "" || in.Headers["X-Helios"] == "" || in.Headers["X-Khronos"] == "" {
+					t.Fatal("MyDouyin profile omitted V5 signatures")
+				}
+				sum := md5.Sum(in.Body)
+				if in.Headers["X-SS-STUB"] != strings.ToUpper(hex.EncodeToString(sum[:])) {
+					t.Fatal("MyDouyin profile body digest mismatch")
+				}
+				zr, err := gzip.NewReader(bytes.NewReader(in.Body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(zr)
+				zr.Close()
+				if err != nil || !strings.Contains(string(body), `"1004":["123"]`) {
+					t.Fatal("MyDouyin profile changed the exact episode payload")
+				}
+				return encoded(map[string]any{"code": 0, "data": map[string]any{
+					"1004": map[string]any{"123": map[string]any{"video_model": fixture("h265", "cdn-id")}},
+				}}), nil
+			}
+			return resolverwire.HTTPResponse{Status: 200}, nil
+		default:
+			t.Fatalf("unexpected path %s", u.Path)
+			return resolverwire.HTTPResponse{}, nil
+		}
+	})
+	options, err := r.Resolve(context.Background(), resolverwire.Request{VID: "123"})
+	if err != nil || len(options) != 1 {
+		t.Fatal(err)
+	}
+	if regs != 2 || !reflect.DeepEqual(attempts, []string{"video_tab", "vivo_8662_64", "vivo_8662_64", "xiaomi_8662_64"}) {
+		t.Fatal(regs, attempts)
+	}
+}
+
 func TestProductionJSRegisteredSingleFallback(t *testing.T) {
 	var sequence []string
 	r := newTest(t, func(ctx context.Context, in resolverwire.HTTPRequest) (resolverwire.HTTPResponse, error) {
@@ -148,7 +213,21 @@ func TestProductionJSRegisteredSingleFallback(t *testing.T) {
 	if e != nil || len(o) != 1 {
 		t.Fatal(e)
 	}
-	want := []string{tabPath, "/novel/player/multi_video_model/player/v1", "/novel/player/multi_video_model/player/v1", tabPath, "/novel/player/multi_video_model/v1/", "/novel/player/multi_video_model/v1/", "/novel/player/multi_video_model/v1/", "/novel/player/multi_video_model/v1/", "/novel/player/video_model/v1/"}
+	want := []string{
+		tabPath,
+		"/novel/player/multi_video_model/player/v1",
+		"/novel/player/multi_video_model/player/v1",
+		"/novel/player/multi_video_model/player/v1",
+		"/novel/player/multi_video_model/player/v1",
+		"/novel/player/multi_video_model/player/v1",
+		"/novel/player/multi_video_model/player/v1",
+		tabPath,
+		"/novel/player/multi_video_model/v1/",
+		"/novel/player/multi_video_model/v1/",
+		"/novel/player/multi_video_model/v1/",
+		"/novel/player/multi_video_model/v1/",
+		"/novel/player/video_model/v1/",
+	}
 	if !reflect.DeepEqual(sequence, want) {
 		t.Fatal(sequence)
 	}

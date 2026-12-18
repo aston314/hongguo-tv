@@ -26,7 +26,7 @@ import (
 
 const MaxBytes = 256 * 1024
 const maxMessageBytes = 16 * 1024
-const Version = "2026.11.25.1"
+const Version = "2026.12.18.1"
 
 //go:embed builtin.json
 var builtin []byte

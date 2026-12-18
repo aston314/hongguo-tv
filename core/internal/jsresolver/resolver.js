@@ -299,6 +299,10 @@ var started = Date.now(),
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
+var processLaunch = 100 + (crypto.randomBytes(4).readUInt32LE(0) % 21);
+var processPID = 3000 + (crypto.randomBytes(4).readUInt32LE(0) % 25000);
+var processPPID = 500 + (crypto.randomBytes(4).readUInt32LE(0) % 700);
+var processCounter = 20 + (crypto.randomBytes(4).readUInt32LE(0) % 100);
 function le32(n) {
   var b = Buffer.alloc(4);
   b.writeUInt32LE(n >>> 0, 0);
@@ -388,6 +392,19 @@ function blob(out, tag, value) {
 }
 function text(out, tag, value) {
   blob(out, tag, Buffer.from(value));
+}
+function empty(out, tag) {
+  varint(out, tag * 8 + 2);
+  out.push(0);
+}
+function float32(out, tag, value) {
+  var bytes = new Float32Array([value]);
+  var raw = new Uint8Array(bytes.buffer);
+  varint(out, tag * 8 + 5);
+  for (var i = 0; i < 4; i++) out.push(raw[i]);
+}
+function f32(value) {
+  return new Float32Array([value])[0];
 }
 function proto(values, ts, nonce, q, hash, process) {
   var device = [],
@@ -485,6 +502,62 @@ function officialProto(values, ts, nonce, q, hash, process) {
   text(p, 24, '{"cmr":16777216,"cmr2":16777216,"un_h":11,"vpn":0,"kd":0,"dyn":"","do":1,"tk":true}');
   return Buffer.from(p);
 }
+// MyDouyin hgsign V5 profile (margbug01/MyDouyin
+// fe6d00e4c8d74cb9c3afd9e1d2a5671d719e8d56, Apache-2.0) builds the
+// real-device v04.10.03 Medusa envelope. Device statistics are stable
+// pseudorandom values derived from device_id; keep this separate from the
+// earlier OOIUa profile because their message layouts and branch selection differ.
+function myDouyinDevice(values, process, nowMillis) {
+  var digest = crypto.createHash('sha256')
+    .update(Buffer.from('medusa-device\x00' + values.device_id))
+    .digest();
+  function pick(i, n) { return digest.readUInt32LE(i * 4) % n; }
+  var storage = f32([106.83, 108.57, 229.36, 233.91, 487.62][pick(0, 5)] + f32(pick(1, 400) / 1000));
+  var memory = f32([5.37, 7.42, 11.18, 15.07][pick(2, 4)] + f32(pick(3, 90) / 1000));
+  var install = 1795440816000 - 86400000 - pick(4, 20 * 86400000);
+  var device = [];
+  sint(device, 1, 1); text(device, 3, '8662'); text(device, 4, values.device_id);
+  text(device, 5, '!notset!'); text(device, 6, '!noperm!');
+  sint(device, 7, -888888); sint(device, 8, -888888); sint(device, 9, 2); sint(device, 10, -888888);
+  text(device, 11, '!notset!'); text(device, 12, 'Asia/Shanghai,8'); text(device, 13, 'zh_CN');
+  sint(device, 14, 8);
+  float32(device, 16, storage);
+  float32(device, 17, f32(storage * f32(0.25 + f32(pick(5, 500) / 1000))));
+  float32(device, 18, memory);
+  float32(device, 19, f32(0.35 + f32(pick(6, 900) / 1000)));
+  float32(device, 20, f32(storage * 2));
+  float32(device, 21, f32(f32(storage * f32(0.25 + f32(pick(5, 500) / 1000))) * 2));
+  text(device, 22, values.os_version); sint(device, 23, 60); sint(device, 24, 10);
+  sint(device, 25, install); sint(device, 26, process.started + 540);
+  sint(device, 27, install); sint(device, 28, nowMillis); sint(device, 29, 1);
+  text(device, 30, values.device_type); text(device, 31, values.device_brand);
+  text(device, 32, '!notset!'); text(device, 33, '!notset!'); text(device, 34, '!notset!');
+  text(device, 35, values.device_brand); text(device, 36, '!notset!');
+  sint(device, 38, 3); sint(device, 40, process.started);
+  return Buffer.from(device);
+}
+function myDouyinProto(values, ts, nonce, q, hash, process) {
+  var device = myDouyinDevice(values, process, ts * 1000 + (nonce % 1000));
+  var env = [];
+  var uptime = ts - Math.floor(process.started / 1000);
+  if (uptime < 1) uptime = 1;
+  sint(env, 1, uptime); text(env, 6, 'v04.10.03.04-bugfix');
+  sint(env, 7, process.pid); text(env, 8, values.channel); blob(env, 12, device);
+  empty(env, 13); text(env, 14, values.version_name); sint(env, 15, process.ppid);
+  sint(env, 18, ts + 766353820); sint(env, 19, ts + 16); sint(env, 20, ts - 1072050540);
+  var counters = [];
+  sint(counters, 1, ++process.counter); sint(counters, 2, 5);
+  sint(counters, 3, 694367); sint(counters, 5, 694367);
+  var p = [];
+  blob(p, 1, MAGIC); sint(p, 2, 5); sint(p, 3, nonce & 0x7fffffff);
+  text(p, 4, '8662'); text(p, 5, values.device_id); text(p, 6, '646637794');
+  text(p, 7, values.version_name); text(p, 8, 'v04.10.03-ml-android');
+  sint(p, 9, 0x040a0300); blob(p, 10, Buffer.alloc(8)); sint(p, 12, ts);
+  blob(p, 13, hash); blob(p, 14, q.slice(0, 6)); blob(p, 15, counters);
+  sint(p, 17, ts); text(p, 20, 'none'); sint(p, 21, 369); blob(p, 23, env);
+  text(p, 24, '{"cmr":16777216,"cmr2":16777216,"un_h":2398682137,"vpn":0,"sts":27,"kd":0,"fkd":1963693275,"pd":1442983616,"lp":"2|520830913092|521433182354|2078052786776|1081701896","fl":"0|0|2523408538|2586339478|997724116|0|0|0|0|606600138","dyn":"","do":0,"tk":true}');
+  return Buffer.from(p);
+}
 function medusa(values, ts, q, m, n, process, official, profile) {
   var hash = f13(q, m, ts),
     message = profile ? profile.message(values, ts, n[0], q, hash, process) : (official ? officialProto : proto)(values, ts, n[0], q, hash, process);
@@ -529,7 +602,7 @@ function tune(values, body, stamp) {
     '_rticket'
   ]);
 }
-function tuneKeys(values, body, stamp, keys, official) {
+function tuneKeys(values, body, stamp, keys, official, preserveStar) {
   for (var offset = 0; offset < 1024; offset++) {
     var query = keys
       .map(function (key) {
@@ -538,7 +611,7 @@ function tuneKeys(values, body, stamp, keys, official) {
           key +
           '=' +
           // Android URLEncoder keeps '*' literal; its exact query is signed.
-          encodeURIComponent(value).replace(official ? /[!'()]/g : /[!'()*]/g, function (c) {
+          encodeURIComponent(value).replace(official || preserveStar ? /[!'()]/g : /[!'()*]/g, function (c) {
             return '%' + c.charCodeAt(0).toString(16).toUpperCase();
           })
         );
@@ -600,7 +673,9 @@ function signKeys(values, body, stamp, keys) {
   };
 }
 function signOfficial(values, body, stamp) {
-  var keys = Object.keys(values).concat(['_rticket']);
+  return signKeysOfficial(values, body, stamp, Object.keys(values).concat(['_rticket']));
+}
+function signKeysOfficial(values, body, stamp, keys) {
   var tuned = tuneKeys(values, body, stamp, keys, true), ts = Math.floor(stamp / 1000) >>> 0;
   function random32() { return crypto.randomBytes(4).readUInt32LE(0); }
   var n = [random32(), random32(), random32(), random32()];
@@ -610,6 +685,25 @@ function signOfficial(values, body, stamp) {
   var headers = { 'X-Khronos': String(ts), 'X-Helios': helios(ts, n[3]),
     'X-Medusa': medusa(values, ts, tuned.q, tuned.m, n, process, true) };
   if (body.length) headers['X-SS-STUB'] = tuned.m.toString('hex').toUpperCase();
+  return { query: tuned.query, headers: headers };
+}
+function signKeysMyDouyin(values, body, stamp, keys) {
+  var tuned = tuneKeys(values, body, stamp, keys, false, true), ts = Math.floor(stamp / 1000) >>> 0;
+  var n = [0, 0, 0, 0].map(function () {
+    return crypto.randomBytes(4).readUInt32LE(0);
+  });
+  var process = { nonce: processNonce, started: started, launch: processLaunch,
+    pid: processPID, ppid: processPPID, counter: processCounter };
+  var profile = { key: KEY, magic: MAGIC, flags: Buffer.alloc(8), message: myDouyinProto };
+  var headers = {
+    'X-Khronos': String(ts),
+    'X-Helios': helios(ts, n[3]),
+    'X-Medusa': medusa(values, ts, tuned.q, tuned.m,
+      [n[0] & 0x7fffffff, n[1] & 0x7fffffff, n[2] & 0x7fffffff, n[3]], process, false, profile),
+    'X-SS-STUB': tuned.m.toString('hex').toUpperCase()
+  };
+  if (body.length) headers['X-SS-STUB'] = md5(body).toString('hex').toUpperCase();
+  processCounter = process.counter;
   return { query: tuned.query, headers: headers };
 }
 function pair(lo, hi) {
@@ -693,7 +787,7 @@ function xmxor(data, key) {
   return out;
 }
 
-module.exports = { sign: sign, signKeys: signKeys, signOfficial: signOfficial, tune: tune, tuneKeys: tuneKeys, f13: f13, medusa: medusa, helios: helios };
+module.exports = { sign: sign, signKeys: signKeys, signOfficial: signOfficial, signKeysOfficial: signKeysOfficial, signKeysMyDouyin: signKeysMyDouyin, tune: tune, tuneKeys: tuneKeys, f13: f13, medusa: medusa, helios: helios };
 
 };
 factories["playback-v5-carrier"]=function(module,exports,require){
@@ -879,6 +973,7 @@ factories["mobile-playback-v5"]=function(module,exports,require){
 'use strict';
 var zlib = require('zlib');
 var signer = require('./playback-v5-sign');
+var crypto = require('crypto');
 var ENDPOINT =
   'https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/player/v1';
 var ALTERNATE_ENDPOINT =
@@ -889,6 +984,16 @@ var VIDEO_TAB_UA =
   'com.phoenix.read/73932 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 var UA =
   'com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)';
+var GO_PROFILE_UA =
+  'com.phoenix.read/74332 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)';
+var GO_PROFILE_KEYS = [
+  'device_platform', 'os', 'ssmix', '_rticket', 'cdid', 'channel', 'aid',
+  'app_name', 'version_code', 'version_name', 'manifest_version_code',
+  'update_version_code', 'resolution', 'dpi', 'device_type', 'device_brand',
+  'language', 'os_api', 'os_version', 'ac', 'host_abi', 'dragon_device_type',
+  'pv_player', 'compliance_status', 'need_personal_recommend',
+  'player_so_load', 'is_android_pad_screen', 'iid', 'device_id'
+];
 function query(d) {
   return {
     aid: '8662',
@@ -942,6 +1047,76 @@ function build(vid, contentType, device, stamp, alternate) {
     })
   };
 }
+function buildGoProfile(vid, contentType, device, stamp, alternate) {
+  if (!/^[0-9]{1,32}$/.test(vid) || !/^[0-9]{1,16}$/.test(contentType))
+    throw new Error('invalid playback episode');
+  var ids = {};
+  ids[contentType] = [vid];
+  var body = zlib.gzipSync(
+    Buffer.from(
+      JSON.stringify({
+        biz_param: {
+          detail_page_version: 0,
+          device_level: 1,
+          disable_digg_stat: false,
+          disable_video_relate_book: false,
+          need_all_video_definition: true,
+          need_mp4_align: false,
+          use_os_player: false,
+          use_server_dns: false,
+          video_platform: 1024
+        },
+        mixed_video_id_map: ids,
+        dr_scene: 'player'
+      })
+    )
+  );
+  var values = {
+    device_platform: 'android',
+    os: 'android',
+    ssmix: 'a',
+    cdid: device.cdid,
+    channel: 'xiaomi_8662_64',
+    aid: '8662',
+    app_name: 'novelread',
+    version_code: '74332',
+    version_name: '7.4.3.32',
+    manifest_version_code: '74332',
+    update_version_code: '74332',
+    resolution: '1200*2670',
+    dpi: '460',
+    device_type: '23127PN0CC',
+    device_brand: 'Xiaomi',
+    language: 'zh',
+    os_api: '34',
+    os_version: '14',
+    ac: 'wifi',
+    host_abi: 'arm64-v8a',
+    dragon_device_type: 'phone',
+    pv_player: '74332',
+    compliance_status: '0',
+    need_personal_recommend: '1',
+    player_so_load: '1',
+    is_android_pad_screen: '0',
+    iid: device.installID,
+    device_id: device.deviceID
+  };
+  var signed = signer.signKeysMyDouyin(values, body, stamp, GO_PROFILE_KEYS);
+  return {
+    url: (alternate ? ALTERNATE_ENDPOINT : ENDPOINT) + '?' + signed.query,
+    body: body,
+    headers: Object.assign({}, signed.headers, {
+      'User-Agent': GO_PROFILE_UA,
+      Accept: 'application/json; charset=utf-8,application/x-protobuf',
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'X-SS-DP': '8662',
+      Lc: '101',
+      'X-XS-From-Web': '0',
+      'X-Reading-Request': String(stamp) + '-' + crypto.randomBytes(4).readInt32LE(0)
+    })
+  };
+}
 function videoTabRecovery(vid, device, stamp) {
   if (!/^[0-9]{1,32}$/.test(String(vid))) throw new Error('invalid playback episode');
   stamp = Number(stamp) || Date.now();
@@ -978,6 +1153,7 @@ function normalize(envelope, vid, contentType) {
 module.exports = {
   query: query,
   build: build,
+  buildGoProfile: buildGoProfile,
   videoTabRecovery: videoTabRecovery,
   normalize: normalize,
   maxJSON: 2 * 1024 * 1024
@@ -1583,7 +1759,7 @@ var device=require('./device-pure'),model=require('./model-pure'),v5=require('./
 var single=require('./single-playback-profile'),registered=require('./single-registered-profile');
 var official=require('./official-playback');
 var providerDeadline=0;
-var tabIdentity=null,v5Identity=null,singleIdentity=null,singleRefreshAfter=0;
+var tabIdentity=null,officialIdentity=null,v5Identity=null,singleIdentity=null,singleRefreshAfter=0;
 var playbackUA='com.phoenix.read/71532 (Linux; U; Android 9; SM-N9860; Build/PQ3A.190705.10241111;tt-ok/3.12.13.20)';
 var fallbackUA='com.phoenix.read/71332 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 var tabEndpoint='https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v1/';
@@ -1628,9 +1804,11 @@ function responseRoot(r,stage){if(r.status!==200)failure(stage,'VIDEO_MODEL_HTTP
 function modelOptions(m,request,stage){if(typeof m==='string'){try{m=model.parseExactJSON(m);}catch(e){m=model.parseExactJSON(Buffer.from(m,'base64').toString('utf8'));}}if(!m||typeof m!=='object')failure(stage,'VIDEO_MODEL_MISSING');return compatible(m,request.codec_mode).then(function(m){var out=options(m,request.codec_mode);if(!out.length)failure(stage,'VIDEO_MODEL_LIST_EMPTY');return out;});}
 function envelopeOptions(root,request,stage,kind){var data=root.data||{},entry;if(kind==='tab'){var env=model.videoTabEnvelopeExact(request.vid,root);if(env)entry=env.data[request.vid];}else if(kind==='v5'){entry=(data[request.content_type]||data)[request.vid];}else{entry=data[request.vid]||data;}
  var m=entry&&entry.video_model;if(m==null&&kind==='single'&&(data.video_list||data.fallback_api))m=data;return modelOptions(m,request,stage);}
-function videoTab(request){var get=tabIdentity?Promise.resolve(tabIdentity):official.register(http).then(function(d){tabIdentity=d;return d;});return get.then(function(d){var built=official.tab(request.vid,d,Date.now());return http('GET',built.url,built.headers).then(function(r){if(r.status===401||r.status===403||r.status===200&&!r.body.length)tabIdentity=null;return envelopeOptions(responseRoot(r,'video_tab'),request,'video_tab','tab');});});}
+function videoTab(request){var get=tabIdentity?Promise.resolve(tabIdentity):official.register(http).then(function(d){officialIdentity=d;tabIdentity=d;return d;});return get.then(function(d){var built=official.tab(request.vid,d,Date.now());return http('GET',built.url,built.headers).then(function(r){if(r.status===401||r.status===403||r.status===200&&!r.body.length)tabIdentity=null;return envelopeOptions(responseRoot(r,'video_tab'),request,'video_tab','tab');});});}
 function v5Request(request,d,alternate){var built=v5.build(request.vid,request.content_type,d,Date.now(),alternate);return http('POST',built.url,built.headers,built.body).then(function(r){return envelopeOptions(responseRoot(r,'multi_video_model'),request,'multi_video_model','v5');});}
-function mobileV5(request){var get=v5Identity?Promise.resolve(v5Identity):register().then(function(d){v5Identity=d;return d;});return get.then(function(d){return v5Request(request,d,false).catch(function(e){if(e.code!=='VIDEO_MODEL_EMPTY'||e.retry_after)throw e;return v5Request(request,d,true).catch(function(alt){if(alt.code!=='VIDEO_MODEL_EMPTY'||alt.retry_after)throw alt;var built=v5.videoTabRecovery(request.vid,d,Date.now());return http('GET',built.url,built.headers).then(function(r){return envelopeOptions(responseRoot(r,'video_tab'),request,'video_tab','tab');});});});});}
+function myDouyinV5Request(request,d,alternate){var built=v5.buildGoProfile(request.vid,request.content_type,d,Date.now(),alternate);return http('POST',built.url,built.headers,built.body).then(function(r){return envelopeOptions(responseRoot(r,'multi_video_model'),request,'multi_video_model','v5');});}
+function goProfileHosts(request,d){return myDouyinV5Request(request,d,false).catch(function(e){if(e.code!=='VIDEO_MODEL_EMPTY'||e.retry_after)throw e;return myDouyinV5Request(request,d,true);});}
+function mobileV5(request){var get=v5Identity?Promise.resolve(v5Identity):register().then(function(d){v5Identity=d;return d;});return get.then(function(d){return v5Request(request,d,false).catch(function(e){if(e.code!=='VIDEO_MODEL_EMPTY'||e.retry_after)throw e;return v5Request(request,d,true).catch(function(alt){if(alt.code!=='VIDEO_MODEL_EMPTY'||alt.retry_after)throw alt;return goProfileHosts(request,d).catch(function(nativeProfile){if(nativeProfile.code!=='VIDEO_MODEL_EMPTY'||nativeProfile.retry_after||!officialIdentity)return Promise.reject(nativeProfile);return goProfileHosts(request,officialIdentity).catch(function(nativeAlt){if(nativeAlt.code!=='VIDEO_MODEL_EMPTY'||nativeAlt.retry_after)throw nativeAlt;var built=v5.videoTabRecovery(request.vid,d,Date.now());return http('GET',built.url,built.headers).then(function(r){return envelopeOptions(responseRoot(r,'video_tab'),request,'video_tab','tab');});});});});});});}
 function legacy(request){var hosts=['https://api5-normal-sinfonlineb.fqnovel.com','https://api5-normal-hl.fqnovel.com'];function round(i){return register().then(function(d){function host(n){var stamp=Date.now(),q=model.playbackQuery(d,stamp),ids={};ids[request.content_type]=[request.vid];var body=Buffer.from(JSON.stringify({biz_param:{detail_page_version:0,device_level:3,disable_digg_stat:false,need_all_video_definition:true,need_mp4_align:false,use_os_player:false,use_server_dns:false,video_platform:1024},mixed_video_id_map:ids})),signed=sign.signPlayback(q,body,stamp,d.deviceID),h=Object.assign({},signed.headers,{'User-Agent':playbackUA,'Accept':'application/json; charset=utf-8,application/x-protobuf','Content-Type':'application/json; charset=UTF-8','Passport-Sdk-Version':'50561','X-Tt-Request-Tag':'t=0;n=0','X-Vc-Bdturing-Sdk-Version':'3.7.2.cn'});return http('POST',hosts[n]+'/novel/player/multi_video_model/v1/?'+signed.query,h,body).then(function(r){return envelopeOptions(responseRoot(r,'multi_video_model'),request,'multi_video_model','legacy');}).catch(function(e){if(e.code!=='VIDEO_MODEL_EMPTY')throw e;if(n===0)return host(1);throw e;});}return host(0);}).catch(function(e){if(e.code==='VIDEO_MODEL_EMPTY'&&i===0)return round(1);throw e;});}return round(0);}
 function singleRequest(request,d){var stamp=Date.now(),body=Buffer.from(JSON.stringify({video_id:request.vid,content_type:1,biz_param:{need_all_video_definition:true,video_platform:3}})),s=registered.sign(registered.query(d),body,stamp),h=Object.assign({},s.headers,{'User-Agent':registered.ua,'Content-Type':'application/json; charset=utf-8',Accept:'application/json','X-XS-From-Web':'0','Sdk-Version':'2'});return http('POST',registered.endpoint+'?'+s.query,h,body).then(function(r){return envelopeOptions(responseRoot(r,'video_model'),request,'video_model','single');});}
 function registeredSingle(request){function newIdentity(){return registered.register(function(url,method,h,b){return http(method,url,h,b);}).then(function(d){singleIdentity=d;return d;});}return (singleIdentity?Promise.resolve(singleIdentity):newIdentity()).then(function(d){return singleRequest(request,d).catch(function(e){if(e.code!=='VIDEO_MODEL_EMPTY'||Date.now()<singleRefreshAfter)throw e;singleRefreshAfter=Date.now()+600000;return newIdentity().then(function(d){return singleRequest(request,d);});});});}

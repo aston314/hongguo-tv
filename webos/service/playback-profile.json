@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "note": "Native protocol baseline; adapted from miaoxiaohu/hongguoTV 312e7f2, GPL-3.0-only. Control revision belongs to signed manifest.",
-  "revision": 1,
-  "updatedAt": "2026-11-23",
+  "note": "MyDouyin-compatible V5 device-envelope profile; base schema adapted from miaoxiaohu/hongguoTV 312e7f2; V5 fields based on margbug01/MyDouyin fe6d00e4c8d74cb9c3afd9e1d2a5671d719e8d56 (Apache-2.0). Control revision belongs to signed manifest.",
+  "revision": 2,
+  "updatedAt": "2026-12-18",
   "v5": {
     "magic": "2d4b4fca49750d433fb5ae2c226dcc56",
     "deviceProfile": {
@@ -28,7 +28,7 @@
           "key": "cdid"
         },
         {
-          "value": "vivo_8662_64",
+          "value": "xiaomi_8662_64",
           "when": "always",
           "key": "channel"
         },
@@ -63,22 +63,22 @@
           "key": "update_version_code"
         },
         {
-          "value": "1920*1080",
+          "value": "1200*2670",
           "when": "always",
           "key": "resolution"
         },
         {
-          "value": "280",
+          "value": "460",
           "when": "always",
           "key": "dpi"
         },
         {
-          "value": "PGT-AN10",
+          "value": "23127PN0CC",
           "when": "always",
           "key": "device_type"
         },
         {
-          "value": "HONOR",
+          "value": "Xiaomi",
           "when": "always",
           "key": "device_brand"
         },
@@ -88,12 +88,12 @@
           "key": "language"
         },
         {
-          "value": "31",
+          "value": "34",
           "when": "always",
           "key": "os_api"
         },
         {
-          "value": "12",
+          "value": "14",
           "when": "always",
           "key": "os_version"
         },
@@ -138,11 +138,6 @@
           "key": "is_android_pad_screen"
         },
         {
-          "value": "V417IR+release-keys",
-          "when": "rom",
-          "key": "rom_version"
-        },
-        {
           "value": "${iid}",
           "when": "always",
           "key": "iid"
@@ -172,12 +167,12 @@
           "api5-normal-sinfonlineb.fqnovel.com",
           "api5-normal-hl.fqnovel.com"
         ],
-        "userAgent": "com.phoenix.read/73932 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)"
+        "userAgent": "com.phoenix.read/74332 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)"
       },
       "model": {
         "path": "/novel/player/multi_video_model/player/v1",
-        "host": "api5-normal-sinfonlinea.fqnovel.com",
-        "userAgent": "com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)"
+        "host": "api5-normal-sinfonlineb.fqnovel.com",
+        "userAgent": "com.phoenix.read/74332 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)"
       }
     },
     "modelBody": "{\"biz_param\":{\"detail_page_version\":0,\"device_level\":${device_level},\"disable_digg_stat\":false,\"disable_video_relate_book\":false,\"need_all_video_definition\":true,\"need_mp4_align\":false,\"use_os_player\":false,\"use_server_dns\":false,\"video_platform\":1024},\"mixed_video_id_map\":{\"${content_type}\":[\"${id}\"]},\"dr_scene\":\"player\"}",
@@ -232,27 +227,12 @@
     },
     "deviceLevel": 1,
     "medusa": {
-      "flags": "4480000000000000",
+      "flags": "0000000000000000",
       "env": [
         {
           "tag": 1,
           "type": "sint",
-          "value": "${envLaunch}"
-        },
-        {
-          "tag": 2,
-          "type": "sint",
-          "value": 247235599
-        },
-        {
-          "tag": 3,
-          "type": "sint",
-          "value": 247235596
-        },
-        {
-          "tag": 5,
-          "type": "sint",
-          "value": 7
+          "value": 3600
         },
         {
           "tag": 6,
@@ -275,14 +255,29 @@
           "value": "${device}"
         },
         {
-          "tag": 13,
-          "type": "bytes",
-          "value": "${envSub13}"
-        },
-        {
           "tag": 14,
           "type": "string",
           "value": "${version_name}"
+        },
+        {
+          "tag": 15,
+          "type": "sint",
+          "value": 6000
+        },
+        {
+          "tag": 18,
+          "type": "sint",
+          "value": 2560000000
+        },
+        {
+          "tag": 19,
+          "type": "sint",
+          "value": 1800000016
+        },
+        {
+          "tag": 20,
+          "type": "sint",
+          "value": 728000000
         }
       ],
       "message": [
@@ -357,11 +352,6 @@
           "value": "${nested}"
         },
         {
-          "tag": 16,
-          "type": "string",
-          "value": "${secToken}"
-        },
-        {
           "tag": 17,
           "type": "sint",
           "value": "${ts}"
@@ -374,7 +364,7 @@
         {
           "tag": 21,
           "type": "sint",
-          "value": 312
+          "value": 369
         },
         {
           "tag": 23,
@@ -384,7 +374,7 @@
         {
           "tag": 24,
           "type": "string",
-          "value": "{\"cmr\":16777216,\"cmr2\":16777216,\"un_h\":11,\"vpn\":0,\"kd\":0,\"dyn\":\"\",\"do\":1,\"tk\":true}"
+          "value": "{\"cmr\":16777216,\"cmr2\":16777216,\"un_h\":2398682137,\"vpn\":0,\"sts\":27,\"kd\":0,\"fkd\":1963693275,\"pd\":1442983616,\"lp\":\"2|520830913092|521433182354|2078052786776|1081701896\",\"fl\":\"0|0|2523408538|2586339478|997724116|0|0|0|0|606600138\",\"dyn\":\"\",\"do\":0,\"tk\":true}"
         }
       ],
       "device": [
@@ -392,11 +382,6 @@
           "tag": 1,
           "type": "sint",
           "value": 1
-        },
-        {
-          "tag": 2,
-          "type": "sint",
-          "value": 2
         },
         {
           "tag": 3,
@@ -411,7 +396,7 @@
         {
           "tag": 5,
           "type": "string",
-          "value": "${secToken}"
+          "value": "!notset!"
         },
         {
           "tag": 6,
@@ -431,7 +416,7 @@
         {
           "tag": 9,
           "type": "sint",
-          "value": 3
+          "value": 2
         },
         {
           "tag": 10,
@@ -456,37 +441,37 @@
         {
           "tag": 14,
           "type": "sint",
-          "value": 4
+          "value": 8
         },
         {
           "tag": 16,
           "type": "float",
-          "value": 0
+          "value": 108.57
         },
         {
           "tag": 17,
           "type": "float",
-          "value": 0
+          "value": 30.15
         },
         {
           "tag": 18,
           "type": "float",
-          "value": 0
+          "value": 7.42
         },
         {
           "tag": 19,
           "type": "float",
-          "value": 0
+          "value": 0.85
         },
         {
           "tag": 20,
           "type": "float",
-          "value": 0
+          "value": 217.14
         },
         {
           "tag": 21,
           "type": "float",
-          "value": 0
+          "value": 60.3
         },
         {
           "tag": 22,
@@ -496,17 +481,17 @@
         {
           "tag": 23,
           "type": "sint",
-          "value": 41
+          "value": 60
         },
         {
           "tag": 24,
           "type": "sint",
-          "value": 36
+          "value": 10
         },
         {
           "tag": 25,
           "type": "sint",
-          "value": "${processStarted}"
+          "value": 1794000000000
         },
         {
           "tag": 26,
@@ -516,7 +501,7 @@
         {
           "tag": 27,
           "type": "sint",
-          "value": "${processStarted}"
+          "value": 1794000000000
         },
         {
           "tag": 28,
@@ -526,7 +511,7 @@
         {
           "tag": 29,
           "type": "sint",
-          "value": -1
+          "value": 1
         },
         {
           "tag": 30,
@@ -541,17 +526,17 @@
         {
           "tag": 32,
           "type": "string",
-          "value": "${device_type}"
+          "value": "!notset!"
         },
         {
           "tag": 33,
           "type": "string",
-          "value": "${device_type}"
+          "value": "!notset!"
         },
         {
           "tag": 34,
           "type": "string",
-          "value": "${device_brand}"
+          "value": "!notset!"
         },
         {
           "tag": 35,
@@ -561,12 +546,17 @@
         {
           "tag": 36,
           "type": "string",
-          "value": "${device_brand}"
+          "value": "!notset!"
         },
         {
           "tag": 38,
           "type": "sint",
-          "value": 31
+          "value": 3
+        },
+        {
+          "tag": 40,
+          "type": "sint",
+          "value": "${processStarted}"
         }
       ],
       "envSub13": [
@@ -590,12 +580,12 @@
         {
           "tag": 1,
           "type": "sint",
-          "value": 305
+          "value": 30
         },
         {
           "tag": 2,
           "type": "sint",
-          "value": 4
+          "value": 5
         },
         {
           "tag": 3,
@@ -605,7 +595,7 @@
         {
           "tag": 5,
           "type": "sint",
-          "value": 1621072674
+          "value": 694367
         }
       ]
     },
