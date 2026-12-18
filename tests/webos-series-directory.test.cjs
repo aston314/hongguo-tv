@@ -7,7 +7,9 @@ const Module=require('node:module');
 const {EventEmitter}=require('node:events');
 const {PassThrough}=require('node:stream');
 const cp=require('node:child_process');
+const crypto=require('node:crypto');
 const directory=require('../webos/service/series-directory');
+const playerDirectory=require('../webos/service/series-directory-player');
 const sid='9000000000000000001';
 const raw=fs.readFileSync(path.join(__dirname,'../core/cmd/hongguotv/testdata/series-directory.json'),'utf8');
 const fixture=()=>JSON.parse(raw.replace(/("(?:vid|series_id)"\s*:\s*)(\d{16,})/g,'$1"$2"'));
@@ -55,6 +57,26 @@ test('single-detail envelope applies the same exact identity and complete-direct
   for(const change of mutations){const p=single();change(p);assert.throws(()=>directory.parseSingle(p,sid));}
 });
 
+test('registered player-batch request uses the pinned SDK profile and exact body signature',()=>{
+  const built=playerDirectory.build({deviceID:'7100000000000001',installID:'7100000000000002',
+    cdid:'11111111-1111-4111-8111-111111111111',openudid:'2222222222222222',
+    cookies:{install_id:'7100000000000002',ttreq:'guest'}},sid,1800000000000);
+  const body=JSON.parse(built.body.toString('utf8'));
+  assert.equal(built.path,'/novel/player/multi_video_detail/player/v1');
+  assert.equal(built.method,'POST');
+  assert.equal(body.series_id,sid);assert.equal(body.dr_scene,'player');
+  assert.deepEqual(body.biz_param,{detail_page_version:0,need_all_video_definition:false,need_mp4_align:false,source:7,use_os_player:false,use_server_dns:false});
+  assert.match(built.url,/\/novel\/player\/multi_video_detail\/player\/v1\?/);
+  const signedURL=new URL(built.url);
+  assert.equal(signedURL.searchParams.get('ts'),'1800000000');
+  const ticket=Number(signedURL.searchParams.get('_rticket'));
+  assert.ok(ticket>=1800000000000&&ticket<1800000001000);
+  assert.equal(built.headers['X-SS-STUB'],crypto.createHash('md5').update(built.body).digest('hex').toUpperCase());
+  assert.equal(built.headers['X-Gorgon'],undefined);assert.ok(built.headers['X-Helios']);assert.ok(built.headers['X-Medusa']);
+  assert.equal(built.headers['User-Agent'].split(' ')[0],'com.phoenix.read/73932');
+  assert.match(built.headers.Cookie,/install_id=7100000000000002; ttreq=guest$/);
+});
+
 function lab(t,options={}){
   const calls=[];
   const file=require.resolve('../webos/service/provider'),m=new Module(file,module);
@@ -69,7 +91,23 @@ function lab(t,options={}){
       req.destroy=error=>process.nextTick(()=>req.emit('error',error||Error('closed')));
       req.end=()=>process.nextTick(()=>{
         const single=reqOptions.path.startsWith('/novel/player/video_detail/v1/');
+        const registration=reqOptions.path.startsWith('/service/2/device_register/');
+        const player=reqOptions.path.startsWith('/novel/player/multi_video_detail/player/v1');
         const app=single||reqOptions.path.startsWith('/novel/player/multi_video_detail/preload/v1');
+        if(registration){
+          const res=new PassThrough();res.statusCode=200;res.headers={'set-cookie':['ttreq=guest; Path=/']};req.emit('response',res);
+          res.end('{"new_user":1,"device_id_str":"7100000000000001","install_id_str":"7100000000000002"}');return;
+        }
+        if(player){
+          const body=JSON.parse(Buffer.concat(chunks).toString());
+          assert.equal(body.series_id,sid);assert.equal(body.dr_scene,'player');
+          assert.ok(reqOptions.headers['X-Helios']);assert.ok(reqOptions.headers['X-Medusa']);assert.ok(reqOptions.headers['X-SS-STUB']);
+          assert.equal(reqOptions.headers['X-Gorgon'],undefined);assert.equal(reqOptions.headers['X-Tt-Token'],undefined);
+          assert.match(reqOptions.headers.Cookie,/install_id=7100000000000002; ttreq=guest$/);
+          if(options.player==='hang')return;
+          const res=new PassThrough();res.statusCode=options.player==='success'?200:502;res.headers={};req.emit('response',res);
+          res.end(options.player==='success'?raw:'');return;
+        }
         if(app){
           const body=JSON.parse(Buffer.concat(chunks).toString());
           assert.equal(body.series_id,sid);
@@ -117,7 +155,7 @@ test('complete numeric website avoids another request; website failure can use A
   const upcoming=lab(t,{web:'upcoming'});assert.equal((await upcoming.provider.detail(sid)).episodes.length,0);assert.equal(upcoming.calls.length,1);
 });
 test('a failed App directory never turns a three-episode preview into a success; wrong web identity is rejected',async t=>{
-  const bad=lab(t,{app:'invalid',single:'invalid'});await assert.rejects(bad.provider.detail(sid));assert.equal(bad.calls.length,3);
+  const bad=lab(t,{app:'invalid',single:'invalid'});await assert.rejects(bad.provider.detail(sid));assert.equal(bad.calls.length,6);
   const foreign=lab(t,{web:'wrong'});await assert.rejects(foreign.provider.detail(sid));assert.equal(foreign.calls.length,1);
 });
 test('empty or invalid preload falls back once to single detail, preserving website metadata',async t=>{
@@ -128,8 +166,15 @@ test('empty or invalid preload falls back once to single detail, preserving webs
     assert.equal(d.title,'网页片名');assert.equal(d.score,'9.1');assert.equal(d.reviews.length,1);
   }
   for(const single of ['partial','wrong']){
-    const f=lab(t,{app:'empty',single});await assert.rejects(f.provider.detail(sid));assert.equal(f.calls.length,3);
+    const f=lab(t,{app:'empty',single});await assert.rejects(f.provider.detail(sid));assert.equal(f.calls.length,6);
   }
+});
+test('registered player-batch route recovers after both legacy directory routes fail',async t=>{
+  const f=lab(t,{app:'empty',single:'invalid',player:'success'}),d=await f.provider.detail(sid);
+  assert.equal(f.calls.length,5);assert.equal(f.calls[3].path.startsWith('/service/2/device_register/'),true);
+  assert.equal(f.calls[4].path.startsWith('/novel/player/multi_video_detail/player/v1'),true);
+  assert.equal(d.episodes.length,5);assert.equal(d.vid_list[3],'9000000000000000014');
+  assert.equal(d.title,'网页片名');assert.equal(d.score,'9.1');assert.equal(d.reviews.length,1);
 });
 test('overall deadline aborts single detail and no further request is started',async t=>{
   const f=lab(t,{app:'empty',single:'hang',shortTimers:true});
@@ -147,5 +192,9 @@ test('packaged directory parser runs in the configured legacy Node without trans
 
 test('metadata V5 signature and endpoint isolation run in the configured legacy Node',()=>{
   const driver=path.join(__dirname,'fixtures/series-detail-sign-legacy.cjs');
+  cp.execFileSync(process.env.WEBOS_LEGACY_NODE||process.execPath,[driver],{timeout:15000});
+});
+test('registered player-batch signature runs in the configured legacy Node',()=>{
+  const driver=path.join(__dirname,'fixtures/series-directory-player-legacy.cjs');
   cp.execFileSync(process.env.WEBOS_LEGACY_NODE||process.execPath,[driver],{timeout:15000});
 });

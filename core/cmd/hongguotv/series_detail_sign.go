@@ -8,6 +8,7 @@ import (
 
 const (
 	seriesDetailPreloadPath = "/novel/player/multi_video_detail/preload/v1"
+	seriesDetailPlayerPath  = "/novel/player/multi_video_detail/player/v1"
 	seriesDetailSinglePath  = "/novel/player/video_detail/v1/"
 )
 
