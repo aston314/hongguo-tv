@@ -3,36 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
-
-func TestEngagementSelectsExactEpisodeAndDistinguishesMissingFromZero(t *testing.T) {
-	video := map[string]any{"series_id_str": fixtureSeries, "followed_cnt": json.Number("388000"), "digg_cnt": 999999,
-		"content_type": json.Number("1004"), "video_category_type": "ai_video", "category_schema": `[{"name":"爱情"},{"name":"都市爱情"}]`, "video_list": []any{
-			map[string]any{"vid": "11111", "digged_count": 13000, "comment_count": 529},
-			map[string]any{"vid": fixtureVideo, "digged_count": 0, "episode_cover": "https://p3-novel.example/episode-2.jpg"},
-		}}
-	out, err := engagementFromVideo(fixtureSeries, fixtureVideo, video)
-	if err != nil || out.Likes == nil || *out.Likes != 0 || out.Comments != nil || *out.Favorites != 388000 || out.EpisodeCover != "https://p3-novel.example/episode-2.jpg" {
-		t.Fatalf("wrong episode or missing count: %+v %v", out, err)
-	}
-	if out.Metadata == nil || out.Metadata.ContentType != "1004" || out.Metadata.VideoCategoryType != "ai_video" || len(out.Metadata.Tags) != 2 || out.Metadata.Tags[0] != "爱情" {
-		t.Fatalf("existing preload classification lost: %+v", out.Metadata)
-	}
-	if _, err = engagementFromVideo(fixtureSeries, "99999", video); err == nil {
-		t.Fatal("missing video accepted")
-	}
-	if _, err = engagementFromVideo("99999", fixtureVideo, video); err == nil {
-		t.Fatal("wrong series accepted")
-	}
-	for _, bad := range []any{nil, -1, "1.3万", "NaN", 2.5, json.Number("9007199254740992")} {
-		if engagementCount(bad) != nil {
-			t.Fatalf("invalid count accepted: %v", bad)
-		}
-	}
-}
 
 func TestEpisodeCoverRequiresHTTPSURL(t *testing.T) {
 	for _, value := range []any{"http://images.example/cover.jpg", "javascript:alert(1)", "//images.example/cover.jpg", nil} {
@@ -45,41 +21,86 @@ func TestEpisodeCoverRequiresHTTPSURL(t *testing.T) {
 	}
 }
 
-func TestEngagementReadProtocolAndMissingCommentFallback(t *testing.T) {
-	calls := []string{}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestPlayerSeriesEngagementUsesExactEpisodeFromBatch(t *testing.T) {
+	var calls []string
+	c := newHongguoClient()
+	c.apiBase, c.registerBase = "https://local.test", "https://local.test"
+	c.httpClient.Transport = miniReelTestRoundTripper(func(r *http.Request) (*http.Response, error) {
 		calls = append(calls, r.URL.Path)
+		body := ""
+		header := make(http.Header)
 		switch r.URL.Path {
-		case "/novel/player/multi_video_detail/preload/v1":
+		case "/service/2/device_register/":
+			body = `{"new_user":1,"device_id_str":"7100000000000001","install_id_str":"7100000000000002"}`
+			header.Add("Set-Cookie", "ttreq=guest; Path=/; HttpOnly")
+		case seriesDetailPlayerPath:
 			if r.Method != http.MethodPost {
-				t.Error("wrong preload method")
+				t.Fatalf("player batch used %s", r.Method)
 			}
-			var body map[string]any
-			json.NewDecoder(r.Body).Decode(&body)
-			biz, _ := asMap(body["biz_param"])
-			if body["series_id"] != fixtureSeries || asBool(biz["disable_digg_stat"]) {
-				t.Error("statistics request mismatch")
+			p := directoryFixture(t)
+			video := directoryVideo(p)
+			video["followed_cnt"] = json.Number("388000")
+			video["video_category_type"] = "ai_video"
+			video["rec_tags"] = []any{map[string]any{"rec_type": json.Number("9"), "content": "收藏月榜 No.2"}}
+			rows := video["video_list"].([]any)
+			rows[0].(map[string]any)["digged_count"] = json.Number("999")
+			rows[0].(map[string]any)["comment_count"] = json.Number("111")
+			rows[3].(map[string]any)["digged_count"] = json.Number("13000")
+			rows[3].(map[string]any)["comment_count"] = json.Number("529")
+			rows[3].(map[string]any)["episode_cover"] = "https://example.test/episode-4.jpg"
+			raw, err := json.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
 			}
-			ioJSON(w, `{"code":0,"data":{"`+fixtureSeries+`":{"video_data":{"series_id_str":"`+fixtureSeries+`","followed_cnt":388000,"video_list":[{"vid":"`+fixtureVideo+`","digged_count":13000}]}}}}`)
-		case "/novel/commentapi/comment/list/" + fixtureVideo + "/v1/":
-			if r.URL.Query().Get("book_id") != fixtureSeries {
-				t.Error("wrong comment series")
-			}
-			ioJSON(w, `{"code":0,"data":{"common_list_info":{"total":529},"data_list":[]}}`)
+			body = string(raw)
 		default:
-			t.Error("unexpected request")
-			http.Error(w, "bad path", 404)
+			t.Fatalf("unexpected player stats request %s", r.URL.Path)
 		}
-	}))
-	defer upstream.Close()
-	c := newPassportClient(accountSession{Cookies: map[string]string{}})
-	c.base = upstream.URL
-	c.http = upstream.Client()
-	result, err := c.Engagement(context.Background(), fixtureSeries, fixtureVideo)
-	if err != nil || result.Likes == nil || *result.Likes != 13000 || result.Favorites == nil || *result.Favorites != 388000 || result.Comments == nil || *result.Comments != 529 {
-		t.Fatalf("bad stats: %+v %v", result, err)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     header,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    r,
+		}, nil
+	})
+
+	result, err := c.playerSeriesEngagement(context.Background(), directoryFixtureID, "9000000000000000014")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(calls) != 2 {
-		t.Fatalf("wrong requests: %v", calls)
+	if result.SeriesID != directoryFixtureID || result.VideoID != "9000000000000000014" ||
+		result.Likes == nil || *result.Likes != 13000 ||
+		result.Favorites == nil || *result.Favorites != 388000 ||
+		result.Comments == nil || *result.Comments != 529 ||
+		result.EpisodeCover != "https://example.test/episode-4.jpg" ||
+		result.Metadata == nil || result.Metadata.ContentType != "1004" ||
+		result.Metadata.VideoCategoryType != "ai_video" ||
+		len(result.Metadata.Tags) != 1 || result.Metadata.Tags[0] != "悬疑" ||
+		result.RankBadge != "收藏月榜 No.2" {
+		t.Fatalf("player batch stats did not match the requested episode: %+v", result)
+	}
+	if strings.Join(calls, ",") != "/service/2/device_register/,"+seriesDetailPlayerPath {
+		t.Fatalf("unexpected player stats request sequence: %v", calls)
+	}
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/player/stats?series_id="+directoryFixtureID+"&vid=9000000000000000014", nil)
+	(&server{hongguo: c}).engagement(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("stats endpoint returned %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		OK   bool       `json:"ok"`
+		Data Engagement `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.OK || response.Data.Likes == nil || *response.Data.Likes != 13000 ||
+		response.Data.Favorites == nil || *response.Data.Favorites != 388000 ||
+		response.Data.Comments == nil || *response.Data.Comments != 529 ||
+		response.Data.Metadata == nil || len(response.Data.Metadata.Tags) != 1 ||
+		response.Data.RankBadge != "收藏月榜 No.2" {
+		t.Fatalf("stats endpoint did not return player batch counters: %+v", response)
 	}
 }

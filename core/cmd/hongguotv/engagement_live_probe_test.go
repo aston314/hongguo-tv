@@ -2,48 +2,33 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"testing"
 	"time"
 )
 
-// Opt-in anonymous read; only public engagement counts and field names are logged.
+// Opt-in anonymous read of the active player-batch statistics path.
 func TestLiveEngagementSchema(t *testing.T) {
 	if os.Getenv("HONGGUO_ENGAGEMENT_PROBE") != "1" {
 		t.Skip("anonymous engagement read probe")
 	}
-	c := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
+	c := newHongguoClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	p, err := c.cloudJSON(ctx, "/novel/player/multi_video_detail/preload/v1", http.MethodPost, nil, map[string]any{
-		"dr_scene": "preload", "series_id": "7690163276214176792", "biz_param": map[string]any{"detail_page_version": 0, "disable_digg_stat": false, "disable_video_relate_book": false, "need_all_video_definition": false, "need_mp4_align": false, "source": 7, "use_os_player": false, "use_server_dns": false},
-	})
+	const seriesID = "7690163276214176792"
+	detail, err := c.SeriesDetail(ctx, seriesID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, _ := asMap(p["data"])
-	x, _ := asMap(d["7690163276214176792"])
-	v, _ := asMap(x["video_data"])
-	for name, obj := range map[string]map[string]any{"row": x, "video": v} {
-		keys := []string{}
-		for k := range obj {
-			keys = append(keys, k)
-		}
-		t.Log(name, keys)
+	if len(detail.VidList) == 0 {
+		t.Fatal("live series has no episodes")
 	}
-	detail, _ := asMap(v["video_detail"])
-	keys := []string{}
-	for k := range detail {
-		keys = append(keys, k)
+	stats, err := c.playerSeriesEngagement(ctx, seriesID, detail.VidList[0])
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Log("detail", keys)
-	for _, obj := range []map[string]any{v, detail} {
-		t.Log("followed_cnt", obj["followed_cnt"], "digged_count", obj["digged_count"], "comment_count", obj["comment_count"])
-		rows, _ := obj["video_list"].([]any)
-		if len(rows) > 0 {
-			row, _ := asMap(rows[0])
-			t.Log("first video", row["vid"], "digged_count", row["digged_count"], "comment_count", row["comment_count"])
-		}
+	if stats.Likes == nil || stats.Favorites == nil || stats.Comments == nil {
+		t.Fatalf("player batch returned incomplete counters: %+v", stats)
 	}
+	t.Logf("player batch counters likes=%d favorites=%d comments=%d", *stats.Likes, *stats.Favorites, *stats.Comments)
 }

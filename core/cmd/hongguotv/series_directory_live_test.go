@@ -190,13 +190,13 @@ func TestSeriesDirectoryLiveEngagement(t *testing.T) {
 		{"7704857878514895896", 193, []int{1, 2, 153, 193}},
 		{"7690163276214176792", 209, []int{1, 2, 209}},
 	} {
-		detail, err := newHongguoClient().SeriesDetail(ctx, sample.series)
+		client := newHongguoClient()
+		detail, err := client.SeriesDetail(ctx, sample.series)
 		if err != nil || len(detail.VidList) != sample.count {
 			t.Fatalf("directory failed for %s", sample.series)
 		}
 		for _, episode := range sample.positions {
-			client := newPassportClient(accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}})
-			stats, err := client.Engagement(ctx, sample.series, detail.VidList[episode-1])
+			stats, err := client.playerSeriesEngagement(ctx, sample.series, detail.VidList[episode-1])
 			if err != nil || stats.SeriesID != sample.series || stats.VideoID != detail.VidList[episode-1] || stats.Likes == nil || stats.Favorites == nil || stats.Comments == nil {
 				t.Fatalf("statistics missing or mismatched for %s episode %d", sample.series, episode)
 			}

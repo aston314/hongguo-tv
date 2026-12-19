@@ -3,17 +3,82 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/beilunyang/openhongguo/adapters/memstore"
 	"github.com/beilunyang/openhongguo/sdk"
 )
 
 const maxPlayerDirectoryResponse = 8 << 20
+
+type playerBatchMetadataCaptureKey struct{}
+
+type playerBatchMetadata struct {
+	metadata  *EngagementMetadata
+	rankBadge string
+}
+
+type playerBatchMetadataCapture struct {
+	mu   sync.Mutex
+	byID map[string]playerBatchMetadata
+}
+
+func (c *playerBatchMetadataCapture) add(body []byte) {
+	if c == nil {
+		return
+	}
+	var root map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if decoder.Decode(&root) != nil {
+		return
+	}
+	data, _ := asMap(root["data"])
+	captured := make(map[string]playerBatchMetadata, len(data))
+	for seriesID, raw := range data {
+		row, _ := asMap(raw)
+		video, _ := asMap(row["video_data"])
+		if len(video) == 0 {
+			continue
+		}
+		identity := firstNonEmpty(asString(video["series_id_str"]), asString(video["series_id"]))
+		if identity != "" && identity != seriesID {
+			continue
+		}
+		metadata := &EngagementMetadata{
+			ContentType:       asString(video["content_type"]),
+			VideoCategoryType: asString(video["video_category_type"]),
+			Tags:              dramaTags(video),
+		}
+		if metadata.ContentType == "" && metadata.VideoCategoryType == "" && len(metadata.Tags) == 0 {
+			metadata = nil
+		}
+		captured[seriesID] = playerBatchMetadata{metadata: metadata, rankBadge: rankBadge(video)}
+	}
+	c.mu.Lock()
+	if c.byID == nil {
+		c.byID = make(map[string]playerBatchMetadata, len(captured))
+	}
+	for id, metadata := range captured {
+		c.byID[id] = metadata
+	}
+	c.mu.Unlock()
+}
+
+func (c *playerBatchMetadataCapture) get(seriesID string) playerBatchMetadata {
+	if c == nil {
+		return playerBatchMetadata{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.byID[seriesID]
+}
 
 // playerDirectoryTransport lets the reference SDK use the app's configured
 // network transport and proxy without exposing account cookies or response
@@ -49,6 +114,9 @@ func (t playerDirectoryTransport) Do(ctx context.Context, req *sdk.Request) (*sd
 	}
 	if len(body) > maxPlayerDirectoryResponse {
 		return nil, errors.New("player-directory response exceeded the size limit")
+	}
+	if capture, ok := ctx.Value(playerBatchMetadataCaptureKey{}).(*playerBatchMetadataCapture); ok {
+		capture.add(body)
 	}
 	headers := make(map[string]string, len(response.Header))
 	for key, values := range response.Header {
@@ -96,6 +164,8 @@ func (c *hongguoClient) playerSeriesDirectory(ctx context.Context, seriesID stri
 	if err != nil {
 		return SeriesDetailResult{}, err
 	}
+	capture := &playerBatchMetadataCapture{}
+	ctx = context.WithValue(ctx, playerBatchMetadataCaptureKey{}, capture)
 	details, err := client.GetSeriesBatch(ctx, []string{seriesID})
 	if err != nil {
 		return SeriesDetailResult{}, err
@@ -141,8 +211,69 @@ func (c *hongguoClient) playerSeriesDirectory(ctx context.Context, seriesID stri
 		drama.Vid = drama.VidList[0]
 	}
 	drama.AccessibleEpisodeCnt = len(drama.Episodes)
+	extra := capture.get(seriesID)
+	if extra.metadata != nil {
+		if extra.metadata.ContentType != "" {
+			drama.ContentType = extra.metadata.ContentType
+		}
+		drama.VideoCategoryType = extra.metadata.VideoCategoryType
+		drama.Tags = extra.metadata.Tags
+	}
+	drama.RankBadge = extra.rankBadge
 	if !completeSeriesDirectory(drama) {
 		return SeriesDetailResult{}, errors.New("player batch directory failed integrity checks")
 	}
 	return SeriesDetailResult{Drama: drama}, nil
+}
+
+func (c *hongguoClient) playerSeriesEngagement(ctx context.Context, seriesID, vid string) (Engagement, error) {
+	if !validID(seriesID) || seriesID == "0" || !validID(vid) || vid == "0" {
+		return Engagement{}, errors.New("短剧或视频 ID 无效")
+	}
+	client, err := c.playerDirectorySDK()
+	if err != nil {
+		return Engagement{}, err
+	}
+	capture := &playerBatchMetadataCapture{}
+	ctx = context.WithValue(ctx, playerBatchMetadataCaptureKey{}, capture)
+	details, err := client.GetSeriesBatch(ctx, []string{seriesID})
+	if err != nil {
+		return Engagement{}, err
+	}
+	if len(details) != 1 || details[0].Series == nil || details[0].Series.ID != seriesID {
+		return Engagement{}, errors.New("player batch returned a different series")
+	}
+	series := details[0].Series
+	if int(series.ContentType) == 1003 || series.FollowCount < 0 {
+		return Engagement{}, errors.New("player batch returned invalid series statistics")
+	}
+	matched := false
+	var diggs, comments int64
+	var cover string
+	for i := range details[0].Episodes {
+		episode := &details[0].Episodes[i]
+		if episode.ID != vid {
+			continue
+		}
+		if matched || episode.SeriesID != seriesID || episode.DiggCount < 0 || episode.CommentCount < 0 {
+			return Engagement{}, errors.New("player batch returned invalid episode statistics")
+		}
+		matched = true
+		diggs, comments, cover = episode.DiggCount, episode.CommentCount, episode.CoverURL
+	}
+	if !matched {
+		return Engagement{}, errors.New("player batch did not contain the requested episode")
+	}
+	likes, favorites := diggs, series.FollowCount
+	extra := capture.get(seriesID)
+	return Engagement{
+		SeriesID:     seriesID,
+		VideoID:      vid,
+		Likes:        &likes,
+		Favorites:    &favorites,
+		Comments:     &comments,
+		EpisodeCover: episodeCoverURL(cover),
+		Metadata:     extra.metadata,
+		RankBadge:    extra.rankBadge,
+	}, nil
 }
