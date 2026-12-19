@@ -22,7 +22,8 @@ var jpegCover = 'https://p3-novel.byteimg.com/novel-pic/abc~tplv-shrink:640:0.im
 var categoryCoverRows = null;
 var categoryRequest = null;
 var calendarRequest = null;
-var engagementRequests = [];
+var playerEngagementRequests = [];
+var engagementPreloadRequests = 0;
 var videoModelRequests = 0;
 var playbackRequests = [];
 var mobileV5Requests = [];
@@ -110,6 +111,23 @@ https.request = function (options) {
       if (mobileV5RetryAfter) responseHeaders['retry-after'] = '1';
       body = mobileV5EmptyBody ? '' : '{"code":0,"data":{}}';
     }
+    if (options.path.indexOf('/novel/player/multi_video_detail/player/v1') >= 0) {
+      var playerStatsQuery = Object.fromEntries(new URL('https://fixture.test' + options.path).searchParams);
+      playerEngagementRequests.push({ options: options, query: playerStatsQuery, body: Buffer.concat(requestChunks).toString('utf8') });
+      var playerStatsData = {};
+      playerStatsData[seriesID] = { video_data: { series_id_str: seriesID, series_id: seriesID, series_title: '统计回归短剧', episode_cnt: 2,
+        followed_cnt: 19, content_type:'1004', video_category_type:'ai_video', category_schema:'[{"name":"都市"}]',
+        rec_tags:[{rec_type:9,content:'收藏月榜 No.2'}],
+        video_list: [
+          { series_id: seriesID, vid: '2234567890123456789', vid_index: 1, digged_count: 7, comment_count: 4, episode_cover: 'https://example.test/episode.jpg' },
+          { series_id: seriesID, vid: '3234567890123456789', vid_index: 2, digged_count: 12, comment_count: 8, episode_cover: 'https://example.test/episode-2.jpg' }
+        ] } };
+      body = JSON.stringify({ code: 0, data: playerStatsData });
+    }
+    if (options.path.indexOf('/novel/player/multi_video_detail/preload/v1') >= 0) {
+      engagementPreloadRequests++;
+      body = '';
+    }
     if (options.path.indexOf('/novel/player/multi_video_model/v1/') >= 0) {
       videoModelRequests++;
       var playbackQuery = Object.fromEntries(new URL('https://fixture.test' + options.path).searchParams);
@@ -145,14 +163,6 @@ https.request = function (options) {
     if (options.path.indexOf('/reading/user/subscribe/list/v1/') >= 0) {
       calendarRequest = { options: options, query: Object.fromEntries(new URL('https://fixture.test' + options.path).searchParams) };
       body = JSON.stringify({ code: 0, data: { has_more: false, next_offset: 0, subscribe_items: [{ item_id: '4234567890123456789', name: '待上线剧', cover: 'https://example.test/cover.jpg', item_desc: '简介', categories: ['都市'] }] } });
-    }
-    if (options.path.indexOf('/novel/player/multi_video_detail/preload/v1') >= 0) {
-      var parsedRequest = new URL('https://fixture.test' + options.path);
-      engagementRequests.push({ options: options, query: Object.fromEntries(parsedRequest.searchParams), body: Buffer.concat(requestChunks).toString('utf8') });
-      body = engagementRequests.length === 1 ? '' : JSON.stringify({ code: 0, data: {} });
-      var engagementData = {};
-      engagementData[seriesID] = { video_data: { series_id_str: seriesID, followed_cnt: 19, content_type:'1004', video_category_type:'ai_video', category_schema:'[{"name":"都市"}]', rec_tags:[{rec_type:9,content:'9625万热度'},{rec_type:9,content:'收藏月榜 No.2'}], video_list: [{ vid: '2234567890123456789', digged_count: 7, comment_count: 4, episode_cover: 'https://example.test/episode.jpg' }] } };
-      if (engagementRequests.length > 1) body = JSON.stringify({ code: 0, data: engagementData });
     }
     process.nextTick(function () {
       var response = new PassThrough();
@@ -334,23 +344,28 @@ async function run() {
     assert.strictEqual(stats.comments, 4);
     assert.strictEqual(stats.episode_cover, 'https://example.test/episode.jpg');
     assert.strictEqual(stats.rank_badge, '收藏月榜 No.2');
-    assert.deepStrictEqual(stats.metadata, {content_type:'1004',video_category_type:'ai_video',tags:['都市']}, 'existing preload carries public classification for every playback entry');
-    assert.strictEqual(engagementRequests.length, 2, 'an empty upstream response is retried');
-    engagementRequests.forEach(function (call) {
-      assert(call.options.headers['X-Helios'] && call.options.headers['X-Medusa'], 'both metadata attempts use V5');
-      assert.strictEqual(call.options.headers['X-Gorgon'], undefined, 'metadata does not use the old Passport envelope');
-    });
-    assert.notStrictEqual(engagementRequests[0].query.device_id, engagementRequests[1].query.device_id, 'retry uses a fresh device identity');
+    assert.deepStrictEqual(stats.metadata, {content_type:'1004',video_category_type:'ai_video',tags:['都市']}, 'player batch carries public classification for every playback entry');
+    assert.strictEqual(playerEngagementRequests.length, 1, 'player batch is the primary statistics request');
+    assert.strictEqual(engagementPreloadRequests, 0, 'the known-empty preload statistics route is not called');
+    assert.strictEqual(playerEngagementRequests[0].options.method, 'POST');
+    assert.strictEqual(new URL('https://fixture.test' + playerEngagementRequests[0].options.path).pathname, '/novel/player/multi_video_detail/player/v1');
+    assert(playerEngagementRequests[0].options.headers['X-Helios'] && playerEngagementRequests[0].options.headers['X-Medusa'], 'player batch is signed with the registered identity');
+    assert.strictEqual(playerEngagementRequests[0].options.headers['X-Gorgon'], undefined);
+    var secondEpisodeStats = await provider.engagement(seriesID, '3234567890123456789');
+    assert.strictEqual(secondEpisodeStats.likes, 12, 'likes are selected by the requested VID');
+    assert.strictEqual(secondEpisodeStats.comments, 8, 'comments are selected by the requested VID');
+    assert.strictEqual(secondEpisodeStats.favorites, 19, 'series favorites are shared by episodes');
 
     var fullToken = crypto.createHash('sha256').update(seriesID + ':4234567890123456789').digest('hex').slice(0, 24);
     var rangeToken = crypto.createHash('sha256').update(fullToken + ':range').digest('hex').slice(0, 24);
     assert.notStrictEqual(rangeToken, fullToken, 'Range and full playback use independent local media tokens');
+    var registrationsBeforeFailure = deviceRegisterRequests;
     deviceRegisterFailures = 1;
     var registrationFailure = await provider.inspectVideoModel('1234567890123456788');
     assert.strictEqual(registrationFailure.ok, false, 'permanent device registration failure is reported without recovery');
     assert.strictEqual(registrationFailure.error.code, 'ACCOUNT_DEVICE');
     assert.strictEqual(registrationFailure.error.status, 403);
-    assert.strictEqual(deviceRegisterRequests, 1);
+    assert.strictEqual(deviceRegisterRequests, registrationsBeforeFailure + 1);
 
     var downloadsBeforePrefetch = mediaDownloadRequests;
     var prefetchError = await provider.prepare(seriesID, '4234567890123456789', '', false, 'range', true).then(function () { return null; }, function (error) { return error; });

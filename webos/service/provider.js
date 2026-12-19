@@ -2259,18 +2259,50 @@
     });
   }
 
-  function engagement(seriesID, vid) {
-    if (!validID(seriesID) || !validID(vid)) return Promise.reject(fail('短剧或视频 ID 无效'));
-    return signedJSON('/novel/player/multi_video_detail/preload/v1', 'POST', {}, { dr_scene: 'preload', series_id: seriesID, biz_param: { detail_page_version: 0, disable_digg_stat: false, disable_video_relate_book: false, need_all_video_definition: false, need_mp4_align: false, source: 7, use_os_player: false, use_server_dns: false } }).then(function (payload) {
-      var data = payload && payload.data || {}; var series = data[seriesID] || {}; var video = series.video_data || {};
-      var out = { series_id: seriesID, vid: vid, likes: null, favorites: number(video.followed_cnt), comments: null, episode_cover: '' };
+  function engagementCount(value) {
+    var count;
+    if (typeof value === 'string') {
+      if (!/^(0|[1-9][0-9]*)$/.test(value)) return null;
+      count = Number(value);
+    } else if (typeof value === 'number') count = value;
+    else return null;
+    if (!isFinite(count) || Math.floor(count) !== count || count < 0 || count > 9007199254740991) return null;
+    return count;
+  }
+  function playerSeriesEngagement(seriesID, vid) {
+    return seriesPlayerDirectory(seriesID, null, 1).then(function (payload) {
+      var parsed = seriesDirectory.parse(payload, seriesID);
+      var video = parsed.video || {};
+      var rows = Array.isArray(video.video_list) ? video.video_list : [];
+      var match = null;
+      rows.forEach(function (row) {
+        if (String(row.vid) !== vid) return;
+        if (match) throw fail('player batch 包含重复的当前集', 502, 'ENGAGEMENT_IDENTITY');
+        if (row.series_id != null && String(row.series_id) !== seriesID ||
+            row.series_id_str != null && String(row.series_id_str) !== seriesID) {
+          throw fail('player batch 当前集身份不一致', 502, 'ENGAGEMENT_IDENTITY');
+        }
+        match = row;
+      });
+      if (!match) throw fail('player batch 未返回当前集统计', 502, 'ENGAGEMENT_MISSING_EPISODE');
+      var out = {
+        series_id: seriesID,
+        vid: vid,
+        likes: engagementCount(match.digged_count),
+        favorites: engagementCount(video.followed_cnt),
+        comments: engagementCount(match.comment_count),
+        episode_cover: first(match.episode_cover)
+      };
       var badge = rankBadge(video);
       if (badge) out.rank_badge = badge;
       var metadata = { content_type: first(video.content_type), video_category_type: first(video.video_category_type), tags: dramaTags(video) };
       if (metadata.content_type || metadata.video_category_type || metadata.tags.length) out.metadata = metadata;
-      (Array.isArray(video.video_list) ? video.video_list : []).forEach(function (row) { if (String(row.vid) === vid) { out.likes = number(row.digged_count); out.comments = number(row.comment_count); out.episode_cover = first(row.episode_cover); } });
       return out;
     });
+  }
+  function engagement(seriesID, vid) {
+    if (!validID(seriesID) || !validID(vid)) return Promise.reject(fail('短剧或视频 ID 无效'));
+    return playerSeriesEngagement(seriesID, vid);
   }
 
   function discussion(seriesID, vid, query, danmaku) {

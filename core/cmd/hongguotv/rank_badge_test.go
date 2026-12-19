@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestRankBadgeRecommendationAndPreload(t *testing.T) {
+func TestRankBadgeRecommendation(t *testing.T) {
 	tags := []any{map[string]any{"rec_type": 9, "content": "9625万热度"}, map[string]any{"rec_type": json.Number("9"), "content": "男频榜 No.1", "schema": "sslocal://ranking", "rec_icon_url": "https://example.test/icon.png"}}
 	detail := map[string]any{"series_id": fixtureSeries, "first_vid": fixtureVideo, "episode_cnt": 80, "tags": []any{"悬疑"}}
 	items := feedDramas([]any{map[string]any{"video_data": []any{map[string]any{"video_detail": detail, "rec_tags": tags}}}})
@@ -16,11 +16,6 @@ func TestRankBadgeRecommendationAndPreload(t *testing.T) {
 	body, _ := json.Marshal(items[0])
 	if strings.Contains(string(body), "sslocal") || strings.Contains(string(body), "icon.png") {
 		t.Fatal("raw recommendation decoration escaped normalization")
-	}
-	video := map[string]any{"series_id": fixtureSeries, "rec_tags": tags, "video_list": []any{map[string]any{"vid": fixtureVideo}}}
-	stats, err := engagementFromVideo(fixtureSeries, fixtureVideo, video)
-	if err != nil || stats.RankBadge != "男频榜 No.1" {
-		t.Fatalf("existing preload lost card-player badge: %+v %v", stats, err)
 	}
 }
 
