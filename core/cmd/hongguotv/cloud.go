@@ -36,6 +36,15 @@ type syncStatus struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// Keep authoritative history/favorite membership separate from card data.
+// A combined entry list cannot distinguish "favorite only" from "history",
+// which allowed read_progress to recreate deleted history locally.
+type cloudLibrarySnapshot struct {
+	Entries     []LibraryEntry
+	HistoryIDs  map[string]bool
+	FavoriteIDs map[string]bool
+}
+
 func recordCloudChange(data *LibraryData, c LibraryChange, before LibraryData) error {
 	if data.Cloud == nil {
 		data.Cloud = &cloudLibraryState{}
@@ -185,7 +194,7 @@ func (m *accountManager) synchronize(parent context.Context) {
 	} else if !hasAccountCredentials(client.session) {
 		err = errors.New("账号会话凭证缺失，请重新登录")
 	}
-	var remote []LibraryEntry
+	var remote cloudLibrarySnapshot
 	if err == nil {
 		remote, err = client.pullLibrary(ctx, uid, store.snapshot(), m.details)
 	}
@@ -195,7 +204,7 @@ func (m *accountManager) synchronize(parent context.Context) {
 			m.mu.Unlock()
 			return
 		}
-		err = store.mergeCloud(remote, 0)
+		err = store.mergeCloudSnapshot(remote, 0)
 		m.mu.Unlock()
 	}
 	if err == nil {
@@ -334,12 +343,14 @@ func (c *passportClient) uploadMutation(ctx context.Context, p cloudMutation) er
 	return err
 }
 
-func (c *passportClient) pullLibrary(ctx context.Context, uid string, local LibraryData, _ *hongguoClient) ([]LibraryEntry, error) {
+func (c *passportClient) pullLibrary(ctx context.Context, uid string, local LibraryData, _ *hongguoClient) (cloudLibrarySnapshot, error) {
 	entries := map[string]LibraryEntry{}
 	for _, e := range local.Entries {
 		entries[e.Drama.SeriesID] = e
 	}
 	remote := map[string]LibraryEntry{}
+	historyIDs := map[string]bool{}
+	favoriteIDs := map[string]bool{}
 	offset := 0
 	seenPages := map[[32]byte]bool{}
 	for page := 0; page < 200; page++ {
@@ -348,35 +359,39 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 		q := url.Values{"limit": {"0"}, "offset": {strconv.Itoa(offset)}, "book_type": {"2"}, "full_field": {"false"}, "query_soft_deleted": {"false"}, "last_min_read_timestamp_ms": {"0"}, "is_first_load": {strconv.FormatBool(offset == 0)}}
 		p, err := c.cloudJSON(ctx, "/reading/bookapi/read_history/list/v", http.MethodGet, q, nil)
 		if err != nil {
-			return nil, err
+			return cloudLibrarySnapshot{}, err
 		}
 		d := passportData(p)
 		rows, ok := d["data_list"].([]any)
 		if !ok {
-			return nil, errors.New("云端历史响应缺少列表")
+			return cloudLibrarySnapshot{}, errors.New("云端历史响应缺少列表")
 		}
 		if len(rows) > 0 {
 			encoded, _ := json.Marshal(rows)
 			fingerprint := sha256.Sum256(encoded)
 			if seenPages[fingerprint] {
-				return nil, errors.New("云端历史返回重复分页，请重试")
+				return cloudLibrarySnapshot{}, errors.New("云端历史返回重复分页，请重试")
 			}
 			seenPages[fingerprint] = true
 		}
 		for _, value := range rows {
 			r, ok := asMap(value)
 			if !ok {
-				return nil, errors.New("云端历史条目无效")
+				return cloudLibrarySnapshot{}, errors.New("云端历史条目无效")
 			}
 			id := asString(r["book_id_str"])
 			if !validID(id) {
-				return nil, errors.New("云端历史条目身份无效")
+				return cloudLibrarySnapshot{}, errors.New("云端历史条目身份无效")
 			}
 			if asBool(r["is_delete"]) {
 				continue
 			}
+			historyIDs[id] = true
 			e := LibraryEntry{Drama: Drama{SeriesID: id, Title: asString(r["book_name"]), Cover: asString(r["thumb_url"]), EpisodeCount: asInt(r["episode_cnt"]), SeasonIndex: asInt(r["season_index"]), MultiSeason: asBool(r["is_multi_season"])}, VideoID: asString(r["vid"]), Episode: asInt(r["vid_index"]), Position: accountSeconds(r["current_play_position"]) / 1000, Duration: accountSeconds(r["duration"]) / 1000, LastPlayedAt: accountEpoch(r["read_timestamp_ms"])}
 			if e.Episode < 1 || e.Episode > 10000 || e.Position < 0 || e.Position > 86400 || e.LastPlayedAt <= 0 {
+				if old, ok := entries[id]; ok {
+					remote[id] = old
+				}
 				continue
 			}
 			if old, ok := entries[id]; ok {
@@ -403,7 +418,7 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 		}
 		next := asInt(d["next_offset"])
 		if len(rows) == 0 || page == 199 {
-			return nil, errors.New("云端历史分页未完整读取")
+			return cloudLibrarySnapshot{}, errors.New("云端历史分页未完整读取")
 		}
 		if next <= offset {
 			next = offset + 500 // Same fallback stride as the official History client.
@@ -412,22 +427,23 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 	}
 	p, err := c.cloudJSON(ctx, "/reading/bookapi/bookshelf/video/list/v", http.MethodGet, urlValues("target_user_id", uid), nil)
 	if err != nil {
-		return nil, err
+		return cloudLibrarySnapshot{}, err
 	}
 	rows, ok := passportData(p)["video_shelf_info"].([]any)
 	if !ok {
-		return nil, errors.New("云端收藏响应缺少列表")
+		return cloudLibrarySnapshot{}, errors.New("云端收藏响应缺少列表")
 	}
 	missing := []string{}
 	for i, value := range rows {
 		r, ok := asMap(value)
 		if !ok {
-			return nil, errors.New("云端收藏条目无效")
+			return cloudLibrarySnapshot{}, errors.New("云端收藏条目无效")
 		}
 		id := asString(r["series_id"])
 		if !validID(id) {
-			return nil, errors.New("云端收藏条目身份无效")
+			return cloudLibrarySnapshot{}, errors.New("云端收藏条目身份无效")
 		}
+		favoriteIDs[id] = true
 		e := remote[id]
 		if e.Drama.SeriesID == "" {
 			e = entries[id]
@@ -464,7 +480,7 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 		cards, err := c.libraryMetadata(ctx, batch)
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return cloudLibrarySnapshot{}, ctx.Err()
 			}
 			// Membership has already been read completely. A down/unavailable
 			// metadata endpoint must not block progress reconciliation/upload.
@@ -493,14 +509,14 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 		batch := ids[start:min(start+200, len(ids))]
 		p, err = c.cloudJSON(ctx, "/reading/bookapi/read_progress/get/v", http.MethodPost, nil, map[string]any{"book_ids": map[string]any{"2": batch}})
 		if err != nil {
-			return nil, errors.New("云端观看进度读取失败：" + err.Error())
+			return cloudLibrarySnapshot{}, errors.New("云端观看进度读取失败：" + err.Error())
 		}
 		list, ok := p["video_data"].([]any)
 		if !ok {
 			list, ok = passportData(p)["video_data"].([]any)
 		}
 		if !ok {
-			return nil, errors.New("云端进度响应缺少列表")
+			return cloudLibrarySnapshot{}, errors.New("云端进度响应缺少列表")
 		}
 		for _, value := range list {
 			r, ok := asMap(value)
@@ -515,6 +531,12 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 			count := asInt(r["episode_count"])
 			if count > e.Drama.EpisodeCount {
 				e.Drama.EpisodeCount = count
+			}
+			// read_progress is also useful for card metadata (episode count),
+			// but it must never turn a favorite-only item back into history.
+			if !historyIDs[id] {
+				remote[id] = e
+				continue
 			}
 			index := asInt(r["vid_index"])
 			watchTime := accountEpoch(r["last_watch_time"])
@@ -539,7 +561,7 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 			out = append(out, e)
 		}
 	}
-	return out, nil
+	return cloudLibrarySnapshot{Entries: out, HistoryIDs: historyIDs, FavoriteIDs: favoriteIDs}, nil
 }
 
 func (c *passportClient) libraryMetadata(ctx context.Context, ids []string) (map[string]Drama, error) {
@@ -585,6 +607,24 @@ func (c *passportClient) libraryMetadata(ctx context.Context, ids []string) (map
 }
 
 func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
+	snapshot := cloudLibrarySnapshot{
+		Entries:     remote,
+		HistoryIDs:  map[string]bool{},
+		FavoriteIDs: map[string]bool{},
+	}
+	for _, entry := range remote {
+		id := entry.Drama.SeriesID
+		if entry.LastPlayedAt > 0 {
+			snapshot.HistoryIDs[id] = true
+		}
+		if entry.FavoriteAt > 0 {
+			snapshot.FavoriteIDs[id] = true
+		}
+	}
+	return s.mergeCloudSnapshot(snapshot, stamp)
+}
+
+func (s *libraryStore) mergeCloudSnapshot(snapshot cloudLibrarySnapshot, stamp int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := cloneLibrary(s.data)
@@ -592,13 +632,13 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 		d.Cloud = &cloudLibraryState{}
 	}
 	byID := map[string]LibraryEntry{}
-	for _, r := range remote {
+	for _, r := range snapshot.Entries {
 		byID[r.Drama.SeriesID] = r
 	}
 	kept := d.Cloud.Pending[:0]
 	for _, p := range d.Cloud.Pending {
 		r := byID[p.SeriesID]
-		if p.Kind == "progress" && r.LastPlayedAt > p.Entry.LastPlayedAt && d.Cloud.Hidden["history:"+p.SeriesID] == 0 {
+		if p.Kind == "progress" && snapshot.HistoryIDs[p.SeriesID] && r.LastPlayedAt > p.Entry.LastPlayedAt && d.Cloud.Hidden["history:"+p.SeriesID] == 0 {
 			continue
 		}
 		kept = append(kept, p)
@@ -608,14 +648,12 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 	for _, p := range d.Cloud.Pending {
 		pending[p.Kind+":"+p.SeriesID] = true
 	}
-	seen := map[string]bool{}
 	indices := map[string]int{}
 	for i, e := range d.Entries {
 		indices[e.Drama.SeriesID] = i
 	}
-	for _, r := range remote {
+	for _, r := range snapshot.Entries {
 		id := r.Drama.SeriesID
-		seen[id] = true
 		i, ok := indices[id]
 		if !ok {
 			d.Entries = append(d.Entries, LibraryEntry{Drama: cleanLibraryDrama(r.Drama)})
@@ -626,7 +664,7 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 		if (e.Drama.Title == "" || e.Drama.MetadataPending) && !r.Drama.MetadataPending {
 			e.Drama = cleanLibraryDrama(r.Drama)
 		}
-		if !pending["progress:"+id] && d.Cloud.Hidden["history:"+id] == 0 && r.LastPlayedAt > e.LastPlayedAt {
+		if snapshot.HistoryIDs[id] && !pending["progress:"+id] && d.Cloud.Hidden["history:"+id] == 0 && r.LastPlayedAt > e.LastPlayedAt {
 			fav, like, videos := e.FavoriteAt, e.LikedAt, e.LikedVideos
 			*e = r
 			e.Drama = cleanLibraryDrama(r.Drama)
@@ -634,19 +672,19 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 			e.LikedAt = like
 			e.LikedVideos = videos
 		}
-		if !pending["favorite:"+id] && d.Cloud.Hidden["favorites:"+id] == 0 {
-			if r.FavoriteAt > 0 {
-				e.FavoriteAt = r.FavoriteAt
-			} else if r.FavoriteAt == 0 {
-				e.FavoriteAt = 0
-			}
+		if snapshot.FavoriteIDs[id] && !pending["favorite:"+id] && d.Cloud.Hidden["favorites:"+id] == 0 {
+			e.FavoriteAt = r.FavoriteAt
 		}
 	}
-	// Only a fully validated cloud snapshot can remove remote favorites. Local
-	// history and likes are never erased just because a remote page is empty.
+	// History and favorites are independent authoritative snapshots. Clear only
+	// the membership that disappeared; pending local changes and likes remain.
 	for i, e := range d.Entries {
-		if !seen[e.Drama.SeriesID] && !pending["favorite:"+e.Drama.SeriesID] {
-			d.Entries[i].FavoriteAt = 0
+		id := e.Drama.SeriesID
+		if !snapshot.HistoryIDs[id] && !pending["progress:"+id] && d.Cloud.Hidden["history:"+id] == 0 {
+			clearLibraryKind(&d.Entries[i], "history")
+		}
+		if !snapshot.FavoriteIDs[id] && !pending["favorite:"+id] && d.Cloud.Hidden["favorites:"+id] == 0 {
+			clearLibraryKind(&d.Entries[i], "favorites")
 		}
 	}
 	if stamp > 0 {
