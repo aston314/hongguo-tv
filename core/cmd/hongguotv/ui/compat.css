@@ -31,6 +31,8 @@
 .legacy-grid .follow-notification-copy-block { flex: 1 1 auto; }
 .legacy-grid .follow-notification-detail { flex: 0 0 94px; }
 .legacy-grid .detail-related-list { display: flex; flex-wrap: wrap; margin: 0 -14px -14px 0; }
+.legacy-grid .detail-episodes { display: flex; flex-wrap: wrap; gap: 0; margin-right: -8px; }
+.legacy-grid .detail-episode { flex: 0 0 58px; width: auto; margin: 0 8px 8px 0; }
 .legacy-grid .detail-related-list > .related-card { flex: 0 0 calc(100% / 5 - 14px); margin: 0 14px 14px 0; }
 .legacy-grid .detail-cast-all { display: flex; flex-wrap: wrap; margin: 0 -8px -8px 0; }
 .legacy-grid .detail-cast-all > .detail-cast-modal-item { flex: 0 0 calc(25% - 8px); margin: 0 8px 8px 0; }

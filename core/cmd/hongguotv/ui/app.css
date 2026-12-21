@@ -831,8 +831,8 @@ html.android-shell #playback-command-menu { display: none !important; }
 .detail-progress { flex-shrink: 0; padding: 18px 24px 12px; color: #c5c5ce; font-size: 16px; line-height: 1.5; }
 .detail-retry { flex-shrink: 0; align-self: flex-start; min-height: 46px; margin: 0 24px 18px; padding: 0 24px; border-radius: 8px; background: rgba(243,93,123,.22); }
 .modal-action.is-focused, .modal-action:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #f35d7b; transform: scale(1.04); }
-.detail-episodes { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; min-height: 0; height: 58vh; max-height: 550px; overflow-y: auto; padding: 12px 24px 22px; border-top: 1px solid rgba(255,255,255,.1); }
-.detail-episode { flex: 0 0 58px; height: 38px; color: #eeeef3; background: rgba(255,255,255,.1); border-radius: 6px; }
+.detail-episodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 8px; align-content: start; flex: 1 1 auto; min-height: 0; height: 58vh; max-height: 550px; overflow-y: auto; padding: 12px 24px 22px; border-top: 1px solid rgba(255,255,255,.1); }
+.detail-episode { width: 100%; min-width: 0; height: 38px; color: #eeeef3; background: rgba(255,255,255,.1); border-radius: 6px; }
 
 .detail-episode.is-playing { color: #fff; background: #f35d7b; }
 .detail-episode.is-focused, .detail-episode:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; }
