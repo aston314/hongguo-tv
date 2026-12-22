@@ -59,6 +59,13 @@ class VideoPictureTests(unittest.TestCase):
         ImageDraw.Draw(image).rectangle((480, 40, 800, 759), fill='black')
         self.assertTrue(picture_stats(image, sample())[1])
 
+    def test_dark_but_detailed_scene_still_counts_as_visible(self):
+        image = Image.new('RGB', (1280, 800), 'black')
+        ImageDraw.Draw(image).rectangle((250, 220, 870, 560), fill=(18, 15, 12))
+        stats, visible = picture_stats(image, sample())
+        self.assertLess(max(stats['mean_rgb']), 8)
+        self.assertTrue(visible)
+
     def test_black_and_solid_frames_still_fail(self):
         for color in ('black', 'white', (5, 5, 5)):
             self.assertFalse(picture_stats(Image.new('RGB', (1280, 800), color), sample())[1])

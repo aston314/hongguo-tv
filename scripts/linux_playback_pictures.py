@@ -28,5 +28,8 @@ def picture_stats(picture, sample):
     from PIL import ImageStat
     crop = video_crop(sample, picture.size)
     stat = ImageStat.Stat(picture.crop(crop).resize((64, 64)))
+    # Low-key scenes can be visibly dark while still containing real picture
+    # detail. Require both a small luminance floor and non-uniform pixels so
+    # dark content is accepted without treating a solid black frame as video.
     return {'mean_rgb': stat.mean, 'spread_rgb': stat.stddev, 'time': sample['time'],
-            'video_crop': list(crop)}, max(stat.mean) >= 8 and max(stat.stddev) >= 3
+            'video_crop': list(crop)}, max(stat.mean) >= 5 and max(stat.stddev) >= 3
