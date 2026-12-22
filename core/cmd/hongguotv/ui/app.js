@@ -2787,7 +2787,7 @@
     followNotificationList.innerHTML = '';
     if (!followNotificationItems.length) {
       var logged = accountData && accountData.logged_in;
-      renderRecordEmpty(followNotificationList, logged ? uiText('ui.noUpdateNotifications', '暂无更新提醒') : uiText('follow.notificationLogin', '登录红果账号后查看更新提醒。'), logged ? uiText('follow.notificationCopy', '追更更新和预约上线会保留在这里。') : '', 'bell');
+      renderRecordEmpty(followNotificationList, logged ? uiText('ui.noUpdateNotifications', '暂无更新提醒') : uiText('follow.notificationLogin', '登录红果账号后查看更新提醒。'), '', 'bell');
       followNotificationList.firstChild.classList.add('follow-notification-empty');
       return;
     }

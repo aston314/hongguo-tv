@@ -1134,7 +1134,7 @@ html.native-playback .hero-video { display: none !important; }
 .follow-page.has-notifications .follow-notification-view { display: flex; flex: 1 1 auto; flex-direction: column; }
 .follow-page.has-notifications .follow-notification-heading, .follow-page.has-notifications .follow-notification-copy { flex: 0 0 auto; }
 .follow-page.has-notifications .follow-notification-list { flex: 1 1 auto; min-height: 0; max-height: none; }
-.follow-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.follow-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .follow-notification-heading strong { color: #fff; font-size: 22px; }
 .follow-notification-copy { margin: 0 0 16px; color: #a9a9b5; }
 .follow-notification-list { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 245px); overflow-y: auto; padding: 5px 5px 20px; }
