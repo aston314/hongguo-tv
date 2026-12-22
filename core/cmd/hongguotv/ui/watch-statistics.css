@@ -63,11 +63,13 @@
 .watch-stat-preference-note { color: #9697a5; font-size: 13px; margin: 20px 0 0; }
 .watch-stat-footnote { display: flex; flex-wrap: wrap; color: #9697a5; font-size: 13px; margin-top: 18px; }
 .watch-stat-footnote span { margin: 0 20px 5px 0; }
-.watch-stat-empty { min-height: 246px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
-.watch-stat-empty svg { width: 32px; height: 32px; color: #9697a5; }
-.watch-stat-empty h3 { font-size: 18px; font-weight: 500; margin: 15px 0 8px; }
-.watch-stat-empty p { font-size: 14px; color: #a9a9b3; margin: 0; }
-.watch-stat-preference-empty { min-height: 137px; display: flex; align-items: center; justify-content: center; color: #a9a9b3; font-size: 15px; }
+.watch-stat-empty.record-empty-state { min-height: 246px; padding: 28px 0; background: transparent; border: 0; }
+.watch-stat-empty.record-empty-state svg { width: 38px; height: 38px; color: #9697a5; }
+.watch-stat-empty.record-empty-state strong { font-size: 18px; font-weight: 500; }
+.watch-stat-empty.record-empty-state p { font-size: 14px; }
+.watch-stat-preference-empty.record-empty-state { min-height: 137px; padding: 20px; background: rgba(255,255,255,.012); }
+.watch-stat-preference-empty.record-empty-state svg { width: 34px; height: 34px; color: #9697a5; }
+.watch-stat-preference-empty.record-empty-state strong { font-size: 16px; font-weight: 500; }
 .watch-stat-retry { padding: 10px 20px; background: #292a35; color: #f7f7fb; border: 1px solid #484957; border-radius: 8px; }
 .watch-stat-action:focus:not(.pointer-focus-muted), .watch-stat-action.is-focused { outline: none; box-shadow: 0 0 0 3px #f7f7fb; }
 @media(max-width:1200px) {
@@ -91,8 +93,8 @@
  .watch-stat-preference-list { max-height: 300px; }
  .watch-stat-preference-label { font-size: 14px; }
  .watch-stat-preference-note { font-size: 11px; margin-top: 14px; }
- .watch-stat-empty { min-height: 211px; }
- .watch-stat-preference-empty { min-height: 120px; }
+ .watch-stat-empty.record-empty-state { min-height: 211px; }
+ .watch-stat-preference-empty.record-empty-state { min-height: 120px; }
  .watch-stat-footnote { font-size: 11px; margin-top: 13px; }
  .watch-stat-cards { margin-bottom: 15px; }
  .watch-stat-heading { margin-bottom: 17px; }
@@ -124,10 +126,10 @@
  .watch-stat-grid { bottom: 43px; }
  .watch-stat-total { margin-top: 12px; font-size: 12px; }
  .watch-stat-footnote { margin-top: 10px; }
- .watch-stat-empty { min-height: 165px; }
- .watch-stat-empty h3 { font-size: 16px; }
- .watch-stat-empty p { font-size: 12px; }
- .watch-stat-preference-empty { min-height: 100px; }
+ .watch-stat-empty.record-empty-state { min-height: 165px; }
+ .watch-stat-empty.record-empty-state strong { font-size: 16px; }
+ .watch-stat-empty.record-empty-state p { font-size: 12px; }
+ .watch-stat-preference-empty.record-empty-state { min-height: 100px; }
 }
 @media (max-height:650px) {
  .watch-stat-preference-list { max-height: 204px; }

@@ -2786,9 +2786,10 @@
     if (!followNotificationList) return;
     followNotificationList.innerHTML = '';
     if (!followNotificationItems.length) {
-      var empty = document.createElement('div'); empty.className = 'follow-notification-empty';
-      empty.textContent = accountData && accountData.logged_in ? uiText('ui.noUpdateNotifications', '暂无更新提醒') : uiText('follow.notificationLogin', '登录红果账号后查看更新提醒。');
-      followNotificationList.appendChild(empty); return;
+      var logged = accountData && accountData.logged_in;
+      renderRecordEmpty(followNotificationList, logged ? uiText('ui.noUpdateNotifications', '暂无更新提醒') : uiText('follow.notificationLogin', '登录红果账号后查看更新提醒。'), logged ? uiText('follow.notificationCopy', '追更更新和预约上线会保留在这里。') : '', 'bell');
+      followNotificationList.firstChild.classList.add('follow-notification-empty');
+      return;
     }
     followNotificationItems.slice().reverse().forEach(function (item) {
       var drama = Object.assign({}, item.drama || {}, { series_id: (item.drama && item.drama.series_id) || item.series_id, title: (item.drama && item.drama.title) || item.title });
@@ -4094,8 +4095,6 @@
         tab.setAttribute('aria-selected', String(selected));
       });
     }
-    var storageLabel = libraryData.owner_id ? uiText('ui.accountCloud', '当前账号 · 云同步') : uiText('ui.localOnly', '保存在本机');
-    document.getElementById('library-hint').textContent = storageLabel + (kind === 'history' ? uiText('ui.autoSaveProgress', ' · 自动记住集数和进度') : '');
     var filter = kind === 'history' ? historyFilter : 'all';
     document.getElementById('history-filters').classList.toggle('is-hidden', kind !== 'history');
     document.getElementById('library-type-filters').classList.toggle('is-hidden', kind === 'history');
@@ -4270,7 +4269,7 @@
       if (pageMode() === 'follows' && followView === 'reservations') renderReservations(reservationMode);
       else if (pageMode() === 'follows') {
         if (data.logged_in) followPager.reset({});
-        else renderMessage(followGrid, 'list-empty', uiText('ui.followLogin', '登录红果账号后查看追更。'));
+        else renderRecordEmpty(followGrid, uiText('ui.followLogin', '登录红果账号后查看追更。'), '', 'bell');
       }
       else if (pageMode() === 'new') { if (newMode === 'calendar') loadCalendar(); else if (newMode === 'reservation') loadReservationRank(); else loadNew(); }
       else if (pageMode() === 'rank') loadRank();
@@ -7099,6 +7098,29 @@
     container.appendChild(empty);
   }
 
+  function renderRecordEmpty(container, title, copy, icon) {
+    container.innerHTML = '';
+    var empty = document.createElement('div');
+    empty.className = 'record-empty-state list-record-empty';
+    var mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    mark.setAttribute('aria-hidden', 'true');
+    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    var symbol = '#icon-' + (icon || 'history');
+    use.setAttribute('href', symbol);
+    use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', symbol);
+    mark.appendChild(use);
+    var heading = document.createElement('strong');
+    heading.textContent = title;
+    empty.appendChild(mark);
+    empty.appendChild(heading);
+    if (copy) {
+      var detail = document.createElement('p');
+      detail.textContent = copy;
+      empty.appendChild(detail);
+    }
+    container.appendChild(empty);
+  }
+
   function renderRankSelectors(data) {
     if (!data || !data.length) return;
     rankOptions = data;
@@ -7626,7 +7648,8 @@
   function renderFollow(items, append) {
     if (!append) followGrid.innerHTML = '';
     if (!followPager.items.length && !followPager.busy) {
-      renderMessage(followGrid, 'list-empty', accountData && accountData.logged_in ? uiText('ui.followEmpty', '还没有追更中的短剧。') : uiText('ui.followLogin', '登录红果账号后查看追更。'));
+      var logged = accountData && accountData.logged_in;
+      renderRecordEmpty(followGrid, logged ? uiText('ui.followEmpty', '还没有追更中的短剧。') : uiText('ui.followLogin', '登录红果账号后查看追更。'), logged ? uiText('follow.description', '在详情页点“追更”，即可添加。') : '', 'bell');
       return;
     }
     (items || []).forEach(function (item) {
@@ -8007,7 +8030,7 @@
       renderFollowNotifications();
       notificationCheck(true);
     } else if (!accountData || !accountData.logged_in) {
-      renderMessage(followGrid, 'list-empty', uiText('ui.followLogin', '登录红果账号后查看追更。'));
+      renderRecordEmpty(followGrid, uiText('ui.followLogin', '登录红果账号后查看追更。'), '', 'bell');
     } else if (!followPager.loaded) {
       followPager.reset({});
     } else {
