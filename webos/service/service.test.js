@@ -196,7 +196,10 @@ async function run() {
     // playback/custom-device is a Go-core-only setting for Android and
     // desktop. webOS uses its independent JS provider and intentionally does
     // not expose that setting or persist a second device identity.
-    if (goRoute === '/api/v1/playback/custom-device') continue;
+    // AI search is likewise a Go-core-only endpoint for now; webOS advertises
+    // its independent provider capabilities and must not be treated as if it
+    // exposed every route registered by the Go process.
+    if (goRoute === '/api/v1/playback/custom-device' || goRoute === '/api/v1/ai-search') continue;
     var probePath = goRoute;
     if (goRoute === '/api/v1/lists/') probePath = '/api/v1/lists/new';
     if (goRoute === '/api/v1/account/') probePath = '/api/v1/account';

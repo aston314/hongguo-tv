@@ -111,6 +111,18 @@ function fixture(count = 3, options = {}) {
     activeSidebar: () => sidebar,
     renderReservations() {}, queueTailCheck() {},
     notificationCheck() {}, renderMessage() {}, uiText: (key, fallback) => fallback,
+    renderRecordEmpty(container, title, copy) {
+      container.innerHTML = '';
+      const empty = node('generated-empty-' + nodes.length, 'record-empty-state', container, 300, 300);
+      const heading = node('generated-empty-heading-' + nodes.length, '', empty, 300, 300, 'strong');
+      heading.textContent = title;
+      if (copy) {
+        const detail = node('generated-empty-copy-' + nodes.length, '', empty, 300, 300, 'p');
+        detail.textContent = copy;
+      }
+      empty.textContent = title + (copy || '');
+      container.firstChild = empty;
+    },
     goFocus(n) { if (n && !n.disabled) context.document.activeElement = n; },
     listBoundary: () => null
   });
