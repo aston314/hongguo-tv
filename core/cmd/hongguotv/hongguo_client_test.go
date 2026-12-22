@@ -460,6 +460,38 @@ func TestRankNormalizesCrawlerPayload(t *testing.T) {
 	}
 }
 
+func TestReservationRankFiltersUpcomingRowsAndKeepsReservationFields(t *testing.T) {
+	html := `<!doctype html><script>_ROUTER_DATA = {"loaderData":{"rank_subscribe-drama/page":{"content":{"isSuccess":true,"rankList":[
+		{"seriesId":"1234567890123456789","title":"待上线剧","reservationOnly":true,"rank":2,"cover":"https://cover","tags":["真人剧","悬疑"],"expectedPublishText":"预计 12 月 8 日上线","subscribeText":"1.2万人预约"},
+		{"seriesId":"9988776655443322110","title":"已上线剧","reservationOnly":false}
+	],"pagination":{"pageNum":2,"totalPages":3}}}}};</script>`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rank/subscribe-drama" || r.URL.Query().Get("page") != "2" {
+			t.Fatalf("unexpected reservation rank request: %s", r.URL.String())
+		}
+		_, _ = w.Write([]byte(html))
+	}))
+	defer server.Close()
+
+	client := newHongguoClient()
+	client.webBase = server.URL
+	client.httpClient.Timeout = 2 * time.Second
+	result, err := client.Rank(context.Background(), RankRequest{Path: "/rank/subscribe-drama", Page: 2})
+	if err != nil {
+		t.Fatalf("Rank failed: %v", err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("unexpected reservation rank rows: %#v", result.Items)
+	}
+	item := result.Items[0]
+	if item.ReservationID != item.SeriesID || !item.Upcoming || item.PublishText == "" || item.ReservationText != "1.2万人预约" || len(item.Tags) != 2 {
+		t.Fatalf("reservation fields were not normalized: %#v", item)
+	}
+	if !result.HasMore || result.NextOffset != 40 {
+		t.Fatalf("unexpected reservation pagination: %#v", result)
+	}
+}
+
 func TestCoverFallbackPreservesSignedOriginal(t *testing.T) {
 	original := "https://p3-reading-sign.fqnovelpic.com/novel-pic/abc~tplv-superreso:400:0.heic?x-signature=secret"
 	drama, ok := normalizeDrama(map[string]any{"series_id": "123", "cover": original})

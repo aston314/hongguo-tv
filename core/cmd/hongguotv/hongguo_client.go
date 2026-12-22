@@ -57,6 +57,7 @@ type Drama struct {
 	Reserved             bool      `json:"reserved,omitempty"`
 	PublishTime          int64     `json:"publish_time,omitempty"`
 	PublishText          string    `json:"publish_text,omitempty"`
+	ReservationText      string    `json:"reservation_text,omitempty"`
 	ActorID              string    `json:"actor_id,omitempty"`
 	MetadataPending      bool      `json:"metadata_pending,omitempty"`
 	ContentType          string    `json:"content_type,omitempty"`
@@ -164,6 +165,7 @@ type ActorSummary struct {
 
 type RankRequest struct {
 	Path string
+	Page int
 }
 
 type PlayInfo struct {
@@ -265,7 +267,7 @@ func categorySortFor(path string) string {
 
 func normalizeRankPath(path string) string {
 	switch path {
-	case "/rank/hot-drama", "/rank/hot-real-drama", "/rank/hot-comic-drama", "/rank/hot-ai-drama":
+	case "/rank/hot-drama", "/rank/hot-real-drama", "/rank/hot-comic-drama", "/rank/hot-ai-drama", "/rank/subscribe-drama":
 		return path
 	default:
 		return "/rank/hot-drama"
@@ -471,7 +473,18 @@ func normalizeCategoryFilters(raw any) []CategoryFilterRow {
 
 func (c *hongguoClient) Rank(ctx context.Context, request RankRequest) (CategoryResult, error) {
 	path := normalizeRankPath(request.Path)
-	body, err := c.getBytesWithUA(ctx, c.webBase+path, "text/html", "Googlebot")
+	page := request.Page
+	if page < 1 {
+		page = 1
+	}
+	if page > 100 {
+		page = 100
+	}
+	rankURL := c.webBase + path
+	if page > 1 {
+		rankURL += "?page=" + strconv.Itoa(page)
+	}
+	body, err := c.getBytesWithUA(ctx, rankURL, "text/html", "Googlebot")
 	if err != nil {
 		return CategoryResult{}, err
 	}
@@ -492,13 +505,43 @@ func (c *hongguoClient) Rank(ctx context.Context, request RankRequest) (Category
 		result.NextOffset = page + 1
 	}
 	seen := make(map[string]bool)
+	reservationBoard := path == "/rank/subscribe-drama"
 	for _, row := range rows {
+		rowObject, _ := asMap(row)
+		if reservationBoard && !asBool(rowObject["reservationOnly"]) {
+			continue
+		}
 		drama, valid := normalizeDrama(row)
 		if !valid || drama.SeriesID == "" || seen[drama.SeriesID] {
 			continue
 		}
+		if reservationBoard {
+			// The official reservation board uses the series identifier as
+			// the reservation item identifier for drama cards.
+			drama.ReservationID = firstNonEmpty(rowObject["item_id"], rowObject["itemId"], rowObject["seriesId"], rowObject["id"], drama.SeriesID)
+			if !validID(drama.ReservationID) || drama.ReservationID == "0" {
+				drama.ReservationID = ""
+			}
+			drama.Upcoming = true
+			drama.PublishText = firstNonEmpty(rowObject["expectedPublishText"], rowObject["expected_publish_text"], rowObject["publishText"])
+			drama.ReservationText = firstNonEmpty(rowObject["subscribeText"], rowObject["subscribe_text"], rowObject["reservationText"])
+			if tags := asStringSlice(rowObject["tags"]); len(tags) > 0 {
+				drama.Tags = tags
+			}
+		}
 		seen[drama.SeriesID] = true
 		result.Items = append(result.Items, drama)
+	}
+	if reservationBoard {
+		totalPages := 1
+		if pagination, ok := asMap(content["pagination"]); ok {
+			totalPages = asInt(pagination["totalPages"])
+			if totalPages < 1 {
+				totalPages = 1
+			}
+		}
+		result.HasMore = page < totalPages
+		result.NextOffset = page * 20
 	}
 	return result, nil
 }

@@ -657,6 +657,19 @@ func (s *server) lists(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if kind == "reservation-rank" {
+		offset, _ := strconv.Atoi(firstNonEmpty(q.Get("offset"), "0"))
+		result, err := s.hongguo.Rank(r.Context(), RankRequest{
+			Path: "/rank/subscribe-drama",
+			Page: offset/20 + 1,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": ListResult{CategoryResult: result}})
+		return
+	}
 	client, g, e := s.accounts.listClient(kind == "reservations" || kind == "recommend" && q.Get("channel") == "45")
 	if e != nil {
 		writeError(w, 401, e.Error())

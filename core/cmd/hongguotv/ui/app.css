@@ -784,6 +784,9 @@ html.android-shell #playback-command-menu { display: none !important; }
 .calendar-day.is-active strong { color: #fff; }
 .calendar-day.is-focused, .calendar-day:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; }
 .calendar-list, .reservation-list { display: flex; flex-direction: column; gap: 14px; padding-bottom: 18px; }
+.new-reservation-row { gap: 16px; }
+.reservation-rank-position { flex: 0 0 42px; color: #f3bb2f; font-size: 28px; font-weight: 700; text-align: center; }
+.new-reservation-row .publication-action { min-width: 118px; }
 
 .reservation-page h1 { margin-bottom: 24px; }
 .reservation-grid > .calendar-empty, .reservation-grid > .list-empty { grid-column: 1 / -1; }

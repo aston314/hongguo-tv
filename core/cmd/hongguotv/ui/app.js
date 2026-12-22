@@ -48,6 +48,7 @@
     newTabs: '.new-tab',
     newFilters: '.new-filter',
     newItems: '.new-card',
+    newReservationItems: '.new-reservation-row',
     calendarDays: '.calendar-day',
     calendarItems: '.calendar-row',
     reservationTabs: '.reservation-tab',
@@ -339,6 +340,7 @@
   var newPage = document.getElementById('new-page');
   var newGrid = document.getElementById('new-grid');
   var calendarList = document.getElementById('calendar-list');
+  var newReservationList = document.getElementById('new-reservation-list');
   var dateStrip = document.getElementById('new-date-strip');
   var rankItems = [];
   var newItems = [];
@@ -346,6 +348,9 @@
   var newGender = 'all';
   var calendarDate = '';
   var calendarSchema = null;
+  var reservationRankStateRequest = null;
+  var reservationRankStateGeneration = 0;
+  var reservationRankStateKnown = false;
   var rankOptions = [];
   var rankSelection = { rank: 'all', rank_sub: 'ranklist_hot_play_sc', rank_panel: '' };
   var rankFilterOpen = false;
@@ -697,6 +702,7 @@
   var rankPager = createListPager('/api/v1/lists/rank', rankList, '.rank-row', 'rank-pagination', renderRank, function (data, pager) { if (!pager.loaded) renderRankSelectors(data.ranks); });
   var newPager = createListPager('/api/v1/lists/new', newGrid, '.new-card', 'new-pagination', renderNew);
   var calendarPager = createListPager('/api/v1/lists/calendar', calendarList, '.calendar-row', 'calendar-pagination', function (items, append) { renderPublications(items, append, false); }, function (data) { renderCalendarDays(data.calendar); });
+  var reservationRankPager = createListPager('/api/v1/lists/reservation-rank', newReservationList, '.new-reservation-row', 'new-reservation-pagination', renderReservationRank);
   var reservationPager = createListPager('/api/v1/lists/reservations', document.getElementById('reservation-list'), '.reservation-row', 'reservation-pagination', function (items, append) { renderPublications(items, append, true); }, reservationMetadata);
   var libraryPager = createListPager('', document.getElementById('library-grid'), '.library-card', 'library-pagination', function () { renderLibrary(true); });
   var feedPager = createListPager('/api/v1/lists/recommend', null, '.hero-feed-focus', '', function (items, append) {
@@ -715,7 +721,7 @@
   });
   discussionPager.container = document.getElementById('discussion-list'); discussionPager.selector = '.discussion-item'; discussionPager.statusID = 'discussion-pagination';
   var followPager = createListPager('/api/v1/follow', followGrid, '.follow-card', 'follow-pagination', renderFollow);
-  var allPagers = [searchPager, rankPager, newPager, calendarPager, reservationPager, libraryPager, feedPager, followPager, discussionPager];
+  var allPagers = [searchPager, rankPager, newPager, calendarPager, reservationRankPager, reservationPager, libraryPager, feedPager, followPager, discussionPager];
 
   function visiblePager() {
     if (discussionOpen) {
@@ -726,7 +732,7 @@
     if (detailModalOpen || (typeof actorWorksOpen !== 'undefined' && actorWorksOpen) || confirmOpen || playerOptionsOpen) return null;
     if (pageMode() === 'search') return searchPager;
     if (pageMode() === 'rank') return rankPager;
-    if (pageMode() === 'new') return newMode === 'calendar' ? calendarPager : newPager;
+    if (pageMode() === 'new') return newMode === 'calendar' ? calendarPager : newMode === 'reservation' ? reservationRankPager : newPager;
     if (pageMode() === 'follows') return followView === 'notifications' ? null : followView === 'reservations' ? reservationPager : followPager;
     if (pageMode() === 'history' && typeof watchStatisticsView !== 'undefined' && watchStatisticsView && watchStatisticsView.isOpen()) return null;
     if (isLibraryPage()) return libraryPager;
@@ -1323,6 +1329,7 @@
     if (element.classList.contains('rank-panel')) return 'rankPanels';
     if (element.classList.contains('rank-filter-toggle')) return 'rankFilters';
     if (element.classList.contains('reservation-row')) return 'reservationItems';
+    if (element.classList.contains('new-reservation-row')) return 'newReservationItems';
     if (element.classList.contains('publication-action')) return 'publicationActions';
     if (element.classList.contains('rank-tab')) return 'rankTabs';
     if (element.classList.contains('rank-view-tab')) return 'rankViews';
@@ -1538,6 +1545,7 @@
   function firstNewTab() { return firstVisible('.new-tab'); }
   function firstNewFilter() { return firstVisible('.new-filter'); }
   function firstNewCard() { return firstVisible('.new-card'); }
+  function firstNewReservationRow() { return firstVisible('.new-reservation-row'); }
   function firstCalendarDay() { return firstVisible('.calendar-day.is-active') || firstVisible('.calendar-day'); }
   function firstCalendarRow() { return firstVisible('.calendar-row'); }
 
@@ -1900,11 +1908,13 @@
       if (!row) return direction === 'left' || direction === 'up' ? firstVisible('.reservation-tab.is-active') : null;
       if (direction === 'left') return row;
       if (direction === 'up' || direction === 'down') {
+        var newReservations = row.classList.contains('new-reservation-row');
         var reservations = row.classList.contains('reservation-row');
-        var selector = reservations ? '.reservation-row' : '.calendar-row';
+        var selector = newReservations ? '.new-reservation-row' : reservations ? '.reservation-row' : '.calendar-row';
+        var pager = newReservations ? reservationRankPager : reservations ? reservationPager : calendarPager;
         return moveGrid(selector, row, direction) || (direction === 'down'
-          ? listBoundary(reservations ? reservationPager : calendarPager, row, direction, current)
-          : firstVisible(reservations ? '.reservation-tab.is-active' : '.calendar-day.is-active'));
+          ? listBoundary(pager, row, direction, current)
+          : newReservations ? firstVisible('.new-tab[data-new-mode="reservation"]') : firstVisible(reservations ? '.reservation-tab.is-active' : '.calendar-day.is-active'));
       }
       return null;
     }
@@ -2266,13 +2276,13 @@
     if (zone === 'newTabs') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : firstNewFilter());
       if (direction === 'up') return activeSidebar();
-      if (direction === 'down') return firstNewFilter() || (newMode === 'calendar' ? firstCalendarDay() : firstNewCard());
+      if (direction === 'down') return firstNewFilter() || (newMode === 'calendar' ? firstCalendarDay() : newMode === 'reservation' ? firstNewReservationRow() : firstNewCard());
       return null;
     }
     if (zone === 'newFilters') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? firstVisible('.new-tab.is-active') : null);
       if (direction === 'up') return firstNewTab();
-      if (direction === 'down') return newMode === 'calendar' ? firstCalendarDay() : firstNewCard();
+      if (direction === 'down') return newMode === 'calendar' ? firstCalendarDay() : newMode === 'reservation' ? firstNewReservationRow() : firstNewCard();
       return null;
     }
     if (zone === 'newItems') {
@@ -2290,6 +2300,13 @@
     if (zone === 'calendarItems') {
       if (direction === 'up') return moveWithinZone(zone, current, direction) || firstCalendarDay();
       if (direction === 'down') return moveWithinZone(zone, current, direction) || listBoundary(calendarPager, current, direction);
+      if (direction === 'right') return current.querySelector('.publication-action');
+      if (direction === 'left') return activeSidebar();
+      return null;
+    }
+    if (zone === 'newReservationItems') {
+      if (direction === 'up') return moveWithinZone(zone, current, direction) || firstVisible('.new-tab[data-new-mode="reservation"]');
+      if (direction === 'down') return moveWithinZone(zone, current, direction) || listBoundary(reservationRankPager, current, direction);
       if (direction === 'right') return current.querySelector('.publication-action');
       if (direction === 'left') return activeSidebar();
       return null;
@@ -4239,6 +4256,9 @@
       resetSeasonCatalog();
       reservationOverrides = Object.create(null);
       reservationCounts = { online: null, upcoming: null }; updateReservationCounts({});
+      reservationRankStateGeneration++;
+      reservationRankStateRequest = null;
+      reservationRankStateKnown = false;
       resetSeriesPanel();
       if (detailModalOpen && detailTab === 'series') { loadSeriesSeasons(); goFocus(document.getElementById('detail-tab-series')); }
       if (confirmOpen) closeConfirmation();
@@ -4252,7 +4272,7 @@
         if (data.logged_in) followPager.reset({});
         else renderMessage(followGrid, 'list-empty', uiText('ui.followLogin', '登录红果账号后查看追更。'));
       }
-      else if (pageMode() === 'new') { if (newMode === 'calendar') loadCalendar(); else loadNew(); }
+      else if (pageMode() === 'new') { if (newMode === 'calendar') loadCalendar(); else if (newMode === 'reservation') loadReservationRank(); else loadNew(); }
       else if (pageMode() === 'rank') loadRank();
       else if (pageMode() === 'search') { if (searchKind === 'keyword') submitSearch(); else loadBrowse(false, !filterRows.length); }
       else if (pageMode() === 'recommend') loadCatalog(activeChannel().textContent);
@@ -7823,22 +7843,104 @@
       container.appendChild(row);
     });
   }
+  function syncReservationRankStates() {
+    if (!accountData || !accountData.logged_in || reservationRankStateRequest || reservationRankStateKnown) return;
+    var generation = ++reservationRankStateGeneration;
+    reservationRankStateRequest = fetchData('/api/v1/lists/reservations?mode=upcoming')
+      .then(function (data) {
+        if (generation !== reservationRankStateGeneration) return;
+        var states = Object.create(null);
+        (data.items || []).forEach(function (item) {
+          if (item && item.reservation_id) states[String(item.reservation_id)] = true;
+        });
+        document.querySelectorAll('.new-reservation-row').forEach(function (row) {
+          var item = row.__item;
+          if (!item || !item.reservation_id) return;
+          item.reserved = !!states[String(item.reservation_id)] || !!(reservationOverrides[item.reservation_id] && reservationOverrides[item.reservation_id].reserved);
+          var button = row.querySelector('.publication-action');
+          if (button) button.textContent = item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+        });
+        reservationRankStateKnown = true;
+      })
+      .catch(function () {})
+      .then(function () { if (generation === reservationRankStateGeneration) reservationRankStateRequest = null; });
+  }
+  function renderReservationRank(items, append) {
+    if (!append) newReservationList.innerHTML = '';
+    if (!items.length && !newReservationList.children.length) {
+      renderMessage(newReservationList, 'calendar-empty', uiText('ui.reservationRankEmpty', '暂时没有可预约的新剧，请稍后刷新。'));
+      return;
+    }
+    items.forEach(function (item, index) {
+      item = applyReservationOverride(item);
+      var row = document.createElement('div');
+      row.className = 'publication-row new-reservation-row';
+      row.tabIndex = 0;
+      row.dataset.reservationId = item.reservation_id || '';
+      row.dataset.focus = 'new-reservation-' + item.series_id;
+      row.__item = item;
+      var rank = document.createElement('span');
+      rank.className = 'reservation-rank-position';
+      rank.textContent = String(item.rank || reservationRankPager.items.indexOf(item) + index + 1);
+      row.appendChild(rank);
+      var image = document.createElement('img');
+      image.loading = 'lazy';
+      setCover(image, item);
+      row.appendChild(image);
+      var copy = document.createElement('div');
+      copy.className = 'publication-copy';
+      var title = document.createElement('strong');
+      setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
+      var meta = document.createElement('span');
+      meta.textContent = (item.tags || []).slice(0, 3).join(' · ') || uiText('ui.newDrama', '新剧');
+      var summary = document.createElement('p');
+      setContentText(summary, item.intro || '');
+      var schedule = document.createElement('span');
+      schedule.className = 'publication-date';
+      schedule.textContent = item.publish_text || uiText('ui.upcoming', '待上线');
+      if (item.reservation_text) schedule.textContent += ' · ' + item.reservation_text;
+      copy.appendChild(title); copy.appendChild(meta); copy.appendChild(summary); copy.appendChild(schedule); row.appendChild(copy);
+      if (item.reservation_id) {
+        var action = document.createElement('button');
+        action.className = 'publication-action';
+        action.dataset.focus = row.dataset.focus + '-reserve';
+        action.textContent = item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+        action.addEventListener('click', function (event) { event.stopPropagation(); changeReservation(item, action); });
+        row.appendChild(action);
+      }
+      row.addEventListener('click', function (event) {
+        if (event.target.closest('button')) return;
+        if (item.reservation_id) goFocus(row.querySelector('.publication-action'));
+        else showNotice(uiText('ui.reservationUnavailable', '这部新剧暂未开放预约'));
+      });
+      row.addEventListener('focus', function () { row.scrollIntoView({ block: 'nearest' }); });
+      newReservationList.appendChild(row);
+    });
+    syncReservationRankStates();
+  }
   function genderParam() { return ({ male: '1', female: '0' })[newGender] || '2'; }
   function loadCalendar() { return calendarPager.reset({ date: calendarDate }); }
   function loadNew() { return newPager.reset({ gender: genderParam() }); }
+  function loadReservationRank() { return reservationRankPager.reset({}); }
   function renderNewMode() {
     var calendar = newMode === 'calendar';
+    var reservation = newMode === 'reservation';
     // The confirmed calendar contract does not apply audience filters.
-    document.querySelector('.new-filters').classList.toggle('is-hidden', calendar);
-    dateStrip.classList.toggle('is-hidden', !calendar); newGrid.classList.toggle('is-hidden', calendar); calendarList.classList.toggle('is-hidden', !calendar);
-    document.getElementById('new-pagination').classList.toggle('is-hidden', calendar);
+    document.querySelector('.new-filters').classList.toggle('is-hidden', calendar || reservation);
+    dateStrip.classList.toggle('is-hidden', !calendar);
+    newGrid.classList.toggle('is-hidden', calendar || reservation);
+    calendarList.classList.toggle('is-hidden', !calendar);
+    newReservationList.classList.toggle('is-hidden', !reservation);
+    document.getElementById('new-pagination').classList.toggle('is-hidden', calendar || reservation);
     document.getElementById('calendar-pagination').classList.toggle('is-hidden', !calendar);
+    document.getElementById('new-reservation-pagination').classList.toggle('is-hidden', !reservation);
   }
   function switchNewMode(mode) {
-    newMode = mode === 'calendar' ? 'calendar' : 'recommend';
+    newMode = mode === 'calendar' || mode === 'reservation' ? mode : 'recommend';
     document.querySelectorAll('.new-tab').forEach(function (node) { node.classList.toggle('is-active', node.dataset.newMode === newMode); });
-    newPager.cancel(); calendarPager.cancel(); renderNewMode();
+    newPager.cancel(); calendarPager.cancel(); reservationRankPager.cancel(); renderNewMode();
     if (newMode === 'calendar') { if (!calendarPager.loaded) loadCalendar(); else queueTailCheck(); }
+    else if (newMode === 'reservation') { if (!reservationRankPager.loaded) loadReservationRank(); else queueTailCheck(); }
     else { if (!newPager.loaded) loadNew(); else queueTailCheck(); }
   }
   function renderReservations(mode, restoring) {
@@ -8686,7 +8788,11 @@
     } else if (item.dataset.page === 'new') {
       mainSurface.classList.add('has-workspace');
       newPage.classList.remove('is-hidden');
-      renderNewMode(); if (newMode === 'recommend' && !newPager.loaded) loadNew(); else if (newMode === 'calendar' && !calendarPager.loaded) loadCalendar(); else queueTailCheck();
+      renderNewMode();
+      if (newMode === 'recommend' && !newPager.loaded) loadNew();
+      else if (newMode === 'calendar' && !calendarPager.loaded) loadCalendar();
+      else if (newMode === 'reservation' && !reservationRankPager.loaded) loadReservationRank();
+      else queueTailCheck();
     } else if (item.dataset.page === 'follows') {
       mainSurface.classList.add('has-workspace');
       followPage.classList.remove('is-hidden');
@@ -8892,9 +8998,9 @@
       newGender = item.dataset.newGender;
       newItems = [];
       document.querySelectorAll('.new-filter').forEach(function (node) { node.classList.toggle('is-active', node === item); });
-      newPager.cancel(); calendarPager.cancel();
-      newPager.loaded = false; calendarPager.loaded = false;
-      if (newMode === 'recommend') loadNew(); else loadCalendar();
+      newPager.cancel(); calendarPager.cancel(); reservationRankPager.cancel();
+      newPager.loaded = false; calendarPager.loaded = false; reservationRankPager.loaded = false;
+      if (newMode === 'recommend') loadNew(); else if (newMode === 'calendar') loadCalendar(); else loadReservationRank();
     });
   });
   document.querySelectorAll('.reservation-tab').forEach(function (item) {
