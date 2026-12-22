@@ -94,6 +94,23 @@ func newLibraryStore(dir string) (*libraryStore, error) {
 	if s.data.Entries == nil {
 		s.data.Entries = []LibraryEntry{}
 	}
+	entries := s.data.Entries[:0]
+	for _, entry := range s.data.Entries {
+		if !validID(entry.Drama.SeriesID) {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	s.data.Entries = entries
+	if s.data.Cloud != nil && s.data.Cloud.Pending != nil {
+		pending := s.data.Cloud.Pending[:0]
+		for _, mutation := range s.data.Cloud.Pending {
+			if validID(mutation.SeriesID) {
+				pending = append(pending, mutation)
+			}
+		}
+		s.data.Cloud.Pending = pending
+	}
 	for i := range s.data.Entries {
 		s.data.Entries[i].Drama = cleanLibraryDrama(s.data.Entries[i].Drama)
 	}

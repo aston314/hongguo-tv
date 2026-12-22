@@ -45,6 +45,19 @@ type cloudLibrarySnapshot struct {
 	FavoriteIDs map[string]bool
 }
 
+func softDeletedRow(row map[string]any) bool {
+	for _, key := range []string{"is_delete", "is_deleted", "deleted"} {
+		if asBool(row[key]) {
+			return true
+		}
+		value := strings.ToLower(strings.TrimSpace(asString(row[key])))
+		if value == "true" || value == "1" {
+			return true
+		}
+	}
+	return false
+}
+
 func recordCloudChange(data *LibraryData, c LibraryChange, before LibraryData) error {
 	if data.Cloud == nil {
 		data.Cloud = &cloudLibraryState{}
@@ -381,9 +394,12 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 			}
 			id := asString(r["book_id_str"])
 			if !validID(id) {
+				if allZeroID(id) {
+					continue
+				}
 				return cloudLibrarySnapshot{}, errors.New("云端历史条目身份无效")
 			}
-			if asBool(r["is_delete"]) {
+			if softDeletedRow(r) {
 				continue
 			}
 			historyIDs[id] = true
@@ -441,7 +457,13 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 		}
 		id := asString(r["series_id"])
 		if !validID(id) {
+			if allZeroID(id) {
+				continue
+			}
 			return cloudLibrarySnapshot{}, errors.New("云端收藏条目身份无效")
+		}
+		if softDeletedRow(r) {
+			continue
 		}
 		favoriteIDs[id] = true
 		e := remote[id]
@@ -631,6 +653,13 @@ func (s *libraryStore) mergeCloudSnapshot(snapshot cloudLibrarySnapshot, stamp i
 	if d.Cloud == nil {
 		d.Cloud = &cloudLibraryState{}
 	}
+	cleanEntries := d.Entries[:0]
+	for _, entry := range d.Entries {
+		if validID(entry.Drama.SeriesID) {
+			cleanEntries = append(cleanEntries, entry)
+		}
+	}
+	d.Entries = cleanEntries
 	byID := map[string]LibraryEntry{}
 	for _, r := range snapshot.Entries {
 		byID[r.Drama.SeriesID] = r

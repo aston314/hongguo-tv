@@ -113,6 +113,13 @@ async function run() {
   var syncResult = await account.sync();
   assert.strictEqual(syncResult.sync.pending, 0);
   assert.strictEqual(syncResult.sync.state, 'idle');
+  var stale = account.library();
+  stale.entries.push({ drama: { series_id: '000000', title: '脏数据' }, last_played_at: 1 });
+  stale.entries.push({ drama: { series_id: '9988776655443322110', title: '云端已删除' }, episode: 2, video_id: '9876543210123456789', last_played_at: 1, favorite_at: 1 });
+  account.saveLibrary(stale);
+  assert(!account.library().entries.some(function (entry) { return entry.drama.series_id === '000000'; }), 'all-zero local ID remained');
+  await account.sync();
+  assert(!account.library().entries.some(function (entry) { return entry.drama.series_id === '9988776655443322110'; }), 'cloud-deleted local entry remained');
 
   var loggedOut = createAccount({ dataDir: path.join(root, 'guest'), requestBuffer: transport });
   assert.throws(function () { loggedOut.notifications(); }, /请先登录/);

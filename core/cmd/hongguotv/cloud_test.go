@@ -14,6 +14,64 @@ import (
 	"time"
 )
 
+func TestAccountIDsRejectAllZeroAndCloudSyncSkipsDeletedRows(t *testing.T) {
+	for _, id := range []string{"0", "00", "0000000000000000000"} {
+		if validID(id) {
+			t.Fatalf("all-zero ID accepted: %q", id)
+		}
+	}
+	for _, id := range []string{"1", "000123", "7690163276214176792"} {
+		if !validID(id) {
+			t.Fatalf("valid ID rejected: %q", id)
+		}
+	}
+
+	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, `{"code":0,"data":{"data_list":[
+				{"book_id_str":"000000","vid":"000000","vid_index":1,"read_timestamp_ms":1700000000000},
+				{"book_id_str":"7690163276214176792","vid":"7654933376318589977","vid_index":1,"read_timestamp_ms":1700000000000,"is_deleted":true},
+				{"book_id_str":"7690163276214176794","vid":"7654933376318589977","vid_index":1,"read_timestamp_ms":1700000000000}
+			],"has_more":false}}`)
+		case "/reading/bookapi/bookshelf/video/list/v":
+			ioJSON(w, `{"code":0,"data":{"video_shelf_info":[
+				{"series_id":"000000","collect_time":1700000000},
+				{"series_id":"7690163276214176792","deleted":"1","collect_time":1700000000},
+				{"series_id":"7690163276214176794","collect_time":1700000000}
+			]}}`)
+		case "/novel/player/multi_video_detail/preload/v1", "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"data":{},"video_data":[]}`)
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	defer close()
+	snapshot, err := c.pullLibrary(context.Background(), "123456789", LibraryData{}, nil)
+	if err != nil || len(snapshot.Entries) != 1 || snapshot.Entries[0].Drama.SeriesID != "7690163276214176794" {
+		t.Fatalf("invalid/deleted cloud rows were not filtered: entries=%+v err=%v", snapshot.Entries, err)
+	}
+}
+
+func TestLibraryLoadDropsAllZeroSeriesEntries(t *testing.T) {
+	dir := t.TempDir()
+	body := []byte(`{"version":1,"entries":[
+		{"drama":{"series_id":"000000","title":"脏数据"},"last_played_at":1},
+		{"drama":{"series_id":"7690163276214176792","title":"正常数据"},"last_played_at":2}
+	]}`)
+	if err := os.WriteFile(filepath.Join(dir, "library.json"), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newLibraryStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := store.snapshot().Entries
+	if len(entries) != 1 || entries[0].Drama.SeriesID != "7690163276214176792" {
+		t.Fatalf("invalid local entry remained: %+v", entries)
+	}
+}
+
 func TestCloudHistoryPreservesOfficialAndSavedSeasonNumbers(t *testing.T) {
 	for _, fixture := range []struct {
 		serverSeason int

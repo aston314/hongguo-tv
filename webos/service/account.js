@@ -41,7 +41,18 @@
   }
   function trim(v) { return String(v == null ? '' : v).replace(/^\s+|\s+$/g, ''); }
   function str(v) { return v == null ? '' : String(v); }
-  function validID(v) { return /^[0-9]{1,32}$/.test(trim(v)); }
+  function validID(v) {
+    v = trim(v);
+    return /^[0-9]{1,32}$/.test(v) && !/^0+$/.test(v);
+  }
+  function softDeleted(row) {
+    row = asMap(row);
+    return ['is_delete', 'is_deleted', 'deleted'].some(function (key) {
+      var value = row[key];
+      if (value === true || value === 1 || value === '1') return true;
+      return typeof value === 'string' && value.trim().toLowerCase() === 'true';
+    });
+  }
   function fail(message, status, code) { var e = new Error(message); e.status = status || 502; e.code = code || 'ACCOUNT_ERROR'; return e; }
   function asMap(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   function dataOf(p) { return asMap(p && p.data); }
@@ -389,6 +400,10 @@
     data.cloud.hidden = data.cloud.hidden || {};
     data.cloud.sequence = Number(data.cloud.sequence) || 0;
     data.cloud.pending.forEach(function (op) { if (!Number(op.sequence)) { data.cloud.sequence++; op.sequence = data.cloud.sequence; } });
+    data.cloud.pending = data.cloud.pending.filter(function (op) { return validID(str(op && op.series_id)); });
+    data.entries = data.entries.filter(function (entry) {
+      return validID(str(entry && entry.drama && entry.drama.series_id));
+    });
     return data;
   }
   Account.prototype.readGuestLibrary = function () { return loadLibraryFile(path.join(this.dir, 'library.json'), ''); };
@@ -467,6 +482,7 @@
   Account.prototype.markNotifications = function (body) { this.authed(); if (!(body && body.all === true) && !str(body && body.id)) throw fail('更新提醒参数无效', 400, 'ACCOUNT_NOTIFICATIONS'); var state = this.readNotifications(); if (body && body.all) state.items.forEach(function (item) { item.read = true; }); else { var id = str(body.id); state.items.forEach(function (item) { if (item.id === id) item.read = true; }); } this.saveNotifications(state); return { ok: true, items: state.items, unread_count: state.items.filter(function (item) { return !item.read; }).length, checked_at: state.last_check_at, stale: false }; };
   Account.prototype.uploadMutation = function (op) {
     var e = op.entry || {}, id = op.series_id, self = this;
+    if (!validID(id)) return Promise.reject(fail('云端记录身份无效', 400, 'ACCOUNT_SYNC'));
     if (op.kind === 'favorite') return this.call('/reading/bookapi/bookshelf/video/update/v', 'POST', {}, { is_cancelled: false, shark_extra: { enter_from: '0', previous_page: '0', page_list: '0', is_active_behavior: '1', inactive_type: '0' }, update_bookshelf_video_list: [{ book_id: rawNumber(id), book_type: 2, modify_time: Date.now(), video_shelf_operate_type: op.value ? 0 : 1 }] }).then(function () {});
     if (op.kind !== 'progress' || !validID(e.video_id) || Number(e.episode) < 1) return Promise.reject(fail('云端播放进度无效', 400, 'ACCOUNT_SYNC'));
     var stamp = Number(e.last_played_at) || Date.now(), ms = Math.round((Number(e.position) || 0) * 1000), duration = Math.round((Number(e.duration) || 0) * 1000);
@@ -478,7 +494,7 @@
     if (!this.state.profile) return Promise.reject(fail('请先登录', 401, 'ACCOUNT_REQUIRED'));
     if (this.syncPromise) return this.syncPromise;
     this.syncing = true; this.syncError = '';
-    var uid = this.state.profile.uid, generation = this.generation, likeRevision = this.libraryRevision, remote = {}, offset = 0, historyPages = 0;
+    var uid = this.state.profile.uid, generation = this.generation, likeRevision = this.libraryRevision, remote = {}, historyIds = {}, favoriteIds = {}, offset = 0, historyPages = 0;
     function historyPage() {
       if (historyPages++ >= 200) return Promise.reject(fail('云端历史分页未完成', 502, 'ACCOUNT_SYNC'));
       return self.call('/reading/bookapi/read_history/list/v', 'GET', { limit: '0', offset: String(offset), book_type: '2', full_field: 'false', query_soft_deleted: 'false', last_min_read_timestamp_ms: '0', is_first_load: offset === 0 ? 'true' : 'false' }, null).then(function (p) {
@@ -486,7 +502,8 @@
         if (!Array.isArray(rows)) throw fail('云端历史列表格式无效', 502, 'ACCOUNT_SYNC');
         rows.forEach(function (r) {
           var id = str(r.book_id_str || r.book_id), vid = str(r.vid);
-          if (!validID(id) || id === '0' || r.is_delete || !validID(vid) || vid === '0' || Number(r.vid_index) < 1) return;
+          if (!validID(id) || softDeleted(r) || !validID(vid) || Number(r.vid_index) < 1) return;
+          historyIds[id] = true;
           var stamp = Number(r.read_timestamp_ms || 0), old = remote[id];
           if (!old || stamp >= old.last_played_at) remote[id] = { drama: { series_id: id, title: str(r.book_name || '剧集信息暂未加载'), cover: str(r.thumb_url), episode_count: Number(r.episode_cnt || 0), season_index: Number(r.season_index || 0), multi_season: !!r.is_multi_season }, episode: Number(r.vid_index || 0), video_id: vid, position: Number(r.current_play_position || 0) / 1000, duration: Number(r.duration || 0) / 1000, completed: false, last_played_at: stamp, liked_videos: [] };
         });
@@ -499,7 +516,8 @@
         var rows = dataOf(p).video_shelf_info || [];
         if (!Array.isArray(rows)) throw fail('云端收藏列表格式无效', 502, 'ACCOUNT_SYNC');
         rows.forEach(function (r, index) {
-          var id = str(r.series_id || r.book_id); if (!validID(id) || id === '0') return;
+          var id = str(r.series_id || r.book_id); if (!validID(id) || softDeleted(r)) return;
+          favoriteIds[id] = true;
           var entry = remote[id] || { drama: { series_id: id, title: str(r.book_name || r.series_name || '剧集信息暂未加载'), cover: str(r.thumb_url || r.cover), episode_count: Number(r.episode_cnt || 0) }, liked_videos: [] };
           entry.favorite_at = Number(r.collect_time || Date.now() - index); if (entry.favorite_at < 100000000000) entry.favorite_at *= 1000; remote[id] = entry;
         });
@@ -534,6 +552,16 @@
     function mergeRemote() {
       if (self.generation !== generation || !self.state.profile || self.state.profile.uid !== uid) throw fail('账号已切换，请重新打开页面', 409, 'ACCOUNT_CHANGED');
       var current = self.library(), pending = current.cloud.pending || [], hidden = current.cloud.hidden || {};
+      current.entries.forEach(function (entry) {
+        var id = str(entry.drama && entry.drama.series_id);
+        if (!validID(id)) return;
+        var hasPendingHistory = pending.some(function (op) { return op.kind === 'progress' && str(op.series_id) === id; });
+        var hasPendingFavorite = pending.some(function (op) { return op.kind === 'favorite' && str(op.series_id) === id; });
+        if (!historyIds[id] && !hasPendingHistory && !hidden['history:' + id]) {
+          Object.assign(entry, { last_played_at: 0, episode: 0, video_id: '', position: 0, duration: 0, completed: false });
+        }
+        if (!favoriteIds[id] && !hasPendingFavorite && !hidden['favorites:' + id]) entry.favorite_at = 0;
+      });
       Object.keys(remote).forEach(function (id) {
         if (hidden['history:' + id] || hidden['favorites:' + id] || hidden['likes:' + id]) return;
         var at = current.entries.findIndex(function (entry) { return str(entry.drama && entry.drama.series_id) === id; }), existing = at >= 0 ? current.entries[at] : null, incoming = remote[id], merged = Object.assign({}, existing || {}, incoming);

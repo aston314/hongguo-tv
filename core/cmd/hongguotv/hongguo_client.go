@@ -1399,6 +1399,10 @@ func maxInt(left, right int) int {
 
 var seriesIDPattern = regexp.MustCompile(`^[0-9]{1,32}$`)
 
+func allZeroID(value string) bool {
+	return seriesIDPattern.MatchString(value) && strings.Trim(value, "0") == ""
+}
+
 func validID(value string) bool {
-	return seriesIDPattern.MatchString(value)
+	return seriesIDPattern.MatchString(value) && !allZeroID(value)
 }
