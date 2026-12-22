@@ -32,7 +32,7 @@ test('Back dismisses the IME and restores focus within the active search area', 
   assert.doesNotMatch(activity, /KeyEvent\.ACTION_CANCEL/);
   assert.match(dispatch, /InputKeyPolicy\.shouldDismissInputBack\(editing\)[\s\S]*?completeSearchEditing\(true\)/);
   assert.match(dispatch, /requestPageBack\(\)/);
-  assert.match(app, /finishSearchEditing: function \(\) \{ var current = typeof androidShell !== 'undefined' && androidShell \? remoteFocusTarget\(\) \|\| document\.activeElement : document\.activeElement; if \(current === searchInput\) goFocus\(searchSuggestionOpen \? firstVisible\('\.search-suggestion'\) \|\| firstSearchAction\(\) \|\| firstSearchFilter\(\) : firstSearchAction\(\) \|\| firstSearchFilter\(\)\); \}/);
+  assert.match(app, /finishSearchEditing: function \(\) \{ var current = typeof androidShell !== 'undefined' && androidShell \? remoteFocusTarget\(\) \|\| document\.activeElement : document\.activeElement; if \(current === searchInput\) goFocus\(searchSuggestionOpen \? firstVisible\('\.search-suggestion'\) \|\| firstSearchAction\(\) \|\| firstSearchFilter\(\) : firstSearchAction\(\) \|\| firstSearchFilter\(\)\); else if \(current && current\.id === 'ai-search-input'\) goFocus\(document\.getElementById\('ai-search-submit'\)\); \}/);
 });
 
 test('general focus restoration avoids an active editor while search repair requires a ready foreground page', () => {

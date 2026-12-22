@@ -118,6 +118,7 @@
             </div>
             <button class="search-submit search-action" data-action="search-submit" data-focus="search-submit" data-i18n="common.search">搜索</button>
             <button id="search-scan" class="search-browse search-action search-scan" data-action="search-scan" data-focus="search-scan" aria-haspopup="dialog" aria-controls="search-scan-modal"><svg aria-hidden="true"><use href="#icon-scan" xlink:href="#icon-scan"></use></svg><span data-i18n="search.scanInput">扫码输入</span></button>
+            <button id="search-ai" class="search-browse search-action search-ai" data-action="search-ai-open" data-focus="search-ai" data-i18n="search.aiLabel">AI 搜剧</button>
             <button id="search-browse" class="search-browse search-action is-hidden" data-action="search-browse" data-focus="search-browse" data-i18n="search.browseByCategory">按分类找剧</button>
           </div>
         </div>
@@ -138,8 +139,22 @@
           <div class="filter-row filter-row-note"><span data-i18n="search.filterHint">左右选择，上下切换筛选项</span></div>
         </div>
         <div class="search-result-head"><strong id="search-result-title" data-i18n="search.allDrama">全部短剧</strong><span id="search-result-count"></span></div>
+        <div id="ai-search-status" class="ai-search-status is-hidden" role="status" aria-live="polite"></div>
         <div class="search-results" id="search-results" data-focus-zone="searchResults" aria-live="polite"></div>
         <div id="search-pagination" class="list-status" role="status"></div>
+      </section>
+
+      <section class="ai-search-modal is-hidden" id="ai-search-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="ai-search-modal-title">
+        <div class="ai-search-dialog">
+          <h2 id="ai-search-modal-title" data-i18n="search.aiLabel">AI 搜剧</h2>
+          <p class="ai-search-modal-copy" data-i18n="search.aiModalDescription">描述你想看的剧情、人物或设定，AI 会帮你找剧。</p>
+          <textarea id="ai-search-input" class="ai-search-input" rows="5" maxlength="500" data-focus="ai-search-input" data-i18n-placeholder="search.aiInputPlaceholder" data-i18n-aria-label="search.aiInputLabel" placeholder="例如：女主重生后回到婚礼当天，决定改变命运。" aria-label="描述你想看的剧情"></textarea>
+          <p id="ai-search-modal-note" class="ai-search-modal-note" role="status" aria-live="polite" data-i18n="search.aiModalNote">输入剧情后点击“开始搜剧”</p>
+          <div class="ai-search-modal-actions">
+            <button id="ai-search-submit" class="ai-search-modal-action ai-search-modal-submit" data-focus="ai-search-submit" data-i18n="search.aiSubmit">开始搜剧</button>
+            <button id="ai-search-cancel" class="ai-search-modal-action" data-focus="ai-search-cancel" data-i18n="common.cancel">取消</button>
+          </div>
+        </div>
       </section>
 
       <section class="rank-page page-workspace is-hidden" id="rank-page" aria-label="排行榜" data-i18n-aria-label="rank.title">
@@ -729,6 +744,7 @@
   <script src="/watch-statistics.js"></script>
   <script src="/recommended-apps.js"></script>
   <script src="/windows-wasm-player.js"></script>
+  <script src="/ai-search.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

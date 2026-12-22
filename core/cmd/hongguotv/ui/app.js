@@ -24,6 +24,7 @@
     searchHotTabs: '.search-hot-tab',
     searchHotItems: '.search-hot-item',
     searchScan: '.search-scan-action',
+    aiSearchModal: '#ai-search-input, .ai-search-modal-action',
     searchFilters: '.search-filter, .filter-toggle',
     searchResults: '.search-result-card',
     listRetry: '.list-retry',
@@ -1202,6 +1203,10 @@
   }
 
   function scanModalOpen() { return searchScanOpen || danmakuScanOpen; }
+  function aiSearchModalOpen() {
+    var modal = document.getElementById('ai-search-modal');
+    return !!(modal && !modal.classList.contains('is-hidden'));
+  }
 
   function focusables(selector) {
     return Array.prototype.filter.call(document.querySelectorAll(selector || focusSelector), focusVisible);
@@ -1219,6 +1224,7 @@
     else if (detailCastOpen) { if (!element.closest('#detail-cast-modal')) return false; }
     else if (confirmOpen) { if (!element.closest('#confirm-modal')) return false; }
     else if (typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen) { if (!element.closest('#playback-command-menu')) return false; }
+    else if (typeof aiSearchModalOpen === 'function' && aiSearchModalOpen()) { if (!element.closest('#ai-search-modal')) return false; }
     else if (playerOptionsOpen) { if (!element.closest('#player-options')) return false; }
     else if (discussionOpen) { if (!element.closest('#discussion-panel')) return false; }
     else if (endRecommendations && endRecommendations.isOpen()) { if (!element.closest('#end-recommendations')) return false; }
@@ -1308,6 +1314,7 @@
     if (element.id === 'control-progress') return 'timeline';
     if (element.classList.contains('control-button')) return 'controls';
     if (element.id === 'search-input') return 'searchInput';
+    if (element.id === 'ai-search-input' || element.classList.contains('ai-search-modal-action')) return 'aiSearchModal';
     if (element.classList.contains('search-action')) return 'searchActions';
     if (element.classList.contains('filter-toggle')) return 'searchFilters';
     if (element.classList.contains('search-filter')) return 'searchFilters';
@@ -1402,7 +1409,10 @@
         (!previous || previous === document.body || !isFocusTarget(previous))) {
       previous = remoteFocusTarget() || previous;
     }
-    if (previous && previous.tagName === 'INPUT' && element.tagName !== 'INPUT' && window.HongguoTVInput) window.HongguoTVInput.finishEditing();
+    if (previous && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA') &&
+        element.tagName !== 'INPUT' && element.tagName !== 'TEXTAREA' && window.HongguoTVInput) {
+      window.HongguoTVInput.finishEditing();
+    }
     element.focus();
     markFocus(element);
     if (zoneOf(element) === 'sidebar') revealSidebarFocus(element);
@@ -1488,7 +1498,7 @@
   }
 
   function firstSearchAction() {
-    return firstVisible('.search-submit') || firstVisible('#search-scan');
+    return firstVisible('.search-submit') || firstVisible('#search-scan') || firstVisible('#search-ai');
   }
 
   function firstSearchDiscovery() {
@@ -1501,10 +1511,14 @@
   }
 
   function aboveSearchDiscovery() { return firstVisible('.search-history-action') || firstSearchAction() || searchInput; }
-  function belowSearchDiscovery() { return firstSearchFilter() || firstSearchResult() || firstVisible('#search-pagination .list-retry') || firstSearchAction(); }
+  function belowSearchDiscovery() { return firstSearchAiReset() || firstSearchFilter() || firstSearchResult() || firstVisible('#search-pagination .list-retry') || firstSearchAction(); }
 
   function firstSearchResult() {
     return firstVisible('.search-result-card');
+  }
+
+  function firstSearchAiReset() {
+    return firstVisible('.ai-search-reset');
   }
 
   function firstRankTab() { return firstVisible('.rank-tab'); }
@@ -1687,6 +1701,24 @@
   function moveFrom(current, direction) {
     if (coreConnectionModalOpen) return moveCoreConnectionFocus(current, direction);
     if (scanModalOpen()) return direction === 'left' || direction === 'right' ? moveWithinZone('searchScan', current, direction) : null;
+    if (typeof aiSearchModalOpen === 'function' && aiSearchModalOpen()) {
+      if (!current || !current.closest || !current.closest('#ai-search-modal')) return firstVisible('#ai-search-input');
+      if (current.id === 'ai-search-input') {
+        if (direction === 'down' || direction === 'right') return document.getElementById('ai-search-submit');
+        return null;
+      }
+      if (current.id === 'ai-search-submit') {
+        if (direction === 'left' || direction === 'up') return document.getElementById('ai-search-input');
+        if (direction === 'right') return document.getElementById('ai-search-cancel');
+        return null;
+      }
+      if (current.id === 'ai-search-cancel') {
+        if (direction === 'left') return document.getElementById('ai-search-submit');
+        if (direction === 'up') return document.getElementById('ai-search-input');
+        return null;
+      }
+      return null;
+    }
     if (typeof accountCountryModalOpen !== 'undefined' && accountCountryModalOpen) {
       if (current.id === 'account-country-close') return direction === 'down' ? document.querySelector('.account-country-item.is-selected') || firstVisible('.account-country-item') : null;
       if (direction === 'up') return moveWithinZone('accountCountryItems', current, direction) || document.getElementById('account-country-close');
@@ -1798,9 +1830,16 @@
       return null;
     }
     if (zone === 'searchActions') {
+      if (current.classList.contains('ai-search-reset')) {
+        if (direction === 'up') return firstSearchAction() || searchInput;
+        if (direction === 'down') return firstSearchResult() || firstVisible('#search-pagination .list-retry') || current;
+      }
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? searchInput : null);
       if (direction === 'up') return searchInput;
-      if (direction === 'down') return firstVisible('.search-history-action') || firstSearchDiscovery() || firstSearchFilter() || firstSearchResult() || firstVisible('#search-pagination .list-retry');
+      if (direction === 'down') {
+        return firstSearchAiReset() || firstVisible('.search-history-action') || firstSearchDiscovery() ||
+          firstSearchFilter() || firstSearchResult() || firstVisible('#search-pagination .list-retry');
+      }
       return null;
     }
     if (zone === 'searchHistory') {
@@ -1837,7 +1876,8 @@
         var resultTarget = moveGrid('.search-result-card', current, direction);
         return resultTarget || (direction === 'left' ? activeSidebar() : null);
       }
-      if (direction === 'up') return moveGrid('.search-result-card', current, direction) || lastSearchFilter() || lastSearchDiscovery() || firstVisible('.search-history-action') || searchInput;
+      if (direction === 'up') return moveGrid('.search-result-card', current, direction) || firstSearchAiReset() ||
+        lastSearchFilter() || lastSearchDiscovery() || firstVisible('.search-history-action') || searchInput;
       if (direction === 'down') return moveGrid('.search-result-card', current, direction) || listBoundary(searchPager, current, direction);
       return null;
     }
@@ -2411,8 +2451,23 @@
           event.preventDefault(); event.stopPropagation(); return;
         }
       }
+      if (current.id === 'ai-search-input') {
+        if (key === 'Escape') {
+          handleBack();
+          event.preventDefault(); event.stopPropagation(); return;
+        }
+        var aiTarget = null;
+        if (key === 'ArrowDown' || key === 'ArrowRight') aiTarget = moveFrom(current, key === 'ArrowDown' ? 'down' : 'right');
+        if (aiTarget) {
+          goFocus(aiTarget);
+          event.preventDefault(); event.stopPropagation(); return;
+        }
+      }
       if (key !== 'Enter') return;
       if (current.id === 'search-input') submitSearch();
+      else if (current.id === 'ai-search-input') {
+        if (window.HongguoAiSearch && typeof window.HongguoAiSearch.submit === 'function') window.HongguoAiSearch.submit();
+      }
       else if (current.id === 'account-phone') accountSendCode();
       else if (current.id === 'account-code') accountLogin();
       else return;
@@ -2447,6 +2502,12 @@
       }
       if (current && current.id === 'search-input') {
         submitSearch();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (current && current.id === 'ai-search-input') {
+        if (window.HongguoAiSearch && typeof window.HongguoAiSearch.submit === 'function') window.HongguoAiSearch.submit();
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -3592,6 +3653,10 @@
   function handleBack() {
     var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement;
     if (coreConnectionModalOpen) { closeCoreConnectionModal(true); return true; }
+    if (typeof aiSearchModalOpen === 'function' && aiSearchModalOpen()) {
+      if (window.HongguoAiSearch && typeof window.HongguoAiSearch.close === 'function') window.HongguoAiSearch.close();
+      return true;
+    }
     if (autoCinemaCandidate) cancelPendingAutoCinema();
     if (endRecommendations && endRecommendations.close(true)) return true;
     if (searchSuggestionOpen) { closeSearchSuggestions(true); return true; }
@@ -3644,6 +3709,7 @@
     if (accountQR && accountQR.snapshot().active) cancelAccountQR(false);
     if (typeof closePlaybackCommandMenu === 'function') closePlaybackCommandMenu(false);
     if (typeof closePlaybackMenuHint === 'function') closePlaybackMenuHint();
+    if (typeof aiSearchModalOpen === 'function' && aiSearchModalOpen() && window.HongguoAiSearch && typeof window.HongguoAiSearch.close === 'function') window.HongguoAiSearch.close();
     if (searchScanOpen) closeSearchScan(true);
     if (typeof danmakuScanOpen !== 'undefined' && danmakuScanOpen) closeDanmakuScan(false);
     if (accountKeypadOpen()) numericKeypad.close('background');
@@ -3717,7 +3783,7 @@
     pendingAccountHomeProgram = null;
     startPlayer({ series_id: program.series_id, title: program.title, intro: '', cover: '' }, null, { cardLaunch: !!program.cardLaunch });
   }
-  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); }, openHomeProgram: openHomeProgram };
+  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); else if (current && current.id === 'ai-search-input') goFocus(document.getElementById('ai-search-submit')); }, openHomeProgram: openHomeProgram };
 
   function miniPlayerState() {
     var video = document.getElementById('hero-video');
@@ -8700,6 +8766,7 @@
     } else setTimeout(flushEndRecommendations, 0);
     if (typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen && !event.target.closest('#playback-command-menu')) { goFocus(firstVisible('.playback-command-action')); return; }
     if (scanModalOpen() && !event.target.closest('#search-scan-modal')) { goFocus(document.getElementById('search-scan-close')); return; }
+    if (typeof aiSearchModalOpen === 'function' && aiSearchModalOpen() && !event.target.closest('#ai-search-modal')) { goFocus(document.getElementById('ai-search-input')); return; }
     if (accountCountryModalOpen && !event.target.closest('#account-country-modal')) { goFocus(document.querySelector('.account-country-item.is-selected') || document.getElementById('account-country-close')); return; }
     if (typeof actorWorksOpen !== 'undefined' && actorWorksOpen && !event.target.closest('#actor-works-modal')) { goFocus(document.getElementById('actor-works-close')); return; }
     if (detailModalOpen && event.target.id !== 'detail-tab-episodes') detailFocusPending = false;
@@ -8712,7 +8779,7 @@
     // WebView while the DOM search input remains active. Tell the native
     // shell so it can keep forwarding vertical D-pad navigation to this
     // page; desktop and browser previews keep their existing behavior.
-    if (androidShell && event.target && event.target.id === 'search-input' && window.HongguoTVInput) {
+    if (androidShell && event.target && (event.target.id === 'search-input' || event.target.id === 'ai-search-input') && window.HongguoTVInput) {
       if (typeof window.HongguoTVInput.beginSearchEditing === 'function') {
         window.HongguoTVInput.beginSearchEditing(typeof document.hasFocus === 'function' && document.hasFocus());
       } else if (typeof window.HongguoTVInput.startSearchEditing === 'function') {
@@ -8743,6 +8810,8 @@
     item.addEventListener('click', function () {
       if (item.dataset.action === 'search-submit') {
         submitSearch();
+      } else if (item.dataset.action === 'search-ai-open') {
+        if (window.HongguoAiSearch && typeof window.HongguoAiSearch.open === 'function') window.HongguoAiSearch.open();
       } else if (item.dataset.action === 'search-scan') {
         openSearchScan();
       } else if (item.dataset.action === 'search-history-clear') {
@@ -10286,6 +10355,27 @@
       loadCatalog(uiText('nav.recommend', '推荐'));
     }
   }
+  // The optional AI-search module is loaded before this core script so it can
+  // keep the UI isolated.  It enters the same playback path through this
+  // narrow bridge instead of duplicating player state or resolver logic.
+  window.HongguoTVSearch = {
+    start: function (item, target) { startPlayer(item, target); },
+    cancelNormalSearch: function () {
+      searchPager.cancel();
+      searchItems = [];
+      searchPager.items = [];
+      searchPager.buffer = [];
+      searchPager.loaded = false;
+      searchPager.more = false;
+      searchPager.error = '';
+      searchPager.seen = Object.create(null);
+      if (searchResults) searchResults.innerHTML = '';
+      var count = document.getElementById('search-result-count');
+      if (count) count.textContent = '';
+    },
+    hideSearchDiscovery: function () { if (searchDiscovery) searchDiscovery.hide(); },
+    showSearchDiscovery: function () { if (searchDiscovery) searchDiscovery.show(); }
+  };
   updateWebOSAudioSettings();
   initRecommendationDirectionSettings();
   initRecommendationAutoCinemaSettings();

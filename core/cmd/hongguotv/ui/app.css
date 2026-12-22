@@ -544,6 +544,20 @@ html.android-shell #playback-command-menu { display: none !important; }
 .search-box .search-action { flex: 0 0 auto; height: 48px; }
 .search-scan svg { width: 22px; height: 22px; margin-right: 8px; vertical-align: middle; }
 .search-scan span { display: inline-block; vertical-align: middle; }
+.search-ai { color: #ffdbe4; border-color: #744052; background: #2c2027; }
+.search-ai.is-focused, .search-ai:focus:not(.pointer-focus-muted) { color: #241116; background: #f35d7b; border-color: #f35d7b; }
+.ai-search-modal { position: fixed; z-index: 320; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 8, 13, .78); }
+.ai-search-dialog { width: 640px; max-width: 100%; padding: 26px; box-sizing: border-box; border: 1px solid rgba(243, 93, 123, .42); border-radius: 18px; background: #1b1c26; box-shadow: 0 18px 60px rgba(0, 0, 0, .42); }
+.ai-search-dialog h2 { margin: 0 0 10px; font-size: 28px; }
+.ai-search-modal-copy { margin: 0 0 16px; color: #b9bac7; font-size: 15px; line-height: 1.5; }
+.ai-search-input { display: block; width: 100%; min-height: 132px; padding: 14px 16px; box-sizing: border-box; resize: none; border: 1px solid #4b3c46; border-radius: 12px; color: #f3f3f7; background: #11121a; font: inherit; font-size: 17px; line-height: 1.55; }
+.ai-search-input:focus, .ai-search-input.is-focused { outline: none; border-color: #f35d7b; box-shadow: 0 0 0 3px #fff; }
+.ai-search-modal-note { min-height: 24px; margin: 10px 0 0; color: #a9aab7; font-size: 13px; }
+.ai-search-modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; }
+.ai-search-modal-action { min-width: 112px; min-height: 44px; padding: 0 18px; border: 1px solid #454652; border-radius: 10px; color: #e5e6ef; background: #292a36; font: inherit; font-weight: 600; }
+.ai-search-modal-submit { border-color: #f35d7b; color: #241116; background: #f35d7b; }
+.ai-search-modal-action.is-focused, .ai-search-modal-action:focus:not(.pointer-focus-muted) { outline: none; color: #241116; background: #f35d7b; border-color: #f35d7b; box-shadow: 0 0 0 3px #fff; }
+.ai-search-modal-action:not(.ai-search-modal-submit).is-focused, .ai-search-modal-action:not(.ai-search-modal-submit):focus:not(.pointer-focus-muted) { color: #fff; }
 /* Text-only discovery stays cheap on old TV WebViews. Margin spacing also
    works without flex-gap; focus paints the complete row without motion. */
 .search-discovery { margin: 0 0 16px; }
@@ -632,6 +646,19 @@ html.android-shell #playback-command-menu { display: none !important; }
 .search-result-head { display: flex; align-items: baseline; gap: 12px; padding: 22px 0 14px; }
 .search-result-head strong { font-size: 20px; }
 .search-result-head span { color: #9697a3; font-size: 13px; }
+.ai-search-status { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 0 0 16px; padding: 14px 16px; color: #e5e6ef; background: linear-gradient(105deg, rgba(243,93,123,.16), rgba(255,255,255,.045)); border: 1px solid rgba(243,93,123,.34); border-radius: 12px; }
+.ai-search-copy { min-width: 0; }
+.ai-search-kicker { display: block; margin-bottom: 4px; color: #ffb8c8; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+.ai-search-summary { display: block; overflow: hidden; color: #f7f7fb; font-size: 15px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.ai-search-note { display: block; margin-top: 4px; color: #a8a9b5; font-size: 12px; }
+.ai-search-reset { flex: 0 0 auto; min-height: 38px; padding: 0 14px; color: #f6dce2; background: rgba(16,17,23,.56); border: 1px solid rgba(255,255,255,.2); border-radius: 9px; font: inherit; }
+.ai-search-reset.is-focused, .ai-search-reset:focus:not(.pointer-focus-muted) { outline: none; color: #241116; background: #f35d7b; box-shadow: 0 0 0 3px #fff; }
+.ai-search-result-card { position: relative; }
+.ai-search-result-card::after { display: none; }
+.ai-search-result-poster { display: flex; align-items: flex-end; justify-content: flex-start; width: 100%; aspect-ratio: 2 / 3; padding: 14px; overflow: hidden; color: rgba(255,255,255,.9); background: linear-gradient(145deg, #4a2635, #1e202b 72%); border-radius: 10px; font-size: 18px; font-weight: 700; line-height: 1.25; }
+.ai-search-result-card:nth-child(2n) .ai-search-result-poster { background: linear-gradient(145deg, #263d4d, #1d202b 72%); }
+.ai-search-result-card:nth-child(3n) .ai-search-result-poster { background: linear-gradient(145deg, #59452b, #1d202b 72%); }
+.ai-search-result-reason { display: block; overflow: hidden; padding: 4px 4px 0; color: #c0c1cb; font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .search-results { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 26px 20px; padding-bottom: 18px; }
 .search-result-card { min-width: 0; padding: 0 0 8px; overflow: hidden; color: #fff; background: transparent; border: 1px solid transparent; border-radius: 11px; text-align: left; }
 .search-result-card-image { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: #2d2e36; border-radius: 10px; }
