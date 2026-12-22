@@ -94,6 +94,15 @@ func TestAISearchUsesSignedSSERequest(t *testing.T) {
 		if r.Header.Get("X-Gorgon") == "" || r.Header.Get("Content-Type") == "" {
 			t.Errorf("signed headers missing: %v", r.Header)
 		}
+		if r.Header.Get("X-Tt-Token") != "" {
+			t.Errorf("AI search must not send the account token")
+		}
+		if cookie, err := r.Cookie("sessionid"); err == nil && cookie.Value != "" {
+			t.Errorf("AI search must not send the account session cookie")
+		}
+		if cookie, err := r.Cookie("install_id"); err != nil || cookie.Value != "7391234567890123457" {
+			t.Errorf("AI search must retain registered device identity, got %v, %v", cookie, err)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "event: message\ndata: "+aiFixturePayload(t, "真实剧集")+"\n\n")
 		fmt.Fprint(w, "event: done\ndata: [DONE]\n\n")
@@ -102,7 +111,11 @@ func TestAISearchUsesSignedSSERequest(t *testing.T) {
 	client := &passportClient{
 		http:    server.Client(),
 		base:    server.URL,
-		session: accountSession{DeviceID: "7391234567890123456", InstallID: "7391234567890123457", Registered: true, Cookies: map[string]string{}},
+		session: accountSession{
+			DeviceID: "7391234567890123456", InstallID: "7391234567890123457",
+			Registered: true, Token: "test-account-token",
+			Cookies: map[string]string{"sessionid": "test-account-session", "install_id": "7391234567890123457"},
+		},
 	}
 	result, err := client.AISearch(context.Background(), "重生复仇")
 	if err != nil {

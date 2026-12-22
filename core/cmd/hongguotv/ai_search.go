@@ -363,6 +363,17 @@ func (c *passportClient) AISearch(ctx context.Context, query string) (AISearchRe
 	if query == "" || len([]rune(query)) > 120 {
 		return AISearchResult{}, errors.New("请输入剧情描述或关键词")
 	}
+	// The AI recommendation endpoint accepts anonymous device-signed requests.
+	// Keep this call independent from the user's Passport login: account
+	// credentials are not needed here and can make persisted sessions fail
+	// with HTTP 400. Retain only the device identity required for signing.
+	aiClient := *c
+	aiClient.session = cloneAccountSession(c.session)
+	aiClient.session.Token = ""
+	aiClient.session.Cookies = map[string]string{}
+	if aiClient.session.Registered && aiClient.session.InstallID != "" {
+		aiClient.session.Cookies["install_id"] = aiClient.session.InstallID
+	}
 	ctx, cancel := context.WithTimeout(ctx, 38*time.Second)
 	defer cancel()
 	body, err := json.Marshal(map[string]any{
@@ -375,7 +386,7 @@ func (c *passportClient) AISearch(ctx context.Context, query string) (AISearchRe
 	var lastErr error
 	for _, base := range aiSearchBases(c.base) {
 		acc := newAISearchAccumulator(query)
-		req, err := c.newAISignedRequest(ctx, base, aiSearchPath, http.MethodPost, body, "application/json; charset=utf-8")
+		req, err := aiClient.newAISignedRequest(ctx, base, aiSearchPath, http.MethodPost, body, "application/json; charset=utf-8")
 		if err != nil {
 			lastErr = err
 			continue
