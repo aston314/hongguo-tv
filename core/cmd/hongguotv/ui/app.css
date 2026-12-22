@@ -547,7 +547,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .search-ai { color: #ffdbe4; border-color: #744052; background: #2c2027; }
 .search-ai.is-focused, .search-ai:focus:not(.pointer-focus-muted) { color: #241116; background: #f35d7b; border-color: #f35d7b; }
 .ai-search-modal { position: fixed; z-index: 320; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 8, 13, .78); }
-.ai-search-dialog { width: 640px; max-width: 100%; padding: 26px; box-sizing: border-box; border: 1px solid rgba(243, 93, 123, .42); border-radius: 18px; background: #1b1c26; box-shadow: 0 18px 60px rgba(0, 0, 0, .42); }
+.ai-search-dialog { width: 640px; max-width: 100%; padding: 26px; box-sizing: border-box; background: #22232c; border: 1px solid #454652; border-radius: 17px; }
 .ai-search-dialog h2 { margin: 0 0 10px; font-size: 28px; }
 .ai-search-modal-copy { margin: 0 0 16px; color: #b9bac7; font-size: 15px; line-height: 1.5; }
 .ai-search-input { display: block; width: 100%; min-height: 132px; padding: 14px 16px; box-sizing: border-box; resize: none; border: 1px solid #4b3c46; border-radius: 12px; color: #f3f3f7; background: #11121a; font: inherit; font-size: 17px; line-height: 1.55; }
