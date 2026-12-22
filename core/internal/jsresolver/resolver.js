@@ -1242,7 +1242,10 @@ factories["device-pure"]=function(module,exports,require){
 var crypto=require('crypto'),zlib=require('zlib'),UA='com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 function trim(v) { return String(v == null ? '' : v).replace(/^\s+|\s+$/g, ''); }
 function str(v) { return v == null ? '' : String(v); }
-function validID(v) { return /^[0-9]{1,32}$/.test(trim(v)); }
+function validID(v) {
+    v = trim(v);
+    return /^[0-9]{1,32}$/.test(v) && !/^0+$/.test(v);
+  }
 function fail(message, status, code) { var e = new Error(message); e.status = status || 502; e.code = code || 'ACCOUNT_ERROR'; return e; }
 // Keep numeric IDs exact without rebuilding every character of the input.
 // Strings (including escaped quotes/backslashes) are consumed as one token, so
