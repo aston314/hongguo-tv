@@ -23,7 +23,7 @@
 
 Android TV 和 webOS 的“找剧”支持收藏手机扫码页。手机与电视在同一局域网时，可以重复发送剧名。
 
-本版优化详情页选集布局，按钮自适应铺满可用宽度，减少右侧空白。
+本版修复历史与收藏独立同步，避免已删除的历史记录被重新生成；同时优化详情页选集布局，按钮自适应铺满可用宽度，减少右侧空白。
 
 默认播放规则会自动更新，也可在“设置 → 播放保障”手动检查，无需重启应用。保留原有可选 JS 修复与原生兜底；繁体界面新增剧名、简介的本地转换。
 
@@ -43,7 +43,7 @@ Android 5 兼容版适用 Android 5.0/5.1，沿用标准版播放方式。已安
 
 ## 桌面版
 
-[桌面版 0.2.193](https://github.com/aston314/hongguo-tv-releases/releases/tag/desktop-v0.2.193) 提供 macOS 通用 ZIP 和 Windows x64 ZIP，并支持小窗播放，横竖屏自动适配，拖动缩放保持视频比例。本版优化详情页选集布局，按钮自适应铺满可用宽度，减少右侧空白。macOS 需要 11 或更高版本；Windows 需要 Microsoft Edge WebView2 Runtime，默认播放 HEVC 依赖系统 HEVC Video Extensions；如仍无法播放，可在“设置 → 播放解码”选择“CPU 软解（WASM）”，下次播放或切集生效。软解支持 HEVC/H.264，不支持 ByteVC2，流畅度取决于 CPU，倍速暂时会改变音调。
+[桌面版 0.2.193](https://github.com/aston314/hongguo-tv-releases/releases/tag/desktop-v0.2.193) 提供 macOS 通用 ZIP 和 Windows x64 ZIP，并支持小窗播放，横竖屏自动适配，拖动缩放保持视频比例。本版修复历史与收藏独立同步，避免已删除的历史记录被重新生成；同时优化详情页选集布局，按钮自适应铺满可用宽度，减少右侧空白。macOS 需要 11 或更高版本；Windows 需要 Microsoft Edge WebView2 Runtime，默认播放 HEVC 依赖系统 HEVC Video Extensions；如仍无法播放，可在“设置 → 播放解码”选择“CPU 软解（WASM）”，下次播放或切集生效。软解支持 HEVC/H.264，不支持 ByteVC2，流畅度取决于 CPU，倍速暂时会改变音调。
 
 ## webOS
 
