@@ -1221,6 +1221,7 @@
   "ui.noGuestHistory": "本機暫無登入前的觀看歷史。",
   "ui.notLoggedInLocal": "未登入 · 記錄保存在本機",
   "ui.syncing": "正在同步…",
+  "ui.syncRequesting": "正在請求同步…",
   "ui.syncPending": "等待同步",
   "ui.syncIncomplete": "同步暫未完成",
   "ui.synced": "已同步",

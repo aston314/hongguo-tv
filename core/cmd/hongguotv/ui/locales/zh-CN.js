@@ -1224,6 +1224,7 @@
     'ui.noGuestHistory': '本机暂无登录前的观看历史。',
     'ui.notLoggedInLocal': '未登录 · 记录保存在本机',
     'ui.syncing': '正在同步…',
+    'ui.syncRequesting': '正在请求同步…',
     'ui.syncPending': '等待同步',
     'ui.syncIncomplete': '同步暂未完成',
     'ui.synced': '已同步',

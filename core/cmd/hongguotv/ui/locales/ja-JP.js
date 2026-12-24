@@ -1221,6 +1221,7 @@
   "ui.noGuestHistory": "この端末ありませんログイン前の視聴履歴。",
   "ui.notLoggedInLocal": "該当する内容はありません",
   "ui.syncing": "同期中…",
+  "ui.syncRequesting": "同期を要求中…",
   "ui.syncPending": "同期待ち",
   "ui.syncIncomplete": "同期が完了していません",
   "ui.synced": "同期済み",
