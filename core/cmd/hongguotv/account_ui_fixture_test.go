@@ -73,6 +73,8 @@ func TestAccountBrowserFixture(t *testing.T) {
 			} else {
 				ioJSON(w, `{"message":"success","data":{"ticket":"fixture-ticket"}}`)
 			}
+		case "/reading/user/info/v1/":
+			ioJSON(w, `{"code":0,"data":{"user_name":"红果资料演示昵称","avatar_url":"https://profile-fixture.example/avatar.svg"}}`)
 		case "/reading/bookapi/read_history/list/v":
 			writeJSON(w, 200, map[string]any{"code": 0, "data": map[string]any{"data_list": rows, "has_more": false}})
 		case "/reading/bookapi/bookshelf/video/list/v":

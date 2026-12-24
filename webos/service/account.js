@@ -14,6 +14,7 @@
   var sign = require('./passport-sign');
   var seriesDetailSign = require('./series-detail-sign');
   var createScan = require('./account-scan');
+  var accountProfile = require('./account-profile');
 
   var API_BASE = 'https://api5-normal-lq.fqnovel.com';
   var DEVICE_BASE = 'https://log.snssdk.com';
@@ -240,7 +241,30 @@
     var next = { version: 1, session: session, profile: profile, login_method: method };
     this.writeState(next); this.state = next; this.attachClient(); this.login = null; this.syncError = '';
     var self = this, generation = this.generation;
-    setTimeout(function () { if (self.generation === generation && self.state === next) self.sync().catch(function () {}); }, 0);
+    setTimeout(function () { if (self.generation === generation && self.state === next) { self.sync().catch(function () {}); if (self.profileStarted) self.refreshProfile(); } }, 0);
+  };
+  Account.prototype.startProfileRefresh = function () {
+    if (this.profileStarted) return;
+    this.profileStarted = true;
+    this.refreshProfile();
+  };
+  Account.prototype.refreshProfile = function () {
+    var self = this, state = self.state, generation = self.generation, session = state.session;
+    if (!state.profile || !session.registered || !(session.token || session.cookies.sessionid || session.cookies.sessionid_ss)) return Promise.resolve();
+    if (self.profilePromise && self.profileGeneration === generation) return self.profilePromise;
+    var uid = state.profile.uid;
+    // Isolate profile response cookies from the active login/sync client.
+    var client = new Client(JSON.parse(JSON.stringify(session)), function () {}, self.requestBuffer);
+    function current() { return self.generation === generation && self.state === state && self.state.profile && self.state.profile.uid === uid; }
+    var operation = accountProfile.fetch(function (pathname, query) { return client.request(pathname, 'GET', query, null, false); }, uid, current).then(function (incoming) {
+      if (!current()) return;
+      var updated = accountProfile.merge(state.profile, incoming);
+      if (JSON.stringify(updated) === JSON.stringify(state.profile)) return;
+      var next = Object.assign({}, self.state, { profile: updated });
+      self.writeState(next); self.state.profile = updated;
+    }).catch(function () {}).then(function () { if (self.profilePromise === operation) self.profilePromise = null; });
+    self.profileGeneration = generation; self.profilePromise = operation;
+    return operation;
   };
   Account.prototype.startQR = function () {
     if (this.state.profile) throw fail('请先退出当前账号', 409, 'ACCOUNT_CHANGED');
@@ -257,7 +281,7 @@
     if (!this.state.profile && qr && qr.id === id) { this.generation++; this.scan.cancel(id); }
     return this.status();
   };
-  Account.prototype.close = function () { this.generation++; this.scan.cancel(); };
+  Account.prototype.close = function () { this.generation++; this.profileStarted = false; this.scan.cancel(); };
   Account.prototype.status = function () { var s = this.state, l = this.login, guest = this.readGuestLibrary(), local = s.profile ? this.library() : null, pending = local && local.cloud && Array.isArray(local.cloud.pending) ? local.cloud.pending.length : 0, latest = {}, available = 0; (guest.entries || []).forEach(function (e) { var id = str(e.drama && e.drama.series_id); if (!e.last_played_at || !validID(id) || !validID(str(e.video_id)) || Number(e.episode) < 1) return; latest[id] = Math.max(latest[id] || 0, Number(e.last_played_at)); }); if (s.profile) Object.keys(latest).forEach(function (id) { var own = (local.entries || []).filter(function (e) { return str(e.drama && e.drama.series_id) === id; })[0], hidden = local.cloud && local.cloud.hidden || {}; if ((!own || Number(own.last_played_at) < latest[id]) && !(hidden['history:' + id] >= latest[id])) available++; }); return { qr_login_available: true, qr_login: this.scan ? this.scan.snapshot() : null, login_method: s.profile ? s.login_method || 'phone' : '', logged_in: !!s.profile, profile: s.profile || null, phase: s.profile ? 'logged_in' : this.scan && this.scan.snapshot() && ['preparing', 'pending', 'scanned', 'processing'].indexOf(this.scan.snapshot().state) >= 0 ? 'qr' : l && l.mfa ? 'mfa' : l ? 'code' : 'phone', phone: l ? mask(l.phone) : '', country_code: l ? splitPhone(l.phone).code : '', retry_after: l && l.retry_after > Date.now() ? Math.ceil((l.retry_after - Date.now()) / 1000) : 0, sms_state: l && l.sms_state || '', sms_number: l && l.mfa && l.mfa.channel_mobile || '', sms_content: l && l.mfa && l.mfa.sms_content || '', mfa_expires_at: l && l.mfa_expires || 0, error: l && l.error || '', app_code_available: !!(l && l.app_code_available), sync: { state: !s.profile ? 'signed_out' : this.syncing ? 'syncing' : this.syncError ? 'error' : pending ? 'pending' : 'idle', pending: pending, last_sync: local && local.cloud && local.cloud.last_sync || 0, error: this.syncError || local && local.cloud && local.cloud.sync_error || '' }, guest_history: { total: Object.keys(latest).length, available: available }, capabilities: ['browse', 'search', 'play', 'local-library', 'account-login', 'account-mfa', 'follow', 'reservations', 'notifications', 'player-actions', 'cloud-library'] }; };
   Account.prototype.sendCode = function (country, local) {
     var self = this, phone = canonical(country, local);

@@ -26,7 +26,7 @@ function fixture(locale = 'zh-CN', desktopShell = false) {
     getElementById(id) {
       if (!nodes[id]) nodes[id] = {
         id, textContent: '', value: '', disabled: false, hidden: false, attrs: {},
-        classList: { toggle() {}, contains() { return false; } },
+        classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
         setAttribute(name, value) { this.attrs[name] = String(value); },
         getAttribute(name) { return this.attrs[name] || ''; }, removeAttribute(name) { delete this.attrs[name]; },
         closest() { return null; }, addEventListener(name, handler) { this[name] = handler; }
@@ -72,7 +72,7 @@ function fixture(locale = 'zh-CN', desktopShell = false) {
     vm.runInContext(fs.readFileSync(require.resolve(ui + file), 'utf8'), context);
   }
   context.HongguoI18n.setLocale(locale);
-  vm.runInContext(['renderAccount', 'accountRequest', 'pollAccount'].map(fn).join('\n'), context);
+  vm.runInContext(['renderAccountProfile', 'renderAccount', 'accountRequest', 'pollAccount'].map(fn).join('\n'), context);
   vm.runInContext(source.split('\n').find(line => line.includes("document.getElementById('account-sync').addEventListener('click'")), context);
   const timer = source.slice(source.indexOf('  accountPollTimer = setInterval('), source.indexOf('\n  openStartupPage();'));
   vm.runInContext(timer, context);

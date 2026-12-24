@@ -1,0 +1,171 @@
+[
+  {
+    "case": "info",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_id_str": "7391234567890123456",
+        "user_name": "官方昵称",
+        "expand_avatar_url": "https://p3-reading.byteimg.com/avatar.jpg"
+      }
+    },
+    "name": "官方昵称",
+    "avatar": "https://p3-reading.byteimg.com/avatar.jpg"
+  },
+  {
+    "case": "ugc",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "ugc_user": {
+          "user_id": "7391234567890123456",
+          "base_info": {
+            "user_name": "繁體暱稱",
+            "user_avatar": "https://p26.douyinpic.com/avatar.jpeg"
+          }
+        }
+      }
+    },
+    "name": "繁體暱稱",
+    "avatar": "https://p26.douyinpic.com/avatar.jpeg"
+  },
+  {
+    "case": "nested_user",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_info": {
+          "user_id_str": "7391234567890123456",
+          "base_info": {
+            "nickname": "官方昵称",
+            "avatar_url": "https://p3-reading.byteimg.com/a.png"
+          }
+        }
+      }
+    },
+    "name": "官方昵称",
+    "avatar": "https://p3-reading.byteimg.com/a.png"
+  },
+  {
+    "case": "missing_id",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_name": "官方昵称"
+      }
+    },
+    "name": "官方昵称",
+    "avatar": ""
+  },
+  {
+    "case": "wrong_id",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_id_str": "987654321",
+        "user_name": "别人的昵称",
+        "avatar_url": "https://p3-reading.byteimg.com/a.png"
+      }
+    },
+    "name": "",
+    "avatar": ""
+  },
+  {
+    "case": "anonymous",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_id": 0,
+        "user_name": "游客"
+      }
+    },
+    "name": "",
+    "avatar": ""
+  },
+  {
+    "case": "conflicting_id",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_id_str": "7391234567890123456",
+        "user_id": "987654321",
+        "user_name": "错误资料"
+      }
+    },
+    "name": "",
+    "avatar": ""
+  },
+  {
+    "case": "nested_wrong_id",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "ugc_user": {
+          "user_id": "987654321",
+          "base_info": {
+            "name": "错误资料"
+          }
+        }
+      }
+    },
+    "name": "",
+    "avatar": ""
+  },
+  {
+    "case": "unsafe_avatar",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_name": "官方昵称",
+        "avatar_url": "javascript:alert(1)"
+      }
+    },
+    "name": "官方昵称",
+    "avatar": ""
+  },
+  {
+    "case": "credential_url",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_name": "官方昵称",
+        "avatar_url": "https://private@example.test/a"
+      }
+    },
+    "name": "官方昵称",
+    "avatar": ""
+  },
+  {
+    "case": "malformed_avatar",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {
+        "user_name": "官方昵称",
+        "avatar_url": "https://[invalid/a"
+      }
+    },
+    "name": "官方昵称",
+    "avatar": ""
+  },
+  {
+    "case": "empty",
+    "uid": "7391234567890123456",
+    "payload": {
+      "code": 0,
+      "data": {}
+    },
+    "name": "",
+    "avatar": ""
+  }
+]

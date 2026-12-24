@@ -4299,6 +4299,33 @@
     if (pageMode() === 'account' && accountQR && accountLoginMethod === 'qr' && accountQR.snapshot().state === 'idle') startAccountQR();
     if (!wasInitialized) startPendingAccountHomeProgram();
   }
+  function renderAccountProfile(data) {
+    var profile = data.logged_in && data.profile || {};
+    document.getElementById('account-name').textContent = profile.name || '';
+    document.getElementById('account-phone-mask').textContent = profile.phone || '';
+    var image = document.getElementById('account-avatar-image');
+    var fallback = document.getElementById('account-avatar-fallback');
+    var avatar = /^https:\/\/[^\/?#\s@\\]+(?:[/?#][^\s\\]*)?$/i.test(profile.avatar || '') ? profile.avatar : '';
+    var key = (profile.uid || '') + ':' + avatar;
+    if (image.__accountAvatarKey === key) return;
+    image.__accountAvatarKey = key;
+    image.classList.add('is-hidden');
+    fallback.classList.remove('is-hidden');
+    image.onload = null; image.onerror = null;
+    image.removeAttribute('src');
+    if (!avatar) return;
+    image.onload = function () {
+      if (image.__accountAvatarKey !== key) return;
+      image.classList.remove('is-hidden'); fallback.classList.add('is-hidden');
+    };
+    image.onerror = function () {
+      if (image.__accountAvatarKey !== key) return;
+      image.classList.add('is-hidden'); fallback.classList.remove('is-hidden');
+      image.removeAttribute('src');
+    };
+    image.setAttribute('src', avatar);
+  }
+
   function renderAccount() {
     var data = accountData || { phase: 'phone', logged_in: false, sync: { state: 'local' } };
     if (accountKeypadOpen() && (data.logged_in || data.phase !== accountKeypadPhase || accountBusy)) numericKeypad.close('context');
@@ -4342,10 +4369,7 @@
     var guestHistory = data.guest_history || {};
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
-    if (logged) {
-      document.getElementById('account-name').textContent = data.profile.name;
-      document.getElementById('account-phone-mask').textContent = data.profile.phone || '';
-    }
+    renderAccountProfile(data);
     document.getElementById('account-sms-number').textContent = data.sms_number || '';
     document.getElementById('account-sms-content').textContent = data.sms_content || '';
     var smsImage = document.getElementById('account-sms-qr-image');
