@@ -465,7 +465,6 @@
     'account.sent': '我已发送',
     'account.cancelVerification': '取消验证',
     'account.mergeHistory': '合并登录前记录',
-    'account.syncFootnote': '同一部剧保留较新的观看进度，合并后自动同步。登录前的原记录继续保留，退出账号后仍可查看。点赞针对当前播放集，登录后可使用。',
     'settings.currentVersion': '当前版本 ',
     'settings.openFolder': '打开所在文件夹',
     'settings.licenses': '开源许可',

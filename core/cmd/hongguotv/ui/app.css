@@ -992,8 +992,6 @@ html.android-shell #playback-command-menu { display: none !important; }
 .account-message { min-height: 1.5em; margin-bottom: 0; color: #f3b6bf !important; word-wrap: break-word; overflow-wrap: anywhere; }
 .account-sync-state { font-size: 1.25rem; color: #fff !important; }
 .account-footnote { margin-top: 2rem; font-size: 1rem; }
-.account-reading { border-radius: .3rem; }
-.account-reading.is-focused, .account-reading:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 2px #fff; }
 .account-history-import { margin-top: 1.1rem; }
 .account-history-import p { margin: .7rem 0 0; font-size: 1rem; }
 .account-avatar { width: 3.5rem; height: 3.5rem; margin-bottom: 1rem; }

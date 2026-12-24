@@ -62,7 +62,6 @@
     accountInputs: '.account-input',
     accountKeypad: '.account-keypad-key',
     accountActions: '.account-action',
-    accountReading: '.account-reading',
     appUpdates: '.app-update-action',
     repairSettings: '.repair-action',
     announcements: '.announcement-action',
@@ -1365,7 +1364,6 @@
     if (element.classList.contains('library-card')) return 'libraryItems';
     if (element.classList.contains('library-remove')) return 'libraryRemovals';
     if (element.classList.contains('account-input')) return 'accountInputs';
-    if (element.classList.contains('account-reading')) return 'accountReading';
     if (element.classList.contains('announcement-action')) return 'announcements';
     if (element.classList.contains('repair-action')) return 'repairSettings';
     if (element.classList.contains('app-update-action')) return 'appUpdates';
@@ -2145,11 +2143,6 @@
       if (direction === 'down') return firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action');
       return null;
     }
-    if (zone === 'accountReading') {
-      if (direction === 'up') return firstVisible('#account-import-history') || firstVisible('#account-sync') || (isFocusTarget(accountLeftFocus) ? accountLeftFocus : null) || firstVisible('#account-logout') || firstVisible('#account-send-code') || activeSidebar();
-      if (direction === 'left') return isFocusTarget(accountLeftFocus) ? accountLeftFocus : firstVisible('#account-logout') || firstVisible('#account-method-phone') || firstVisible('#account-phone') || activeSidebar();
-      return null;
-    }
     if (zone === 'accountInputs' || zone === 'accountActions') {
       var qrSelected = accountLoginMethod === 'qr' && accountData && accountData.qr_login_available;
       if (current.id === 'account-method-phone' || current.id === 'account-method-qr') {
@@ -2170,7 +2163,7 @@
       var leftSelector = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
       if (current.id === 'account-sync' || current.id === 'account-import-history') {
         if (direction === 'left') return focusables(leftSelector).indexOf(accountLeftFocus) >= 0 ? accountLeftFocus : firstVisible(leftSelector) || activeSidebar();
-        if (direction === 'down') return (current.id === 'account-sync' ? firstVisible('#account-import-history') : null) || firstVisible('#account-sync-note');
+        if (direction === 'down') return current.id === 'account-sync' ? firstVisible('#account-import-history') : null;
         if (direction === 'up') return current.id === 'account-import-history' ? firstVisible('#account-sync') || firstVisible(leftSelector) : null;
         return null;
       }
@@ -2184,7 +2177,7 @@
       }
       var target = moveGrid(leftSelector, current, direction);
       if (target) return target;
-      if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history') || firstVisible('#account-sync-note'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history') || firstVisible('#account-sync-note'); }
+      if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history'); }
       return direction === 'left' || direction === 'up' ? activeSidebar() : null;
     }
     if (zone === 'libraryItems') {

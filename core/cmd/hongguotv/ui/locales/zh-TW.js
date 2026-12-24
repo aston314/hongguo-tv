@@ -462,7 +462,6 @@
   "account.sent": "我已發送",
   "account.cancelVerification": "取消驗證",
   "account.mergeHistory": "合併登入前記錄",
-  "account.syncFootnote": "同一部劇保留較新的觀看進度，合併後自動同步。登入前的原記錄繼續保留，登出帳號後仍可查看。點贊針對當前播放集，登入後可使用。",
   "settings.currentVersion": "當前版本 ",
   "settings.openFolder": "打開所在資料夾",
   "settings.licenses": "開源許可",

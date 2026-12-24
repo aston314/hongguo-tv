@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.js'), 'utf8');
-const html = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/index.html'), 'utf8');
 function fn(name) {
   const match = source.match(new RegExp('  function ' + name + '\\([^]*?\\n  \\}'));
   assert.ok(match, name);
@@ -20,7 +19,7 @@ function runtime(mode = 'account') {
   };
   function node(id, classes, top = 100, height = 52) {
     const value = {
-      id, tagName: id === 'account-sync-note' ? 'P' : 'BUTTON', disabled: false,
+      id, tagName: 'BUTTON', disabled: false,
       classList: { contains: name => classes.includes(name) },
       parentElement: page,
       getClientRects: () => value.hidden ? [] : [{}],
@@ -35,8 +34,7 @@ function runtime(mode = 'account') {
   const document = { body: {}, activeElement: null, getElementById: id => nodes[id] || null };
   const logout = node('account-logout', ['account-action']);
   const sync = node('account-sync', ['account-action'], 300);
-  const merge = node('account-import-history', ['account-action'], 400);
-  const note = node('account-sync-note', ['account-reading'], 510, 103);
+  const merge = node('account-import-history', ['account-action'], 510);
   const sidebar = node('sidebar', ['side-item']);
   const button = node('playback-repair-toggle', ['repair-action', 'account-action'], 325);
   const context = vm.createContext({
@@ -54,7 +52,7 @@ function runtime(mode = 'account') {
     window: { getComputedStyle: value => ({ visibility: 'visible', overflowY: value === page ? 'auto' : 'visible' }) }
   });
   vm.runInContext(['revealSidebarFocus', 'zoneOf', 'goFocus', 'moveFrom'].map(fn).join('\n'), context);
-  return { context, document, nodes, page, logout, sync, merge, note, sidebar, button };
+  return { context, document, nodes, page, logout, sync, merge, sidebar, button };
 }
 
 test('focusing a visible settings switch leaves the title and scroll position unchanged', () => {
@@ -68,44 +66,33 @@ test('account focus reveals only clipped content and leaves room for its ring', 
   const f = runtime();
   f.context.goFocus(f.sync);
   assert.equal(f.page.scrollTop, 0);
-  f.context.goFocus(f.note);
-  assert.equal(f.page.scrollTop, 79);
-  assert.equal(f.note.getBoundingClientRect().bottom, 534);
-  f.context.goFocus(f.note);
-  assert.equal(f.page.scrollTop, 79, 'repeated focus must not move the page');
+  f.context.goFocus(f.merge);
+  assert.equal(f.page.scrollTop, 28);
+  assert.equal(f.merge.getBoundingClientRect().bottom, 534);
+  f.context.goFocus(f.merge);
+  assert.equal(f.page.scrollTop, 28, 'repeated focus must not move the page');
 });
 
-test('the sync explanation stays reachable when merge is disabled and returns to sync or the left card', () => {
+test('sync stays bounded when merge is disabled and can return to the left card', () => {
   const f = runtime();
   f.merge.disabled = true;
-  assert.equal(f.context.zoneOf(f.note), 'accountReading');
-  assert.equal(f.context.moveFrom(f.sync, 'down'), f.note);
-  assert.equal(f.context.moveFrom(f.note, 'up'), f.sync);
-  assert.equal(f.context.moveFrom(f.note, 'left'), f.logout);
-  assert.equal(f.context.moveFrom(f.note, 'down'), null);
-  assert.equal(f.context.moveFrom(f.note, 'right'), null);
+  assert.equal(f.context.moveFrom(f.sync, 'down'), null);
+  assert.equal(f.context.moveFrom(f.sync, 'left'), f.logout);
 });
 
-test('enabled merge keeps its original order before the reading region', () => {
+test('enabled merge keeps its original order and the final action stays bounded', () => {
   const f = runtime();
   assert.equal(f.context.moveFrom(f.sync, 'down'), f.merge);
-  assert.equal(f.context.moveFrom(f.merge, 'down'), f.note);
-  assert.equal(f.context.moveFrom(f.note, 'up'), f.merge);
+  assert.equal(f.context.moveFrom(f.merge, 'down'), null);
   assert.equal(f.context.moveFrom(f.merge, 'up'), f.sync);
+  assert.equal(f.context.moveFrom(f.merge, 'left'), f.logout);
 });
 
-test('logged-out users can read the explanation without enabling any account action', () => {
+test('logged-out users do not focus disabled account actions', () => {
   const f = runtime();
   f.context.accountData = { logged_in: false };
   f.sync.disabled = f.merge.disabled = true;
-  assert.equal(f.context.moveFrom(f.logout, 'right'), f.note);
-  assert.equal(f.context.moveFrom(f.note, 'up'), f.logout);
+  assert.equal(f.context.moveFrom(f.logout, 'right'), null);
   assert.equal(f.sync.disabled, true);
   assert.equal(f.merge.disabled, true);
-  f.context.accountLeftFocus = null;
-  assert.equal(f.context.moveFrom(f.note, 'left'), f.logout);
-});
-
-test('the reading region is a localized note and is not an account action', () => {
-  assert.match(html, /<p class="account-footnote account-reading" id="account-sync-note" tabindex="0" data-focus="account-sync-note" role="note" data-i18n="account.syncFootnote">/);
 });
