@@ -12,7 +12,7 @@
 .recommended-app-meta > span { margin-right: 16px; }
 .recommended-app-meta > span:empty { display: none; }
 .recommended-app-screen { display: block; flex: 0 0 34%; width: 34%; height: auto; max-width: 480px; border: 1px solid #444650; border-radius: 9px; }
-.recommended-app-action { display: block; min-width: 150px; max-width: 100%; min-height: 44px; padding: 11px 23px; border-radius: 9px; font-size: 16px; font-weight: 600; line-height: 1.35; text-align: center; }
+.recommended-app-action { display: block; min-width: 150px; max-width: 100%; min-height: 44px; padding: 11px 23px; border-radius: 1rem; font-size: 16px; font-weight: 600; line-height: 1.35; text-align: center; }
 .recommended-app-action[aria-disabled="true"] { color: #b3b5c2; background: #34353f; }
 .recommended-app-progress { height: 3px; width: 180px; max-width: 100%; margin-top: 12px; overflow: hidden; background: #41434e; border-radius: 3px; }
 .recommended-app-progress > span { display: block; width: 0; height: 100%; background: #eeeef4; }
