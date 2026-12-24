@@ -37,12 +37,14 @@ class VideoGeometryTests(unittest.TestCase):
                                      'scripts/verify_linux_playback.py',
                                      'scripts/linux_release_source.py',
                                      '.github/workflows/linux-appimage.yml',
+                                     '.github/workflows/desktop.yml',
                                      'tests/test_linux_playback_pictures.py',
                                      'scripts/linux_playback_probe.js']))
         for path in ('core/cmd/hongguotv/ui/app.js', 'desktop/main.go',
                      'scripts/build_linux_appimage.sh',
                      'docs/linux-appimage.md', 'go.mod'):
             self.assertFalse(harness_only([path]))
+            self.assertFalse(harness_only(['.github/workflows/desktop.yml', path]))
 
 
 @unittest.skipIf(Image is None, 'Pillow installed by native Linux validation')

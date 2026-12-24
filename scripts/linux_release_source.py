@@ -11,7 +11,10 @@ from desktop_metadata import metadata
 def harness_only(paths):
     allowed = {'scripts/verify_linux_playback.py', 'scripts/linux_playback_pictures.py',
                'scripts/linux_release_source.py', '.github/workflows/linux-appimage.yml',
+               '.github/workflows/desktop.yml',
                'tests/test_linux_playback_pictures.py', 'scripts/linux_playback_probe.js'}
+    # Desktop runner selection is CI configuration only; it does not build
+    # or enter the Linux package. Keep application and packaging sources pinned.
     # The probe JS is read from HONGGUO_PROBE_JS only in the explicit diagnostic
     # mode. It is not embedded in, or used to build, the released application.
     return all(path in allowed for path in paths)
