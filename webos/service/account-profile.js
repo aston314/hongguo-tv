@@ -6,7 +6,7 @@
   function text(value) { return typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim() : ''; }
   function placeholder(name) { return !name || name === '红果用户' || /^用户[0-9]{5,}$/.test(name); }
   function avatar(value) {
-    var s = text(value), parsed;
+    var s = typeof value === 'string' ? value.trim() : '', parsed;
     try { parsed = url.parse(s); } catch (error) { return ''; }
     return s.length <= 4096 && parsed.protocol === 'https:' && parsed.hostname && !parsed.auth && !/[\\\s]/.test(s) ? s : '';
   }
