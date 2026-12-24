@@ -53,6 +53,108 @@ func TestAccountIDsRejectAllZeroAndCloudSyncSkipsDeletedRows(t *testing.T) {
 	}
 }
 
+func TestCloudRowIDSkipsZeroAndUsesFallbackFields(t *testing.T) {
+	for _, row := range []map[string]any{
+		{"book_id_str": "0", "book_id": fixtureSeries},
+		{"series_id_str": "0", "series_id": fixtureSeries},
+		{"id": fixtureSeries},
+	} {
+		if got := cloudRowID(row); got != fixtureSeries {
+			t.Fatalf("cloudRowID(%v) = %q, want %q", row, got, fixtureSeries)
+		}
+	}
+	if got := cloudRowID(map[string]any{"book_id_str": "0", "series_id": "0000"}); got != "0" {
+		t.Fatalf("all-zero fallback changed unexpectedly: %q", got)
+	}
+}
+
+func TestCloudPullUsesFallbackIDs(t *testing.T) {
+	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{"data_list":[{"book_id_str":"0","book_id":%q,"book_name":"回退历史","vid":%q,"vid_index":1,"read_timestamp_ms":1700000000000}],"has_more":false}}`, fixtureSeries, fixtureVideo))
+		case "/reading/bookapi/bookshelf/video/list/v":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{"video_shelf_info":[{"series_id_str":"0","series_id":%q,"collect_time":1700000000}]}}`, fixtureSeries))
+		case "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"video_data":[]}`)
+		case "/novel/player/multi_video_detail/preload/v1":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{%q:{"video_data":{"series_id_str":"0","series_id":%q,"series_title":"回退收藏"}}}}`, fixtureSeries, fixtureSeries))
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	defer close()
+	snapshot, err := c.pullLibrary(context.Background(), "123456789", LibraryData{}, nil)
+	if err != nil || len(snapshot.Entries) != 1 || snapshot.Entries[0].Drama.SeriesID != fixtureSeries ||
+		!snapshot.HistoryIDs[fixtureSeries] || !snapshot.FavoriteIDs[fixtureSeries] {
+		t.Fatalf("fallback IDs were not used: entries=%+v history=%v favorites=%v err=%v",
+			snapshot.Entries, snapshot.HistoryIDs, snapshot.FavoriteIDs, err)
+	}
+}
+
+func TestCloudEmptySnapshotPreservesExistingMemberships(t *testing.T) {
+	s, err := newLibraryStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.data.Entries = []LibraryEntry{{
+		Drama:        Drama{SeriesID: fixtureSeries, Title: "本地记录"},
+		Episode:      3,
+		VideoID:      fixtureVideo,
+		LastPlayedAt: 1700000000000,
+		FavoriteAt:   1700000000000,
+	}}
+	if err := s.mergeCloudSnapshot(cloudLibrarySnapshot{
+		HistoryIDs:        map[string]bool{},
+		FavoriteIDs:       map[string]bool{},
+		HistoryComplete:   false,
+		FavoritesComplete: false,
+		CompletenessKnown: true,
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := s.snapshot().Entries
+	if len(got) != 1 || got[0].LastPlayedAt == 0 || got[0].FavoriteAt == 0 || got[0].Episode != 3 {
+		t.Fatalf("transient empty snapshot erased local memberships: %+v", got)
+	}
+}
+
+func TestCloudExplicitSoftDeleteClearsLocalMembership(t *testing.T) {
+	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{"data_list":[{"book_id_str":%q,"is_deleted":true}],"has_more":false}}`, fixtureSeries))
+		case "/reading/bookapi/bookshelf/video/list/v":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{"video_shelf_info":[{"series_id":%q,"deleted":"1"}]}}`, fixtureSeries))
+		case "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"video_data":[]}`)
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	defer close()
+	local := LibraryData{Entries: []LibraryEntry{{
+		Drama:   Drama{SeriesID: fixtureSeries, Title: "待删除"},
+		Episode: 2, VideoID: fixtureVideo, LastPlayedAt: 1700000000000,
+		FavoriteAt: 1700000000000,
+	}}}
+	snapshot, err := c.pullLibrary(context.Background(), "123456789", local, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := newLibraryStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.data = local
+	if err := store.mergeCloudSnapshot(snapshot, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(store.snapshot().Entries); got != 0 {
+		t.Fatalf("explicit soft delete did not clear local record: %d", got)
+	}
+}
+
 func TestLibraryLoadDropsAllZeroSeriesEntries(t *testing.T) {
 	dir := t.TempDir()
 	body := []byte(`{"version":1,"entries":[
@@ -215,6 +317,119 @@ func TestCloudBatchMetadataAndUnavailableFavorite(t *testing.T) {
 	}
 }
 
+func TestCloudSparseMetadataKeepsSavedCardFields(t *testing.T) {
+	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, `{"code":0,"data":{"data_list":[],"has_more":false}}`)
+		case "/reading/bookapi/bookshelf/video/list/v":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{"video_shelf_info":[{"series_id":%q,"collect_time":1700000000}]}}`, fixtureSeries))
+		case "/novel/player/multi_video_detail/preload/v1":
+			ioJSON(w, fmt.Sprintf(`{"code":0,"data":{%q:{"video_data":{"series_id_str":%q,"series_title":"新标题"}}}}`, fixtureSeries, fixtureSeries))
+		case "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"video_data":[]}`)
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	defer close()
+	local := LibraryData{Entries: []LibraryEntry{{
+		Drama: Drama{
+			SeriesID:        fixtureSeries,
+			Title:           "旧标题",
+			Cover:           "https://example.com/saved.jpg",
+			MetadataPending: true,
+		},
+		FavoriteAt: 1700000000000,
+	}}}
+	snapshot, err := c.pullLibrary(context.Background(), "123456789", local, nil)
+	if err != nil || len(snapshot.Entries) != 1 {
+		t.Fatalf("sparse metadata pull failed: entries=%+v err=%v", snapshot.Entries, err)
+	}
+	entry := snapshot.Entries[0]
+	if entry.Drama.Title != "新标题" || entry.Drama.Cover != "https://example.com/saved.jpg" || entry.Drama.MetadataPending {
+		t.Fatalf("saved card fields were overwritten: %+v", entry.Drama)
+	}
+}
+
+func TestCloudMetadataAcceptsCommonResponseWrappers(t *testing.T) {
+	for name, payload := range map[string]string{
+		"top_level_list": fmt.Sprintf(`{"code":0,"video_data":[{"series_id_str":%q,"series_title":"包装剧"}]}`, fixtureSeries),
+		"video_data_map": fmt.Sprintf(`{"code":0,"data":{"video_data":{%q:{"series_id_str":%q,"series_title":"包装剧"}}}}`, fixtureSeries, fixtureSeries),
+		"nested_data":    fmt.Sprintf(`{"code":0,"data":{"data":{%q:{"video_data":{"series_id_str":%q,"series_title":"包装剧"}}}}}`, fixtureSeries, fixtureSeries),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/novel/player/multi_video_detail/preload/v1" {
+					t.Errorf("unexpected cloud route: %s", r.URL.Path)
+					return
+				}
+				ioJSON(w, payload)
+			})
+			cards, err := c.libraryMetadata(context.Background(), []string{fixtureSeries})
+			close()
+			if err != nil || cards[fixtureSeries].Title != "包装剧" {
+				t.Fatalf("wrapper %s not parsed: cards=%v err=%v", name, cards, err)
+			}
+		})
+	}
+}
+
+func TestCloudMissingFavoritesUseBoundedPublicDetailsFallback(t *testing.T) {
+	var detailCalls atomic.Int32
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/detail" {
+			t.Errorf("unexpected public detail route: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		detailCalls.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<script>window._ROUTER_DATA = {"loaderData":{"detail_page":{"seriesDetail":{"series_id":%q,"series_name":"补全收藏","series_cover":"https://example.com/recovered.jpg","episode_cnt":1,"vid_list":[%q]}}}};</script>`, r.URL.Query().Get("series_id"), fixtureVideo)
+	}))
+	defer public.Close()
+	details := newHongguoClient()
+	details.webBase = public.URL
+	details.httpClient = public.Client()
+	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, `{"code":0,"data":{"data_list":[],"has_more":false}}`)
+		case "/reading/bookapi/bookshelf/video/list/v":
+			rows := make([]map[string]any, 10)
+			for i := range rows {
+				rows[i] = map[string]any{"series_id": fmt.Sprintf("90000000000000000%02d", i), "collect_time": 1700000000}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"video_shelf_info": rows}})
+		case "/novel/player/multi_video_detail/preload/v1":
+			ioJSON(w, `{"code":0,"data":{}}`)
+		case "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"video_data":[]}`)
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	defer close()
+	snapshot, err := c.pullLibrary(context.Background(), "123456789", LibraryData{}, details)
+	if err != nil || len(snapshot.Entries) != 10 || detailCalls.Load() != 8 {
+		t.Fatalf("unbounded or failed fallback: entries=%d calls=%d err=%v", len(snapshot.Entries), detailCalls.Load(), err)
+	}
+	recovered, pending := 0, 0
+	for _, entry := range snapshot.Entries {
+		if entry.FavoriteAt == 0 {
+			t.Fatal("metadata fallback lost favorite membership")
+		}
+		if entry.Drama.MetadataPending {
+			pending++
+		} else if entry.Drama.Title == "补全收藏" && entry.Drama.Cover == "https://example.com/recovered.jpg" && len(entry.Drama.VidList) == 0 {
+			recovered++
+		}
+	}
+	if recovered != 8 || pending != 2 {
+		t.Fatalf("fallback did not preserve the unattempted cards: recovered=%d pending=%d", recovered, pending)
+	}
+}
+
 func TestCloudSnapshotClearsDeletedHistoryButKeepsFavoriteAndLike(t *testing.T) {
 	s, err := newLibraryStore(t.TempDir())
 	if err != nil {
@@ -277,7 +492,7 @@ func TestCloudSnapshotClearsDeletedHistoryWithoutFavorite(t *testing.T) {
 	}
 }
 
-func TestCloudFavoriteOnlySnapshotDoesNotRestoreHistoryProgress(t *testing.T) {
+func TestCloudFavoriteOnlySnapshotPreservesLocalHistory(t *testing.T) {
 	calledProgress := false
 	c, close := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -316,8 +531,8 @@ func TestCloudFavoriteOnlySnapshotDoesNotRestoreHistoryProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := s.snapshot().Entries
-	if len(e) != 1 || e[0].LastPlayedAt != 0 || e[0].Episode != 0 || e[0].FavoriteAt == 0 {
-		t.Fatalf("favorite-only card restored history: %+v", e)
+	if len(e) != 1 || e[0].LastPlayedAt == 0 || e[0].Episode != 4 || e[0].FavoriteAt == 0 {
+		t.Fatalf("transient favorite-only snapshot erased local history: %+v", e)
 	}
 }
 
@@ -340,6 +555,37 @@ func TestCloudEmptySnapshotKeepsPendingLocalProgress(t *testing.T) {
 	d := s.snapshot()
 	if len(d.Entries) != 1 || d.Entries[0].Episode != 3 || d.Entries[0].LastPlayedAt == 0 || len(d.Cloud.Pending) != 1 {
 		t.Fatalf("pending progress was erased: %+v", d)
+	}
+}
+
+func TestCloudEmptyHistoryAfterAcknowledgedUploadKeepsPlayback(t *testing.T) {
+	var uploads atomic.Int32
+	m := loggedFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reading/bookapi/read_history/list/v":
+			ioJSON(w, `{"code":0,"data":{"data_list":[],"has_more":false}}`)
+		case "/reading/bookapi/bookshelf/video/list/v":
+			ioJSON(w, `{"code":0,"data":{"video_shelf_info":[]}}`)
+		case "/reading/bookapi/read_history/update/v", "/reading/bookapi/read_progress/upload/v":
+			uploads.Add(1)
+			ioJSON(w, `{"code":0}`)
+		default:
+			t.Errorf("unexpected cloud route: %s", r.URL.Path)
+		}
+	})
+	owner := m.status().Profile.UID
+	if _, err := m.changeLibrary(LibraryChange{OwnerID: &owner, Action: "progress", Drama: Drama{SeriesID: fixtureSeries, Title: "刚看过的剧"}, Episode: 3, VideoID: fixtureVideo, Position: 15, Duration: 90}); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 3; round++ {
+		m.synchronize(context.Background())
+		snapshot, status := m.librarySnapshot(), m.status().Sync
+		if len(snapshot.Entries) != 1 || snapshot.Entries[0].Episode != 3 || snapshot.Entries[0].Position != 15 || snapshot.Entries[0].LastPlayedAt == 0 || status.Pending != 0 || status.Error != "" {
+			t.Fatalf("round %d erased acknowledged playback: snapshot=%+v status=%+v", round, snapshot, status)
+		}
+	}
+	if uploads.Load() != 2 {
+		t.Fatalf("acknowledged progress was unnecessarily re-uploaded: %d", uploads.Load())
 	}
 }
 
