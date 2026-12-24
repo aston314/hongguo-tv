@@ -239,6 +239,8 @@ func (m *accountManager) syncStatusLocked() syncStatus {
 	}
 	if m.syncing {
 		s.State = "syncing"
+	} else if m.syncQueued {
+		s.State = "queued"
 	} else if m.syncError != "" {
 		s.State = "error"
 	} else if s.Pending > 0 {
@@ -277,11 +279,19 @@ func (m *accountManager) synchronize(parent context.Context) {
 		m.mu.Unlock()
 		return
 	}
+	// All wakes received before this round starts are covered by its fresh
+	// snapshot. Saves made after it starts still queue a subsequent round.
+	select {
+	case <-m.wake:
+	default:
+	}
 	g, store, uid := m.generation, m.store, m.disk.Profile.UID
 	likeRevision := m.likeRevision
 	client := m.newClient(m.disk.Session)
 	client.uid = uid
 	m.syncing = true
+	m.syncQueued = false
+	m.syncError = ""
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	m.cancelSync = cancel
 	m.mu.Unlock()

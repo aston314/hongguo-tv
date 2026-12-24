@@ -398,6 +398,9 @@
   var accountNoticeIsError = false;
   var accountLeftFocus = null;
   var accountPollBusy = false;
+  var accountPollStartedAt = 0;
+  var accountSyncRequestPending = false;
+  var accountSyncRequestError = '';
   var accountEpoch = 0;
   var accountRequestGeneration = 0;
   var accountPollTimer = null;
@@ -4234,6 +4237,7 @@
     var owner = data.profile && data.profile.uid || '';
     var previousOwner = previous && previous.profile && previous.profile.uid || '';
     accountData = data;
+    if (owner !== previousOwner || data.sync && (data.sync.state === 'queued' || data.sync.state === 'syncing' || previous && previous.sync && data.sync.last_sync !== previous.sync.last_sync)) accountSyncRequestError = '';
     accountStatusInitialized = true;
     if (data.country_code) setAccountPhoneCountry(data.country_code, false);
     updateFollowNotificationAccess();
@@ -4314,7 +4318,7 @@
     document.querySelectorAll('.account-input').forEach(function (node) { node.disabled = accountBusy; renderAccountNumber(node); });
     document.getElementById('account-country').disabled = accountBusy || codePhase;
     phoneInput.disabled = accountBusy || codePhase && accountPhoneValid(phoneInput.value) && !(accountKeypadOpen() && numericKeypad.snapshot().kind === 'phone');
-    document.querySelectorAll('#account-page .account-action').forEach(function (node) { node.disabled = accountBusy; });
+    document.querySelectorAll('#account-page .account-action').forEach(function (node) { if (node.id !== 'account-sync') node.disabled = accountBusy; });
     document.getElementById('account-cancel').disabled = false;
     document.getElementById('account-verify').disabled = accountBusy || mfaExpired || verification.state === 'waiting';
     document.getElementById('account-verify').textContent = verification.state === 'waiting' ? uiText('ui.waitingConfirm', '等待确认…') : verification.state === 'timeout' ? uiText('ui.queryAgain', '再次查询') : uiText('ui.sent', '我已发送');
@@ -4326,7 +4330,15 @@
     var send = document.getElementById('account-send-code');
     send.disabled = accountBusy || remaining > 0;
     send.textContent = remaining > 0 ? (codePhase && data.sms_state === 'sent' ? uiText('ui.resendIn', '{value} 秒后重发', { value: remaining }) : uiText('ui.retryIn', '{value} 秒后可重试', { value: remaining })) : codePhase ? canSubmitAppCode ? uiText('ui.retryGetCode', '重新获取验证码') : uiText('ui.resend', '重新发送') : uiText('ui.getCode', '获取验证码');
-    document.getElementById('account-sync').disabled = !logged || accountBusy || data.sync && data.sync.state === 'syncing';
+    var sync = data.sync || {};
+    var syncActive = logged && (accountSyncRequestPending || sync.state === 'queued' || sync.state === 'syncing');
+    var syncButton = document.getElementById('account-sync');
+    // Keep the in-flight action focusable: disabling a focused native button
+    // drops TV/keyboard focus. Its handler coalesces activations instead.
+    syncButton.disabled = !logged || accountBusy && !accountSyncRequestPending;
+    syncButton.setAttribute('aria-disabled', syncButton.disabled || syncActive ? 'true' : 'false');
+    syncButton.setAttribute('aria-busy', syncActive ? 'true' : 'false');
+    syncButton.textContent = accountSyncRequestPending ? uiText('ui.syncRequesting', '正在请求同步…') : sync.state === 'queued' ? uiText('ui.syncPending', '等待同步') : sync.state === 'syncing' ? uiText('ui.syncing', '正在同步…') : uiText('account.syncNow', '立即同步');
     var guestHistory = data.guest_history || {};
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
@@ -4345,10 +4357,10 @@
     document.getElementById('account-sms-qr-help').classList.toggle('is-hidden', !smsQR);
     document.getElementById('account-sms-qr').disabled = false;
     if (supportModalOpen && supportReturnFocus && supportReturnFocus.id === 'account-sms-qr' && !smsQR) closeSupportQR();
-    var sync = data.sync || {};
-    var syncLabel = !logged ? uiText('ui.notLoggedInLocal', '未登录 · 记录保存在本机') : ({ syncing: uiText('ui.syncing', '正在同步…'), pending: uiText('ui.syncPending', '等待同步'), error: uiText('ui.syncIncomplete', '同步暂未完成'), idle: sync.last_sync ? uiText('ui.synced', '已同步') : uiText('ui.notSynced', '尚未同步') })[sync.state] || uiText('ui.syncPending', '等待同步');
+    var syncError = accountSyncRequestError || sync.error;
+    var syncLabel = !logged ? uiText('ui.notLoggedInLocal', '未登录 · 记录保存在本机') : accountSyncRequestPending ? uiText('ui.syncRequesting', '正在请求同步…') : !syncActive && syncError ? uiText('ui.syncIncomplete', '同步暂未完成') : ({ queued: uiText('ui.syncPending', '等待同步'), syncing: uiText('ui.syncing', '正在同步…'), pending: uiText('ui.syncPending', '等待同步'), error: uiText('ui.syncIncomplete', '同步暂未完成'), idle: sync.last_sync ? uiText('ui.synced', '已同步') : uiText('ui.notSynced', '尚未同步') })[sync.state] || uiText('ui.syncPending', '等待同步');
     document.getElementById('account-sync-state').textContent = syncLabel;
-    document.getElementById('account-sync-detail').textContent = sync.error ? localizedError(sync.error, 'ui.syncIncomplete', '同步暂未完成') : (logged ? (sync.pending ? uiText('ui.pendingRecords', '{value} 项记录待同步。', { value: sync.pending }) : uiText('ui.autoSync', '收藏、点赞与观看进度会自动同步。')) + (sync.last_sync ? uiText('ui.lastSync', ' 最近同步：{value}', { value: new Date(sync.last_sync).toLocaleTimeString() }) : '') : uiText('ui.loginSyncCopy', '收藏、点赞、观看历史和播放进度会与红果账号同步。'));
+    document.getElementById('account-sync-detail').textContent = !syncActive && syncError ? localizedError(syncError, 'ui.syncIncomplete', '同步暂未完成') : (logged ? (sync.pending ? uiText('ui.pendingRecords', '{value} 项记录待同步。', { value: sync.pending }) : uiText('ui.autoSync', '收藏、点赞与观看进度会自动同步。')) + (sync.last_sync ? uiText('ui.lastSync', ' 最近同步：{value}', { value: new Date(sync.last_sync).toLocaleTimeString() }) : '') : uiText('ui.loginSyncCopy', '收藏、点赞、观看历史和播放进度会与红果账号同步。'));
     renderAccountQR();
     renderAccountMessages(data, canSubmitAppCode);
     document.querySelector('.side-item[data-page="account"] span:last-child').textContent = uiText('nav.account', '我的');
@@ -4424,6 +4436,7 @@
   function pollAccount() {
     if (accountPollBusy || accountBusy) return Promise.resolve();
     accountPollBusy = true;
+    accountPollStartedAt = Date.now();
     var epoch = accountEpoch;
     var generation = accountRequestGeneration;
     return fetch('/api/v1/account').then(function (response) { return response.json(); }).then(function (payload) {
@@ -4436,18 +4449,23 @@
   }
   function accountRequest(action, value, signal) {
     if (accountBusy && action !== 'cancel') return Promise.resolve(false);
+    if (action === 'sync' && (!accountData || !accountData.logged_in || accountSyncRequestPending || accountData.sync && (accountData.sync.state === 'queued' || accountData.sync.state === 'syncing'))) return Promise.resolve(false);
     var returnFocus = document.activeElement;
     function restoreRequestFocus() {
       if (pageMode() === 'account' && !confirmOpen && document.activeElement === document.body) goFocus(focusables().indexOf(returnFocus) >= 0 ? returnFocus : firstContentFocus());
     }
     accountBusy = true;
+    accountSyncRequestPending = action === 'sync';
+    if (action === 'sync') accountSyncRequestError = '';
     accountNotice = '';
     accountNoticeIsError = false;
     var generation = ++accountRequestGeneration;
     var accountHTTPStatus = 0;
     function aborted() {
       if (generation !== accountRequestGeneration) return;
-      ++accountRequestGeneration; accountBusy = false; renderAccount(); restoreRequestFocus();
+      ++accountRequestGeneration; accountBusy = false;
+      if (action === 'sync') accountSyncRequestPending = false;
+      renderAccount(); restoreRequestFocus();
     }
     if (signal) signal.addEventListener('abort', aborted);
     renderAccount();
@@ -4455,6 +4473,8 @@
       .then(function (response) { accountHTTPStatus = response.status; return response.json(); }).then(function (payload) {
         if (generation !== accountRequestGeneration) return false;
         accountBusy = false;
+        if (action === 'sync') accountSyncRequestPending = false;
+        if (action === 'sync' && (!payload.data || !payload.data.sync)) throw new Error(uiText('ui.accountStateFailed', '账号状态读取失败'));
         if (payload.data) acceptAccountStatus(payload.data);
         restoreRequestFocus();
         if (!payload.ok) throw new Error(typeof payload.error === 'string' && payload.error ? payload.error : apiError(payload, accountHTTPStatus, 'ui.accountRequestFailed', '账号请求失败'));
@@ -4465,8 +4485,9 @@
         return true;
       }).catch(function (error) {
         if (generation !== accountRequestGeneration) return false;
-        accountBusy = false; renderAccount();
-        setAccountMessage(error.message || uiText('ui.accountRequestFailed', '账号请求失败'), true);
+        accountBusy = false;
+        if (action === 'sync') { accountSyncRequestPending = false; accountSyncRequestError = error.message || uiText('ui.accountRequestFailed', '账号请求失败'); renderAccount(); }
+        else { renderAccount(); setAccountMessage(error.message || uiText('ui.accountRequestFailed', '账号请求失败'), true); }
         restoreRequestFocus();
         return false;
       }).then(function (ok) { if (signal) signal.removeEventListener('abort', aborted); return ok; });
@@ -9118,7 +9139,7 @@
   document.getElementById('account-cancel').addEventListener('click', cancelAccountVerification);
   document.getElementById('account-change-phone').addEventListener('click', cancelAccountVerification);
   document.getElementById('account-logout').addEventListener('click', confirmAccountLogout);
-  document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync').then(function () { if (pageMode() === 'account') goFocus(document.getElementById('account-logout')); }); });
+  document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync'); });
   document.getElementById('account-import-history').addEventListener('click', function () {
     var owner = accountData && accountData.profile && accountData.profile.uid;
     if (!owner || this.disabled) return;
@@ -10539,6 +10560,11 @@
   loadStatus();
   libraryReady = loadLibrary();
   pollAccount();
-  accountPollTimer = setInterval(function () { if (!applicationHidden()) pollAccount(); }, 8000);
+  accountPollTimer = setInterval(function () {
+    if (applicationHidden()) return;
+    var sync = accountData && accountData.sync || {};
+    var interval = pageMode() === 'account' && (accountSyncRequestPending || sync.state === 'queued' || sync.state === 'syncing') ? 1000 : 8000;
+    if (Date.now() - accountPollStartedAt >= interval) pollAccount();
+  }, 1000);
   openStartupPage();
 }());

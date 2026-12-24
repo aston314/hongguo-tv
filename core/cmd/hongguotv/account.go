@@ -79,6 +79,7 @@ type accountManager struct {
 	smsState         string
 	generation       uint64
 	syncing          bool
+	syncQueued       bool
 	syncError        string
 	lastSync         int64
 	notificationMu   sync.Mutex
@@ -186,6 +187,21 @@ func (m *accountManager) signalSync() {
 	case m.wake <- struct{}{}:
 	default:
 	}
+}
+func (m *accountManager) requestSync() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.disk.Profile == nil {
+		return errors.New("请先登录")
+	}
+	// Manual clicks join the current queued/running round. Playback mutations
+	// still use signalSync so a save made during a pull can trigger another round.
+	if !m.syncing && !m.syncQueued {
+		m.syncQueued = true
+		m.syncError = ""
+		m.signalSync()
+	}
+	return nil
 }
 func (m *accountManager) status() accountStatus {
 	m.mu.Lock()
@@ -603,6 +619,7 @@ func (m *accountManager) logout() error {
 	m.phase = "phone"
 	m.lastError = ""
 	m.syncing = false
+	m.syncQueued = false
 	m.syncError = ""
 	m.lastSync = 0
 	return nil
@@ -685,11 +702,7 @@ func (s *server) account(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/account/logout":
 		err = s.accounts.logout()
 	case "/api/v1/account/sync":
-		if !s.accounts.status().LoggedIn {
-			err = errors.New("请先登录")
-		} else {
-			s.accounts.signalSync()
-		}
+		err = s.accounts.requestSync()
 	default:
 		writeError(w, 404, "not found")
 		return
