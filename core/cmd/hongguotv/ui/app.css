@@ -55,15 +55,16 @@ button:focus { outline: none; }
 .side-notification-dot { display: block; flex: 0 0 9px; width: 9px; height: 9px; margin-left: auto; border-radius: 50%; background: #f35d7b; box-shadow: 0 0 0 2px #15151c; }
 
 /* Both rail widths are fixed preferences; focus never changes the layout. */
-.app-shell.sidebar-icons .sidebar { flex-basis: 104px; }
+/* Trim outer whitespace so navigation icons, focus targets and the return card keep their size. */
+.app-shell.sidebar-icons .sidebar { flex-basis: 88px; padding-left: 7px; padding-right: 7px; }
 .app-shell.sidebar-icons .brand { flex-shrink: 0; justify-content: center; padding: 0; }
 .app-shell.sidebar-icons .brand > span:last-child,
 .app-shell.sidebar-icons .side-item > span { display: none; }
 .app-shell.sidebar-icons .side-item > .side-notification-dot { display: block; position: absolute; top: 6px; left: calc(50% + 12px); margin: 0; }
-.app-shell.sidebar-icons .brand-mark { flex: 0 0 44px; width: 44px; height: 44px; }
+.app-shell.sidebar-icons .brand-mark { flex: 0 0 32px; width: 32px; height: 32px; }
 .app-shell.sidebar-icons .side-item { display: block; flex-shrink: 0; padding: 9px 0; text-align: center; }
 .app-shell.sidebar-icons .side-icon { width: 36px; height: 36px; vertical-align: middle; }
-.app-shell.sidebar-icons .main-surface { width: calc(100% - 104px); }
+.app-shell.sidebar-icons .main-surface { width: calc(100% - 88px); }
 
 .main-surface { position: relative; display: flex; flex: 1 1 auto; width: calc(100% - 200px); min-width: 0; flex-direction: column; background: #111217; }
 .main-surface.has-playback-drawer #hero { flex: 1 1 auto; width: calc(100% - 320px); }
