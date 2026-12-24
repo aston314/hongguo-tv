@@ -462,7 +462,6 @@
   "account.sent": "送信済み",
   "account.cancelVerification": "認証をキャンセル",
   "account.mergeHistory": "ログイン前の記録を統合",
-  "account.syncFootnote": "同じ作品では新しい視聴進捗を保持し、統合後に自動同期します。ログイン前の記録は残り、ログアウト後も確認できます。いいねは再生中の話ごとに管理され、ログイン後に利用できます。",
   "settings.currentVersion": "現在のバージョン ",
   "settings.openFolder": "保存先フォルダーを開く",
   "settings.licenses": "オープンソースライセンス",

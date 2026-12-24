@@ -250,10 +250,12 @@ func (m *accountManager) syncStatusLocked() syncStatus {
 }
 
 func (m *accountManager) run(ctx context.Context) {
+	go m.runProfileRefresh(ctx)
 	ticker := time.NewTicker(90 * time.Second)
 	defer ticker.Stop()
 	if m.status().LoggedIn {
 		m.signalSync()
+		m.signalProfileRefresh()
 	}
 	for {
 		select {

@@ -17,6 +17,7 @@
     if (!process.env.HONGGUO_WEBOS_SERVICE_ID) process.env.HONGGUO_WEBOS_SERVICE_ID = serviceID;
     var provider = options.provider || require('./provider');
     var account = options.account || require('./account')({ dataDir: provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR });
+    if (account.startProfileRefresh) account.startProfileRefresh();
     var watchStatistics = options.watchStatistics || require('./watch-statistics')({ dataDir: provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR || require('os').tmpdir() });
     var numberInput = options.numberInput || require('./number-input')();
     var phoneSearch = options.phoneSearch || require('./phone-search')({dataDir:provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR});
@@ -351,7 +352,7 @@
           if (accountAction === 'verify') return account.verify();
           if (accountAction === 'cancel') return account.cancel();
           if (accountAction === 'logout') return account.logout();
-          if (accountAction === 'sync') return account.sync();
+          if (accountAction === 'sync') { if (account.refreshProfile) account.refreshProfile(); return account.sync(); }
           if (accountAction === 'import-history') return account.importHistory(body);
           var missing = new Error('账号操作不存在'); missing.status = 404; missing.code = 'ACCOUNT_ACTION'; throw missing;
         }).then(function (result) {

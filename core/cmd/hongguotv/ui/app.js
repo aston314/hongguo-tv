@@ -62,7 +62,6 @@
     accountInputs: '.account-input',
     accountKeypad: '.account-keypad-key',
     accountActions: '.account-action',
-    accountReading: '.account-reading',
     appUpdates: '.app-update-action',
     repairSettings: '.repair-action',
     announcements: '.announcement-action',
@@ -1365,7 +1364,6 @@
     if (element.classList.contains('library-card')) return 'libraryItems';
     if (element.classList.contains('library-remove')) return 'libraryRemovals';
     if (element.classList.contains('account-input')) return 'accountInputs';
-    if (element.classList.contains('account-reading')) return 'accountReading';
     if (element.classList.contains('announcement-action')) return 'announcements';
     if (element.classList.contains('repair-action')) return 'repairSettings';
     if (element.classList.contains('app-update-action')) return 'appUpdates';
@@ -2145,11 +2143,6 @@
       if (direction === 'down') return firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action');
       return null;
     }
-    if (zone === 'accountReading') {
-      if (direction === 'up') return firstVisible('#account-import-history') || firstVisible('#account-sync') || (isFocusTarget(accountLeftFocus) ? accountLeftFocus : null) || firstVisible('#account-logout') || firstVisible('#account-send-code') || activeSidebar();
-      if (direction === 'left') return isFocusTarget(accountLeftFocus) ? accountLeftFocus : firstVisible('#account-logout') || firstVisible('#account-method-phone') || firstVisible('#account-phone') || activeSidebar();
-      return null;
-    }
     if (zone === 'accountInputs' || zone === 'accountActions') {
       var qrSelected = accountLoginMethod === 'qr' && accountData && accountData.qr_login_available;
       if (current.id === 'account-method-phone' || current.id === 'account-method-qr') {
@@ -2170,7 +2163,7 @@
       var leftSelector = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
       if (current.id === 'account-sync' || current.id === 'account-import-history') {
         if (direction === 'left') return focusables(leftSelector).indexOf(accountLeftFocus) >= 0 ? accountLeftFocus : firstVisible(leftSelector) || activeSidebar();
-        if (direction === 'down') return (current.id === 'account-sync' ? firstVisible('#account-import-history') : null) || firstVisible('#account-sync-note');
+        if (direction === 'down') return current.id === 'account-sync' ? firstVisible('#account-import-history') : null;
         if (direction === 'up') return current.id === 'account-import-history' ? firstVisible('#account-sync') || firstVisible(leftSelector) : null;
         return null;
       }
@@ -2184,7 +2177,7 @@
       }
       var target = moveGrid(leftSelector, current, direction);
       if (target) return target;
-      if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history') || firstVisible('#account-sync-note'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history') || firstVisible('#account-sync-note'); }
+      if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history'); }
       return direction === 'left' || direction === 'up' ? activeSidebar() : null;
     }
     if (zone === 'libraryItems') {
@@ -4299,6 +4292,33 @@
     if (pageMode() === 'account' && accountQR && accountLoginMethod === 'qr' && accountQR.snapshot().state === 'idle') startAccountQR();
     if (!wasInitialized) startPendingAccountHomeProgram();
   }
+  function renderAccountProfile(data) {
+    var profile = data.logged_in && data.profile || {};
+    document.getElementById('account-name').textContent = profile.name || '';
+    document.getElementById('account-phone-mask').textContent = profile.phone || '';
+    var image = document.getElementById('account-avatar-image');
+    var fallback = document.getElementById('account-avatar-fallback');
+    var avatar = /^https:\/\/[^\/?#\s@\\]+(?:[/?#][^\s\\]*)?$/i.test(profile.avatar || '') ? profile.avatar : '';
+    var key = (profile.uid || '') + ':' + avatar;
+    if (image.__accountAvatarKey === key) return;
+    image.__accountAvatarKey = key;
+    image.classList.add('is-hidden');
+    fallback.classList.remove('is-hidden');
+    image.onload = null; image.onerror = null;
+    image.removeAttribute('src');
+    if (!avatar) return;
+    image.onload = function () {
+      if (image.__accountAvatarKey !== key) return;
+      image.classList.remove('is-hidden'); fallback.classList.add('is-hidden');
+    };
+    image.onerror = function () {
+      if (image.__accountAvatarKey !== key) return;
+      image.classList.add('is-hidden'); fallback.classList.remove('is-hidden');
+      image.removeAttribute('src');
+    };
+    image.setAttribute('src', avatar);
+  }
+
   function renderAccount() {
     var data = accountData || { phase: 'phone', logged_in: false, sync: { state: 'local' } };
     if (accountKeypadOpen() && (data.logged_in || data.phase !== accountKeypadPhase || accountBusy)) numericKeypad.close('context');
@@ -4342,10 +4362,7 @@
     var guestHistory = data.guest_history || {};
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
-    if (logged) {
-      document.getElementById('account-name').textContent = data.profile.name;
-      document.getElementById('account-phone-mask').textContent = data.profile.phone || '';
-    }
+    renderAccountProfile(data);
     document.getElementById('account-sms-number').textContent = data.sms_number || '';
     document.getElementById('account-sms-content').textContent = data.sms_content || '';
     var smsImage = document.getElementById('account-sms-qr-image');

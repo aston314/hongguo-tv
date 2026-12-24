@@ -347,7 +347,7 @@ func (m *accountManager) completeQR(ctx context.Context, a *qrLoginAttempt, clie
 			c.session.Cookies[cookie.Name] = cookie.Value
 		}
 	}
-	profile := &accountProfile{UID: uid, Name: strings.TrimSpace(firstNonEmpty(data["name"], data["screen_name"], data["username"])), Avatar: asString(data["avatar_url"])}
+	profile := &accountProfile{UID: uid, Name: strings.TrimSpace(firstNonEmpty(data["screen_name"], data["name"], data["username"])), Avatar: asString(data["avatar_url"])}
 	if profile.Name == "" {
 		profile.Name = "红果用户"
 	}

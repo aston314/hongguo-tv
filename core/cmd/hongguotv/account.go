@@ -85,6 +85,8 @@ type accountManager struct {
 	notificationMu   sync.Mutex
 	wake             chan struct{}
 	cancelSync       context.CancelFunc
+	profileWake      chan struct{}
+	cancelProfile    context.CancelFunc
 }
 
 func atomicPrivateJSON(path string, value any) error {
@@ -110,7 +112,7 @@ func atomicPrivateJSON(path string, value any) error {
 	return err
 }
 func newAccountManager(dir string, guest *libraryStore, details *hongguoClient) (*accountManager, error) {
-	m := &accountManager{dir: dir, guest: guest, store: guest, details: details, newClient: newPassportClient, newQRClient: newQRPassportClient, phase: "phone", wake: make(chan struct{}, 1)}
+	m := &accountManager{dir: dir, guest: guest, store: guest, details: details, newClient: newPassportClient, newQRClient: newQRPassportClient, phase: "phone", wake: make(chan struct{}, 1), profileWake: make(chan struct{}, 1)}
 	b, err := os.ReadFile(filepath.Join(dir, "account.json"))
 	if err == nil {
 		if json.Unmarshal(b, &m.disk) != nil || m.disk.Version != 1 {
@@ -201,6 +203,7 @@ func (m *accountManager) requestSync() error {
 		m.syncError = ""
 		m.signalSync()
 	}
+	m.signalProfileRefresh()
 	return nil
 }
 func (m *accountManager) status() accountStatus {
@@ -591,6 +594,7 @@ func (m *accountManager) finishAccountSession(ctx context.Context, g uint64, ses
 	m.syncError = ""
 	m.lastSync = storeCloudLastSync(store)
 	m.signalSync()
+	m.signalProfileRefresh()
 	return nil
 }
 func urlValues(k, v string) url.Values { return url.Values{k: {v}} }
@@ -607,6 +611,10 @@ func (m *accountManager) logout() error {
 	m.qrLogin = nil
 	if m.cancelSync != nil {
 		m.cancelSync()
+	}
+	if m.cancelProfile != nil {
+		m.cancelProfile()
+		m.cancelProfile = nil
 	}
 	if m.login != nil && m.login.cancelRequest != nil {
 		m.login.cancelRequest()
