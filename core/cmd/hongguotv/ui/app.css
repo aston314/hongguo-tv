@@ -716,8 +716,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-row-intro { display: -webkit-box; overflow: hidden; color: #777985; font-size: 13px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .rank-row-heat { color: #ff8b25; font-size: 15px; font-weight: 700; }
 .rank-row-side { display: flex; flex-direction: column; align-items: center; gap: 13px; }
-.rank-row-play { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 9px; font-weight: 700; white-space: nowrap; }
-.rank-row-play.is-focused, .rank-row-play:focus:not(.pointer-focus-muted), .rank-row-detail.is-focused, .rank-row-detail:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
+.rank-row-detail.is-focused, .rank-row-detail:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
 .rank-row-detail { padding: 4px 9px; color: #bdbdc7; background: transparent; }
 .rank-row-actor { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 9px; font-weight: 700; white-space: nowrap; }
 .rank-row.is-focused, .rank-row:focus:not(.pointer-focus-muted) { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 9px 25px rgba(0,0,0,.24); background: rgba(255,255,255,.05); }

@@ -44,7 +44,7 @@
     radarGrowthItems: '.radar-growth-row',
     rankSubnav: '.rank-subtab',
     rankItems: '.rank-row',
-    rankActions: '.rank-row-play, .rank-row-detail, .rank-row-actor',
+    rankActions: '.rank-row-detail, .rank-row-actor',
     newTabs: '.new-tab',
     newFilters: '.new-filter',
     newItems: '.new-card',
@@ -1356,7 +1356,7 @@
     if (element.classList.contains('rank-filter-open')) return 'rankTabs';
     if (element.classList.contains('rank-subtab')) return 'rankSubnav';
     if (element.classList.contains('rank-row')) return 'rankItems';
-    if (element.classList.contains('rank-row-play') || element.classList.contains('rank-row-detail') || element.classList.contains('rank-row-actor')) return 'rankActions';
+    if (element.classList.contains('rank-row-detail') || element.classList.contains('rank-row-actor')) return 'rankActions';
     if (element.classList.contains('radar-refresh')) return 'radarRefresh';
     if (element.dataset && element.dataset.radarOfficial) return 'radarOfficialTabs';
     if (element.dataset && element.dataset.radarMetric) return 'radarGrowthMetrics';
@@ -2303,15 +2303,13 @@
       if (direction === 'up') return moveWithinZone(zone, current, direction) || firstRankFilterEntry();
       if (direction === 'down') return moveWithinZone(zone, current, direction) || listBoundary(rankPager, current, direction);
       if (direction === 'left') return firstVisible('.rank-subtab.is-active');
-      if (direction === 'right') return current.querySelector('.rank-row-play, .rank-row-actor');
+      if (direction === 'right') return current.querySelector('.rank-row-detail, .rank-row-actor');
       return null;
     }
     if (zone === 'rankActions') {
       var row = current.closest('.rank-row');
       if (direction === 'left') return row;
-      if (direction === 'up' && current.classList.contains('rank-row-detail')) return row.querySelector('.rank-row-play');
-      if (direction === 'down' && current.classList.contains('rank-row-play')) return row.querySelector('.rank-row-detail');
-      if (direction === 'up' || direction === 'down') return moveGrid('.rank-row', row, direction) || (direction === 'down' ? listBoundary(rankPager, row, direction, current) : firstRankFilterEntry());
+      if (direction === 'up' || direction === 'down') return moveWithinZone('rankItems', row, direction) || (direction === 'down' ? listBoundary(rankPager, row, direction, current) : firstRankFilterEntry());
       return null;
     }
     if (zone === 'newTabs') {
@@ -7775,22 +7773,21 @@
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(intro); copy.appendChild(heat);
       var side = document.createElement('span');
       side.className = 'rank-row-side';
-      var play = document.createElement('button');
-      play.className = 'rank-row-play';
-      setActionButton(play, uiText('common.play', '播放'), 'icon-play', 'common.play');
-      var detail = document.createElement('button');
-      detail.className = 'rank-row-detail';
-      setActionButton(detail, uiText('ui.detailButton', '详情'), 'icon-info', 'ui.detailButton');
-      play.addEventListener('click', function (event) { event.stopPropagation(); startPlayer(item, play); });
-      detail.addEventListener('click', function (event) { event.stopPropagation(); openDetail(item); });
       if (item.actor_id) {
         var actor = document.createElement('button');
         actor.className = 'rank-row-actor'; setActionButton(actor, uiText('ui.viewWorks', '查看作品'), 'icon-user', 'ui.viewWorks'); actor.dataset.focus = 'rank-actor-' + item.actor_id;
-        actor.addEventListener('click', function (event) { event.stopPropagation(); openActorWorks(item); });
+        actor.addEventListener('click', function (event) { event.stopPropagation(); openActorWorks(item, false, actor); });
         side.appendChild(actor);
-      } else { side.appendChild(play); side.appendChild(detail); }
+      } else {
+        var detail = document.createElement('button');
+        detail.className = 'rank-row-detail';
+        detail.dataset.focus = 'rank-detail-' + item.series_id;
+        setActionButton(detail, uiText('ui.detailButton', '详情'), 'icon-info', 'ui.detailButton');
+        detail.addEventListener('click', function (event) { event.stopPropagation(); openDetail(item, undefined, detail); });
+        side.appendChild(detail);
+      }
       row.appendChild(rank); row.appendChild(item.actor_id ? image : dramaPoster(image, item)); row.appendChild(copy); row.appendChild(side);
-      row.addEventListener('click', function (event) { if (item.actor_id) openActorWorks(item); else if (!event.target.closest('button')) startPlayer(item, row); });
+      row.addEventListener('click', function (event) { if (event.target.closest('button')) return; if (item.actor_id) openActorWorks(item, false, row); else startPlayer(item, row); });
       row.addEventListener('focus', function () { try { row.scrollIntoView({ block: 'nearest' }); } catch (ignore) {} });
       rankList.appendChild(row);
     });
