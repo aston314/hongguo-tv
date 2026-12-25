@@ -223,13 +223,13 @@ test('desktop optional filter keeps its sequential navigation', () => {
   assert.equal(desktop.context.moveModalFrom(desktop.selected()[0], 'down'), 'desktop-sequential');
 });
 
-test('TV rank list reserves focus clearance, compact cards and a focus-only visible border', () => {
+test('TV rank list reserves focus clearance, compact cards and consistent low-contrast outlines', () => {
   assert.match(css, /html:not\(\.desktop-shell\) \.rank-list \{ padding-top: 12px; gap: 12px; \}/);
   assert.match(css, /html:not\(\.desktop-shell\) \.rank-row \{[^}]*min-height: 138px;[^}]*background: #1d1e27;[^}]*scroll-margin: 12px;/);
-  assert.match(css, /html:not\(\.desktop-shell\) \.rank-row \{[^}]*border: 1px solid transparent;/);
+  assert.match(css, /html:not\(\.desktop-shell\) \.rank-row \{[^}]*border: 1px solid #30313c;/);
   assert.match(css, /html:not\(\.desktop-shell\) \.rank-row\.is-focused,[\s\S]*?border-color: #fff;\s*box-shadow: 0 0 0 3px #fff;/);
   assert.doesNotMatch(css, /rank-row-detail|rank-row-actor/);
-  assert.match(css, /html:not\(\.desktop-shell\) \.publication-row,\s*html:not\(\.desktop-shell\) \.follow-notification-row:not\(\.is-unread\) \{ border-color: transparent; \}/);
+  assert.match(css, /html:not\(\.desktop-shell\) \.publication-row,\s*html:not\(\.desktop-shell\) \.follow-notification-row:not\(\.is-unread\) \{ border-color: #30313c; \}/);
   assert.match(css, /html\.legacy-flex-gap:not\(\.desktop-shell\) \.rank-row \+ \.rank-row \{ margin-top: 12px; \}/);
   assert.match(css, /html\.legacy-grid:not\(\.desktop-shell\) \.rank-row \{ gap: 0; \}/);
 });

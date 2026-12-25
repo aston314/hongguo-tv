@@ -75,7 +75,7 @@ html:not(.desktop-shell) .rank-filter-panel { margin-bottom: 0; }
 html:not(.desktop-shell) .rank-filter-panel.is-direct .rank-panels { margin-bottom: 0; }
 /* Keep the 3px external TV focus outlines clear of the filter and adjacent
    rows. Use the same quiet card surface as calendar and update reminders.
-   Normal cards have no visible border; the active focus ring is distinct. */
+   A quiet 1px outline defines normal cards; the active focus ring is distinct. */
 html:not(.desktop-shell) .rank-list { padding-top: 12px; gap: 12px; }
 html:not(.desktop-shell) .rank-row {
   grid-template-columns: 36px 80px minmax(0, 1fr);
@@ -83,7 +83,7 @@ html:not(.desktop-shell) .rank-row {
   min-height: 138px;
   padding: 8px 12px 8px 6px;
   background: #1d1e27;
-  border: 1px solid transparent;
+  border: 1px solid #30313c;
   border-radius: 10px;
   scroll-margin: 12px;
 }
@@ -96,10 +96,10 @@ html:not(.desktop-shell) .rank-row:focus:not(.pointer-focus-muted) {
   border-color: #fff;
   box-shadow: 0 0 0 3px #fff;
 }
-/* Ordinary list cards share a quiet surface, not a second visible outline.
+/* Ordinary list cards share the same low-contrast 1px outline.
    Preserve the dedicated unread reminder border and all external focus rings. */
 html:not(.desktop-shell) .publication-row,
-html:not(.desktop-shell) .follow-notification-row:not(.is-unread) { border-color: transparent; }
+html:not(.desktop-shell) .follow-notification-row:not(.is-unread) { border-color: #30313c; }
 html:not(.desktop-shell) .rank-row-title { font-size: 20px; }
 html:not(.desktop-shell) .rank-row-meta { color: #c1c3ce; font-size: 14px; }
 html:not(.desktop-shell) .rank-row-intro { color: #aeb1bf; font-size: 14px; }
