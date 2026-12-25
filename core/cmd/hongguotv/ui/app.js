@@ -374,7 +374,7 @@
   var radarRequest = null;
   var radarGeneration = 0;
   var reservationMode = 'online';
-  var followView = 'follow';
+  var followView = 'reservations';
   var reservationCounts = { online: null, upcoming: null };
   var activeSearchQuery = '';
   var searchSuggestionTimer = null;
@@ -8163,6 +8163,13 @@
     goFocus(firstVisible('.library-tab[data-library-view="' + kind + '"]'));
   }
 
+  // Choose only at a fresh sidebar entry, using the same account-scoped
+  // unread count as the badge. A later network response updates the badge
+  // without interrupting the user's tab or focus.
+  function followEntryView(restoring) {
+    if (restoring) return followView;
+    return notificationAccountKey() && followNotificationUnread > 0 ? 'notifications' : 'reservations';
+  }
   function firstFollowViewFocus() {
     if (followView === 'notifications') return firstNotificationFocus();
     if (followView === 'reservations') return firstVisible('.reservation-tab.is-active');
@@ -9067,7 +9074,7 @@
     } else if (item.dataset.page === 'follows') {
       mainSurface.classList.add('has-workspace');
       followPage.classList.remove('is-hidden');
-      switchFollowView(followView, false, restoring);
+      switchFollowView(followEntryView(restoring), false, restoring);
       notificationCheck(false);
     } else if (['history', 'favorites', 'likes'].indexOf(item.dataset.page) >= 0) {
       mainSurface.classList.add('has-workspace');

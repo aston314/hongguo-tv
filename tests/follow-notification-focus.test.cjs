@@ -129,7 +129,7 @@ function fixture(count = 3, options = {}) {
   });
   vm.runInContext(slice('zoneOf', 'goFocus') + slice('moveWithinZone', 'accountKeypadOpen') +
     slice('renderNotificationBadge', 'updateFollowNotificationAccess') +
-    slice('renderFollowNotifications', 'acceptNotificationData') + slice('firstFollowViewFocus', 'submitSearch'), context);
+    slice('renderFollowNotifications', 'acceptNotificationData') + slice('followEntryView', 'submitSearch'), context);
   return { c: context, root, notificationsTab, follow, reservations, refresh, actions, list, grid, view, readAll, notificationList, reservationsView, reservation, card, plays, sidebar, sidebarBadge, node, visible };
 }
 
@@ -137,7 +137,9 @@ test('follow page exposes three sibling tabs in visible and remote navigation or
   const tabOrder = Array.from(html.matchAll(/<button[^>]*\bid="(follow-tab-(?:notifications|follow|reservations))"/g), m => m[1]);
   assert.deepEqual(tabOrder, ['follow-tab-notifications', 'follow-tab-reservations', 'follow-tab-follow']);
   assert.match(html, /id="follow-tabs"[^>]*aria-label="更新提醒、预约与追更"/);
-  assert.match(html, /class="follow-tab is-active"[^>]*id="follow-tab-follow"/);
+  assert.match(html, /class="follow-tab is-active"[^>]*id="follow-tab-reservations"[^>]*aria-selected="true"/);
+  assert.match(html, /class="reservations-view"[^>]*id="reservations-view"[^>]*aria-hidden="false"/);
+  assert.match(html, /class="is-hidden"[^>]*id="follow-list-view"[^>]*aria-hidden="true"/);
   for (const [locale, label] of [['zh-CN', '更新提醒、预约与追更'], ['zh-TW', '更新提醒、預約與追更'], ['ja-JP', '更新通知、予約、フォロー']]) {
     const localeSource = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/locales/' + locale + '.js'), 'utf8');
     assert.ok(localeSource.includes(label), locale);
@@ -417,4 +419,20 @@ test('returning from player locates the same reminder after mark-read and activa
   context.activatePage = () => { visibleRows = [first]; };
   context.leavePlayer();
   assert.equal(focus, first, 'missing reminder falls back to the first visible row');
+});
+
+test('fresh follow entry prioritizes known unread reminders, otherwise reservations, while player return keeps the original tab', () => {
+  const f = fixture(3,{loggedIn:true,unread:0});
+  assert.match(source, /switchFollowView\(followEntryView\(restoring\), false, restoring\)/);
+  assert.equal(f.c.followEntryView(false), 'reservations');
+  f.c.followNotificationUnread = 3;
+  assert.equal(f.c.followEntryView(false), 'notifications');
+  for (const tab of ['notifications','reservations','follow']) {
+    f.c.followView = tab;
+    assert.equal(f.c.followEntryView(true), tab);
+  }
+  f.c.followNotificationUnread = 0;
+  assert.equal(f.c.followEntryView(false), 'reservations');
+  const guest = fixture(3,{loggedIn:false,unread:4});
+  assert.equal(guest.c.followEntryView(false), 'reservations', 'do not route on another account’s unread count');
 });
