@@ -21,7 +21,7 @@ test('ranking actor rows expose a selectable works action instead of starting pl
   const rankList = element('div');
   Object.defineProperty(rankList, 'innerHTML', { set() { rankList.children = []; } });
   const update = element('span');
-  const c = vm.createContext({
+  const c = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     rankItems: [], rankList, rankSelection: { rank: 'ranklist_celebrity' },
     document: {
       createElement: element,

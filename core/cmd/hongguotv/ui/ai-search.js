@@ -56,7 +56,8 @@
       reset.className = 'ai-search-reset search-action';
       reset.dataset.action = 'search-ai-reset';
       reset.dataset.focus = 'search-ai-reset';
-      reset.textContent = uiText('search.aiBackToNormal', '返回普通搜索');
+      if (window.HongguoActionIcons) window.HongguoActionIcons.set(reset, uiText('search.aiBackToNormal', '返回普通搜索'), 'icon-back', 'search.aiBackToNormal');
+      else reset.textContent = uiText('search.aiBackToNormal', '返回普通搜索');
       reset.addEventListener('click', resetSearch);
       status.appendChild(reset);
     }

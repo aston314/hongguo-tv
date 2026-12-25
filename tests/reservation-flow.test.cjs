@@ -18,7 +18,7 @@ test('reservation separates an accepted write from cloud list confirmation', () 
 });
 
 test('an accepted but unconfirmed reservation remains pending', async () => {
-  const context = vm.createContext({
+  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     Promise,
     fetchData: async () => ({ accepted: true, confirmed: false }),
     uiText: (_, fallback) => fallback
@@ -37,7 +37,7 @@ test('an accepted but unconfirmed reservation remains pending', async () => {
 });
 
 test('reservation confirmation bridges eventual consistency without becoming permanent', () => {
-  const context = vm.createContext({
+  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     Date,
     Object,
     Array,
@@ -79,7 +79,7 @@ function reservationConfirmationFixture({ fail = false } = {}) {
   }
   const playback = { item: { series_id: 'series-1' } };
   const item = { reservation_id: 'season-2', season_index: 2, label: '第2季', title: '测试剧' };
-  const context = vm.createContext({
+  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     Promise,
     document: { activeElement: node('confirm-cancel'), getElementById: node },
     confirmOpen: false,

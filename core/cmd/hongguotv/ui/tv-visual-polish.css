@@ -102,3 +102,5 @@ html:not(.desktop-shell) .rank-filter-options {
 }
 html.legacy-grid:not(.desktop-shell) .rank-filter-options { align-content: flex-start; }
 html:not(.desktop-shell) .rank-filter-option { line-height: 1.35; word-wrap: break-word; }
+
+html:not(.desktop-shell) .rank-filter-open.is-inline .action-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -98,7 +98,7 @@ function fixture(desktopShell = false) {
     ]}
   ];
   const state = { focus: null, requests: [], redraws: 0 };
-  const context = vm.createContext({
+  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     desktopShell, rankOptions, rankSelection: { rank: 'human', rank_sub: 'human_hot_play', rank_panel: 'gender_male' },
     rankDraftSelection: null, rankFilterOpen: false,
     document: {

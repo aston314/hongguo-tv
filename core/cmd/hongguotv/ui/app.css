@@ -708,6 +708,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-row-detail { padding: 4px 9px; color: #bdbdc7; background: transparent; }
 .rank-row-actor { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 9px; font-weight: 700; white-space: nowrap; }
 .rank-row.is-focused, .rank-row:focus:not(.pointer-focus-muted) { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 9px 25px rgba(0,0,0,.24); background: rgba(255,255,255,.05); }
+.rank-row-side .rank-row-actor { max-width: 100%; padding: 4px 5px; white-space: normal; }
 .rank-row-actor.is-focused, .rank-row-actor:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
 .rank-empty, .calendar-empty { display: grid; place-items: center; min-height: 190px; color: #91929d; border: 1px dashed rgba(255,255,255,.14); border-radius: 12px; }
 
@@ -740,6 +741,13 @@ html.android-shell #playback-command-menu { display: none !important; }
 .library-heading-copy > p { margin-top: 12px; }
 .library-toolbar { display: flex; gap: 12px; }
 .library-toolbar-button { min-height: 42px; padding: 0 22px; color: #dddde6; background: #252631; border: 1px solid #454652; border-radius: 1rem; }
+/* The inner icon+label uses flex, not the button itself (legacy WebViews).
+   Its 18px icon + 6px gap replace 12px of padding on each side; the existing
+   42px minimum height, button width, colors and focus ring stay unchanged. */
+.library-toolbar .library-toolbar-button.has-icon { padding: 0 10px; }
+.action-button-content { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; vertical-align: middle; }
+.action-button-label { min-width: 0; }
+.action-button-content > svg { display: block; flex: 0 0 18px; width: 18px; height: 18px; margin-right: 6px; pointer-events: none; }
 .library-toolbar-button:disabled { opacity: .4; }
 .library-toolbar-button.is-focused, .library-toolbar-button:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; background: #f35d7b; color: #fff; }
 .library-count { margin-bottom: 20px; }

@@ -120,6 +120,10 @@
   function uiText(key, fallback, params) {
     return window.HongguoI18n && typeof window.HongguoI18n.t === 'function' ? window.HongguoI18n.t(key, params, fallback) : (fallback === undefined ? key : fallback);
   }
+  function setActionButton(button, text, icon, key) {
+    if (window.HongguoActionIcons) window.HongguoActionIcons.set(button, text, icon, key);
+    else if (button) button.textContent = text;
+  }
   function setContentText(element, value, preserve) {
     if (!element) return;
     if (window.HongguoContentText) window.HongguoContentText.setText(element, value, preserve);
@@ -646,7 +650,7 @@
       text.textContent = uiText('content.loadFailed', '加载失败：{error}', { error: localizedError(pager.error, 'common.networkFailed', '连接失败') });
       var retry = node.querySelector('button');
       if (!retry) {
-        retry = document.createElement('button'); retry.className = 'list-retry'; retry.textContent = uiText('common.retry', '重试'); retry.dataset.focus = id + '-retry'; retry.__pager = pager;
+        retry = document.createElement('button'); retry.className = 'list-retry'; setActionButton(retry, uiText('common.retry', '重试'), 'icon-retry', 'common.retry'); retry.dataset.focus = id + '-retry'; retry.__pager = pager;
         retry.addEventListener('click', function () {
           var current = document.activeElement; var generation = pager.generation;
           pager.load(true).then(function (added) {
@@ -796,8 +800,10 @@
     if (accountData && accountData.logged_in) return false;
     message.textContent = uiText('content.loginRequired', '请先到“我的 / 登录”登录红果账号'); return true;
   }
-  function discussionAction(text, focus, operation) {
-    var button = document.createElement('button'); button.className = 'discussion-action'; button.textContent = text; button.dataset.focus = focus;
+  function discussionAction(text, focus, operation, icon) {
+    var button = document.createElement('button'); button.className = 'discussion-action';
+    if (icon) setActionButton(button, text, icon); else button.textContent = text;
+    button.dataset.focus = focus;
     button.addEventListener('click', function (event) { event.stopPropagation(); operation(button); }); return button;
   }
   function commentAge(created) {
@@ -820,9 +826,9 @@
       var copy = document.createElement('p'); copy.textContent = item.text;
       var meta = document.createElement('small'); meta.textContent = commentAge(item.created);
       var actions = document.createElement('div'); actions.className = 'discussion-actions';
-      actions.appendChild(discussionAction(uiText('content.reply', '回复'), 'reply-' + item.comment_id, function () { selectDiscussionReply(item); }));
-      if (item.replies) actions.appendChild(discussionAction(uiText('content.expandReplies', '展开 {count} 条回复', { count: item.replies }), 'expand-' + item.comment_id, function (button) { toggleReplies(row, button); }));
-      if (item.own) actions.appendChild(discussionAction(uiText('content.delete', '删除'), 'delete-' + item.comment_id, function (button) { confirmDeleteComment(row, button); }));
+      actions.appendChild(discussionAction(uiText('content.reply', '回复'), 'reply-' + item.comment_id, function () { selectDiscussionReply(item); }, 'icon-reply'));
+      if (item.replies) actions.appendChild(discussionAction(uiText('content.expandReplies', '展开 {count} 条回复', { count: item.replies }), 'expand-' + item.comment_id, function (button) { toggleReplies(row, button); }, 'icon-more'));
+      if (item.own) actions.appendChild(discussionAction(uiText('content.delete', '删除'), 'delete-' + item.comment_id, function (button) { confirmDeleteComment(row, button); }, 'icon-trash'));
       var like = discussionAction('', 'comment-like-' + item.comment_id, function (button) { likeComment(row, button); }); like.classList.add('discussion-like');
       like.innerHTML = '<svg><use href="#icon-favorite" xlink:href="#icon-favorite"></use></svg><small></small>';
       like.setAttribute('aria-pressed', String(!!item.liked)); like.setAttribute('aria-label', uiText('content.commentLike', '评论点赞')); like.querySelector('small').textContent = item.likes || 0;
@@ -847,7 +853,7 @@
     confirmOpen = true; confirmReturnFocus = button; ++confirmationGeneration;
     document.getElementById('confirm-title').textContent = uiText('content.deleteCommentTitle', '删除这条评论？');
     document.getElementById('confirm-copy').textContent = uiText('content.deleteCommentCopy', '会从红果账号的评论中删除，删除后无法恢复。');
-    document.getElementById('confirm-accept').textContent = uiText('content.delete', '删除');
+    setActionButton(document.getElementById('confirm-accept'), uiText('content.delete', '删除'), 'icon-trash', 'content.delete');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
     var session = { series_id: discussionSession.series_id, vid: discussionSession.vid }; var epoch = discussionEpoch;
@@ -871,7 +877,7 @@
   }
   function toggleReplies(row, button) {
     var panel = row.querySelector('.discussion-replies'); var item = row.__item;
-    var opening = panel.classList.contains('is-hidden'); panel.classList.toggle('is-hidden', !opening); button.textContent = opening ? uiText('content.collapseReplies', '收起回复') : uiText('content.expandReplies', '展开 {count} 条回复', { count: item.replies });
+    var opening = panel.classList.contains('is-hidden'); panel.classList.toggle('is-hidden', !opening); setActionButton(button, opening ? uiText('content.collapseReplies', '收起回复') : uiText('content.expandReplies', '展开 {count} 条回复', { count: item.replies }), opening ? 'icon-less' : 'icon-more');
     if (!opening) { if (row.__replyPager) row.__replyPager.cancel(); return; }
     if (!row.__replyPager) {
       var list = document.createElement('div'); panel.appendChild(list);
@@ -4111,6 +4117,12 @@
     goFocus(firstVisible('.library-type-filter.is-active'));
   }
 
+  function renderLibraryManageAction(button, error, editing) {
+    var key = error ? 'common.retry' : editing ? 'ui.done' : 'ui.manage';
+    var fallback = error ? '重试' : editing ? '完成' : '管理';
+    setActionButton(button, uiText(key, fallback), error ? 'icon-retry' : editing ? 'icon-check' : 'icon-edit', key);
+  }
+
   function renderLibrary(restoring) {
     var kind = pageMode();
     if (!isLibraryPage()) return;
@@ -4170,7 +4182,7 @@
         card.addEventListener('click', function () { if (libraryEditing) goFocus(tile.querySelector('.library-remove')); else startPlayer(tile.__entry.drama, card); });
         card.addEventListener('focus', function () { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
         tile.appendChild(card);
-        var remove = document.createElement('button'); remove.className = 'library-remove'; remove.dataset.focus = 'library-remove-' + id; remove.textContent = uiText('ui.remove', '移除');
+        var remove = document.createElement('button'); remove.className = 'library-remove'; remove.dataset.focus = 'library-remove-' + id; setActionButton(remove, uiText('ui.remove', '移除'), 'icon-trash', 'ui.remove');
         remove.addEventListener('click', function () {
           var kind = pageMode();
           var index = Array.prototype.indexOf.call(grid.children, tile);
@@ -4204,7 +4216,7 @@
     });
     Array.prototype.slice.call(grid.children).forEach(function (tile) { if (!keep[tile.dataset.seriesId]) tile.remove(); });
     document.getElementById('library-count').textContent = totalEntries ? uiText('ui.libraryCount', '{total} 部 · 已显示 {shown} 部', { total: totalEntries, shown: entries.length }) : '';
-    document.getElementById('library-manage').textContent = libraryError ? uiText('common.retry', '重试') : libraryEditing ? uiText('ui.done', '完成') : uiText('ui.manage', '管理');
+    renderLibraryManageAction(document.getElementById('library-manage'), libraryError, libraryEditing);
     document.getElementById('library-manage').disabled = !libraryError && !entries.length;
     document.getElementById('library-clear').disabled = !entries.length;
     document.getElementById('library-empty').classList.toggle('is-hidden', entries.length > 0);
@@ -4225,7 +4237,7 @@
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'true');
     document.getElementById('confirm-accept').classList.remove('confirm-reserve');
     document.getElementById('confirm-accept').classList.add('confirm-danger');
-    document.getElementById('confirm-cancel').textContent = uiText('common.cancel', '取消');
+    setActionButton(document.getElementById('confirm-cancel'), uiText('common.cancel', '取消'), 'icon-close', 'common.cancel');
     var target = confirmReturnFocus;
     confirmReturnFocus = null;
     var afterClose = confirmAfterClose;
@@ -4242,7 +4254,7 @@
     confirmOperation = function () { return changeLibrary({ action: 'clear', kind: kind }); };
     confirmOpen = true;
     document.getElementById('confirm-title').textContent = uiText('ui.clearAll', '清空全部{label}？', { label: label });
-    document.getElementById('confirm-accept').textContent = uiText('ui.clear', '清空');
+    setActionButton(document.getElementById('confirm-accept'), uiText('ui.clear', '清空'), 'icon-trash', 'ui.clear');
     document.getElementById('confirm-copy').textContent = kind === 'history' ? uiText('content.clearLibraryHistoryCopy', '观看进度也会移除，收藏和点赞会保留。') : uiText('content.clearLibraryCopy', '只清空本机{label}，观看历史和其它记录会保留。', { label: label });
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
@@ -4371,15 +4383,15 @@
     document.querySelectorAll('#account-page .account-action').forEach(function (node) { if (node.id !== 'account-sync') node.disabled = accountBusy; });
     document.getElementById('account-cancel').disabled = false;
     document.getElementById('account-verify').disabled = accountBusy || mfaExpired || verification.state === 'waiting';
-    document.getElementById('account-verify').textContent = verification.state === 'waiting' ? uiText('ui.waitingConfirm', '等待确认…') : verification.state === 'timeout' ? uiText('ui.queryAgain', '再次查询') : uiText('ui.sent', '我已发送');
-    document.getElementById('account-cancel').textContent = mfaExpired ? uiText('ui.getCodeAgain', '重新获取验证码') : uiText('ui.cancelVerification', '取消验证');
+    setActionButton(document.getElementById('account-verify'), verification.state === 'waiting' ? uiText('ui.waitingConfirm', '等待确认…') : verification.state === 'timeout' ? uiText('ui.queryAgain', '再次查询') : uiText('ui.sent', '我已发送'), verification.state === 'timeout' ? 'icon-retry' : 'icon-check');
+    setActionButton(document.getElementById('account-cancel'), mfaExpired ? uiText('ui.getCodeAgain', '重新获取验证码') : uiText('ui.cancelVerification', '取消验证'), mfaExpired ? 'icon-retry' : 'icon-close');
     document.getElementById('account-mfa-session').textContent = mfaExpired ? uiText('ui.verificationExpired', '本机验证等待时间已结束，请重新获取验证码。') : mfa && data.mfa_expires_at ? uiText('ui.verificationRemaining', '本机验证等待剩余 {value}，红果也可能提前要求重新验证。', { value: clockText(Math.ceil((data.mfa_expires_at - Date.now()) / 1000)) }) : '';
     document.getElementById('account-mfa-wait').textContent = verification.state === 'waiting' ? uiText('ui.smsWaiting', '正在等待短信确认 · 本轮剩余 {value} 秒', { value: verification.remaining }) : verification.state === 'timeout' ? uiText('ui.smsWaitEnded', '本轮等待已结束。会话仍有效时可以再次查询，无需重复发送短信。') : '';
     document.getElementById('account-change-phone').disabled = false;
     var remaining = Math.max(0, Math.ceil((accountCountdownUntil - Date.now()) / 1000));
     var send = document.getElementById('account-send-code');
     send.disabled = accountBusy || remaining > 0;
-    send.textContent = remaining > 0 ? (codePhase && data.sms_state === 'sent' ? uiText('ui.resendIn', '{value} 秒后重发', { value: remaining }) : uiText('ui.retryIn', '{value} 秒后可重试', { value: remaining })) : codePhase ? canSubmitAppCode ? uiText('ui.retryGetCode', '重新获取验证码') : uiText('ui.resend', '重新发送') : uiText('ui.getCode', '获取验证码');
+    setActionButton(send, remaining > 0 ? (codePhase && data.sms_state === 'sent' ? uiText('ui.resendIn', '{value} 秒后重发', { value: remaining }) : uiText('ui.retryIn', '{value} 秒后可重试', { value: remaining })) : codePhase ? canSubmitAppCode ? uiText('ui.retryGetCode', '重新获取验证码') : uiText('ui.resend', '重新发送') : uiText('ui.getCode', '获取验证码'), 'icon-mail');
     var sync = data.sync || {};
     var syncActive = logged && (accountSyncRequestPending || sync.state === 'queued' || sync.state === 'syncing');
     var syncButton = document.getElementById('account-sync');
@@ -4388,7 +4400,7 @@
     syncButton.disabled = !logged || accountBusy && !accountSyncRequestPending;
     syncButton.setAttribute('aria-disabled', syncButton.disabled || syncActive ? 'true' : 'false');
     syncButton.setAttribute('aria-busy', syncActive ? 'true' : 'false');
-    syncButton.textContent = accountSyncRequestPending ? uiText('ui.syncRequesting', '正在请求同步…') : sync.state === 'queued' ? uiText('ui.syncPending', '等待同步') : sync.state === 'syncing' ? uiText('ui.syncing', '正在同步…') : uiText('account.syncNow', '立即同步');
+    setActionButton(syncButton, accountSyncRequestPending ? uiText('ui.syncRequesting', '正在请求同步…') : sync.state === 'queued' ? uiText('ui.syncPending', '等待同步') : sync.state === 'syncing' ? uiText('ui.syncing', '正在同步…') : uiText('account.syncNow', '立即同步'), 'icon-retry');
     var guestHistory = data.guest_history || {};
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
@@ -4585,7 +4597,7 @@
     };
     confirmOpen = true;
     document.getElementById('confirm-title').textContent = uiText('ui.logoutTitle', '退出当前账号？');
-    document.getElementById('confirm-accept').textContent = uiText('ui.logout', '退出');
+    setActionButton(document.getElementById('confirm-accept'), uiText('ui.logout', '退出'), 'icon-logout', 'ui.logout');
     document.getElementById('confirm-copy').textContent = uiText('ui.logoutCopy', '云端记录会保留。待同步记录留在当前账号的本机目录，再次登录这个账号后继续同步。退出后显示登录前的本机记录。');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
@@ -5027,9 +5039,9 @@
     document.getElementById('confirm-title').textContent = uiText('content.followOnEndTitle', '追更这部短剧？');
     document.getElementById('confirm-copy').textContent = uiText('content.followOnEndCopy', '《{title}》仍在更新。追更后可在“我的 → 追更”中查看更新。', { title: contentText(title) });
     var accept = document.getElementById('confirm-accept');
-    accept.textContent = uiText('ui.follow', '追更');
+    setActionButton(accept, uiText('ui.follow', '追更'), 'icon-bell', 'ui.follow');
     accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
-    document.getElementById('confirm-cancel').textContent = uiText('content.followOnEndLater', '暂不追更');
+    setActionButton(document.getElementById('confirm-cancel'), uiText('content.followOnEndLater', '暂不追更'), 'icon-close', 'content.followOnEndLater');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
     confirmOperation = function () {
@@ -5343,8 +5355,8 @@
     document.getElementById('confirm-title').textContent = uiText('content.reserveNextTitle', '预约下一季？');
     document.getElementById('confirm-copy').textContent = uiText('content.reserveNextCopy', '本季已播放完，{title}尚未上线。确认后会在当前窗口提示预约结果。', { title: contentText(item.title) });
     var accept = document.getElementById('confirm-accept');
-    accept.textContent = uiText('content.reserve', '预约') + label; accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
-    document.getElementById('confirm-cancel').textContent = uiText('content.later', '稍后');
+    setActionButton(accept, uiText('content.reserve', '预约') + label, 'icon-reservation'); accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
+    setActionButton(document.getElementById('confirm-cancel'), uiText('content.later', '稍后'), 'icon-close', 'content.later');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
     confirmOperation = function () {
@@ -6997,7 +7009,7 @@
     searchFiltersExpanded = !panel.classList.contains('is-expanded');
     panel.classList.toggle('is-expanded', searchFiltersExpanded);
     panel.classList.toggle('is-collapsed', !searchFiltersExpanded);
-    toggle.textContent = searchFiltersExpanded ? uiText('search.collapseFilter', '收起筛选') : uiText('search.expandFilter', '展开筛选');
+    setActionButton(toggle, searchFiltersExpanded ? uiText('search.collapseFilter', '收起筛选') : uiText('search.expandFilter', '展开筛选'), 'icon-filter', searchFiltersExpanded ? 'search.collapseFilter' : 'search.expandFilter');
     toggle.setAttribute('aria-expanded', String(searchFiltersExpanded));
     if (focusAfter !== false) goFocus(searchFiltersExpanded ? firstVisible('.search-filter') || toggle : toggle);
   }
@@ -7138,7 +7150,7 @@
       var panel = rankPanelLabel(sub);
       // Board/group are already shown by the active tabs; show only the extra
       // selected condition here, but retain the complete accessible summary.
-      button.textContent = filterLabel + (panel ? ' · ' + panel : '');
+      setActionButton(button, filterLabel + (panel ? ' · ' + panel : ''), 'icon-filter');
       button.setAttribute('aria-label', filterLabel + ': ' + summary);
       button.title = button.getAttribute('aria-label');
     }
@@ -7202,7 +7214,7 @@
     var expanded = !panel.classList.contains('is-expanded');
     panel.classList.toggle('is-expanded', expanded);
     panel.classList.toggle('is-collapsed', !expanded);
-    toggle.textContent = expanded ? uiText('search.collapseFilter', '收起筛选') : uiText('search.expandFilter', '展开筛选');
+    setActionButton(toggle, expanded ? uiText('search.collapseFilter', '收起筛选') : uiText('search.expandFilter', '展开筛选'), 'icon-filter', expanded ? 'search.collapseFilter' : 'search.expandFilter');
     toggle.setAttribute('aria-expanded', String(expanded));
     if (focusAfter !== false) goFocus(expanded ? firstVisible('.rank-panel.is-active') || firstVisible('.rank-panel') || toggle : toggle);
   }
@@ -7440,7 +7452,7 @@
       strip.appendChild(actorButton(actor.name, actor, 'detail-cast-item'));
     });
     if (actors.length > 5) {
-      more.textContent = uiText('ui.allActorsCount', '全部 {count} 位', { count: actors.length });
+      setActionButton(more, uiText('ui.allActorsCount', '全部 {count} 位', { count: actors.length }), 'icon-user');
       more.classList.remove('is-hidden');
     }
     var all = document.getElementById('detail-cast-all');
@@ -7763,15 +7775,15 @@
       side.className = 'rank-row-side';
       var play = document.createElement('button');
       play.className = 'rank-row-play';
-      play.textContent = uiText('ui.playButton', '▶ 播放');
+      setActionButton(play, uiText('common.play', '播放'), 'icon-play', 'common.play');
       var detail = document.createElement('button');
       detail.className = 'rank-row-detail';
-      detail.textContent = uiText('ui.detailButton', '详情');
+      setActionButton(detail, uiText('ui.detailButton', '详情'), 'icon-info', 'ui.detailButton');
       play.addEventListener('click', function (event) { event.stopPropagation(); startPlayer(item, play); });
       detail.addEventListener('click', function (event) { event.stopPropagation(); openDetail(item); });
       if (item.actor_id) {
         var actor = document.createElement('button');
-        actor.className = 'rank-row-actor'; actor.textContent = uiText('ui.viewWorks', '查看作品'); actor.dataset.focus = 'rank-actor-' + item.actor_id;
+        actor.className = 'rank-row-actor'; setActionButton(actor, uiText('ui.viewWorks', '查看作品'), 'icon-user', 'ui.viewWorks'); actor.dataset.focus = 'rank-actor-' + item.actor_id;
         actor.addEventListener('click', function (event) { event.stopPropagation(); openActorWorks(item); });
         side.appendChild(actor);
       } else { side.appendChild(play); side.appendChild(detail); }
@@ -7937,7 +7949,7 @@
     }
     var epoch = accountEpoch; var reserve = !item.reserved;
     var originPage = pageMode(); var hadFocus = document.activeElement === button;
-    button.disabled = true; button.textContent = reserve ? uiText('ui.reservationInProgress', '正在预约…') : uiText('ui.reservationCanceling', '正在取消…');
+    button.disabled = true; setActionButton(button, reserve ? uiText('ui.reservationInProgress', '正在预约…') : uiText('ui.reservationCanceling', '正在取消…'), reserve ? 'icon-reservation' : 'icon-close');
     writeReservation(item, reserve)
       .then(function (result) {
         if (epoch !== accountEpoch) return;
@@ -7945,7 +7957,7 @@
         item.reserved = reserve;
         rememberReservationOverride(item, reserve);
         if (reservationCounts.upcoming !== null && item.upcoming) { reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming + (reserve ? 1 : -1)); updateReservationCounts({}); }
-        document.querySelectorAll('.publication-row').forEach(function (row) { if (row.__item && row.__item.reservation_id === item.reservation_id) { row.__item.reserved = reserve; var b = row.querySelector('.publication-action'); if (b) b.textContent = reserve ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'); } });
+        document.querySelectorAll('.publication-row').forEach(function (row) { if (row.__item && row.__item.reservation_id === item.reservation_id) { row.__item.reserved = reserve; var b = row.querySelector('.publication-action'); if (b) setActionButton(b, reserve ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), reserve ? 'icon-close' : 'icon-reservation'); } });
         if (!reserve && originPage === 'follows' && pageMode() === 'follows' && followView === 'reservations' && reservationMode === 'upcoming' && document.contains(button)) {
           var row = button.closest('.publication-row'); var next = row.nextElementSibling || row.previousElementSibling;
           var focused = hadFocus && (document.activeElement === button || document.activeElement === document.body);
@@ -7958,7 +7970,7 @@
       }).catch(function (error) { if (epoch === accountEpoch) showNotice(localizedError(error, 'common.operationFailed', '操作未完成，请重试。')); })
       .then(function () {
         if (epoch !== accountEpoch) return;
-        button.disabled = false; button.textContent = item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+        button.disabled = false; setActionButton(button, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
         if (hadFocus && pageMode() === originPage && document.contains(button) && document.activeElement === document.body) goFocus(button);
       });
   }
@@ -8009,7 +8021,7 @@
       if (!item.upcoming || item.reservation_id) {
         var action = document.createElement('button'); action.className = 'publication-action';
         action.dataset.focus = row.dataset.focus + (item.upcoming ? '-reserve' : '-play');
-        action.textContent = item.upcoming ? item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约') : uiText('common.play', '播放');
+        setActionButton(action, item.upcoming ? item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约') : uiText('common.play', '播放'), item.upcoming ? item.reserved ? 'icon-close' : 'icon-reservation' : 'icon-play');
         action.addEventListener('click', function (event) { event.stopPropagation(); if (item.upcoming) changeReservation(item, action); else startPlayer(item, row); }); row.appendChild(action);
       }
       row.addEventListener('click', function (event) { if (event.target.closest('button')) return; if (item.upcoming) { var action = row.querySelector('button'); if (action) goFocus(action); else showNotice(uiText('ui.notOnline', '这部短剧尚未上线')); } else startPlayer(item, row); });
@@ -8032,7 +8044,7 @@
           if (!item || !item.reservation_id) return;
           item.reserved = !!states[String(item.reservation_id)] || !!(reservationOverrides[item.reservation_id] && reservationOverrides[item.reservation_id].reserved);
           var button = row.querySelector('.publication-action');
-          if (button) button.textContent = item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+          if (button) setActionButton(button, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
         });
         reservationRankStateKnown = true;
       })
@@ -8078,7 +8090,7 @@
         var action = document.createElement('button');
         action.className = 'publication-action';
         action.dataset.focus = row.dataset.focus + '-reserve';
-        action.textContent = item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+        setActionButton(action, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
         action.addEventListener('click', function (event) { event.stopPropagation(); changeReservation(item, action); });
         row.appendChild(action);
       }
@@ -8131,7 +8143,7 @@
       var list = document.getElementById('reservation-list'); list.innerHTML = '';
       var empty = document.createElement('div'); empty.className = 'calendar-empty reservation-login';
       var message = document.createElement('p'); message.textContent = uiText('ui.reservationLoginHint', '登录后查看你的预约'); empty.appendChild(message); list.appendChild(empty);
-      var login = document.createElement('button'); login.className = 'publication-action'; login.dataset.focus = 'reservation-login'; login.textContent = uiText('ui.loginAccount', '登录红果账号'); login.addEventListener('click', function () { activatePage(document.querySelector('.side-item[data-page="account"]')); });
+      var login = document.createElement('button'); login.className = 'publication-action'; login.dataset.focus = 'reservation-login'; setActionButton(login, uiText('ui.loginAccount', '登录红果账号'), 'icon-login', 'ui.loginAccount'); login.addEventListener('click', function () { activatePage(document.querySelector('.side-item[data-page="account"]')); });
       empty.appendChild(login); return;
     }
     resetReservationOverrideVisibility();
@@ -8303,7 +8315,7 @@
     confirmOpen = true;
     document.getElementById('confirm-title').textContent = uiText('ui.clearSearchTitle', '清空最近搜索？');
     document.getElementById('confirm-copy').textContent = uiText('ui.clearSearchCopy', '清空这台设备保存的搜索关键词。');
-    document.getElementById('confirm-accept').textContent = uiText('common.clear', '清空');
+    setActionButton(document.getElementById('confirm-accept'), uiText('common.clear', '清空'), 'icon-trash', 'common.clear');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
     goFocus(document.getElementById('confirm-cancel'));
@@ -8318,8 +8330,8 @@
     document.getElementById('search-scan-title').textContent = uiText('ui.scanSearchTitle', '手机扫码搜索');
     document.getElementById('search-scan-copy').textContent = uiText('ui.scanSearchCopy', '手机输入或粘贴剧名，发送后在电视上搜索');
     document.getElementById('search-scan-hint').innerHTML = uiText('ui.scanHint', '手机和电视需在同一局域网<br>二维码5分钟有效，关闭后失效');
-    document.getElementById('search-scan-close').textContent = uiText('ui.scanBackSearch', '返回搜索');
-    document.getElementById('search-scan-refresh').textContent = uiText('ui.scanRefresh', '刷新二维码');
+    setActionButton(document.getElementById('search-scan-close'), uiText('ui.scanBackSearch', '返回搜索'), 'icon-back', 'ui.scanBackSearch');
+    setActionButton(document.getElementById('search-scan-refresh'), uiText('ui.scanRefresh', '刷新二维码'), 'icon-retry', 'ui.scanRefresh');
     var target = searchScanReturnFocus; searchScanReturnFocus = null;
     if (restore && pageMode() === 'search') goFocus(focusables().indexOf(target) >= 0 ? target : firstVisible('#search-scan'));
   }
@@ -8331,7 +8343,7 @@
     document.getElementById('search-scan-title').textContent = uiText('ui.scanSearchTitle', '手机扫码搜索');
     document.getElementById('search-scan-copy').textContent = uiText('ui.scanSearchCopy', '手机输入或粘贴剧名，发送后在电视上搜索');
     document.getElementById('search-scan-hint').innerHTML = uiText('ui.scanHint', '手机和电视需在同一局域网<br>二维码5分钟有效，关闭后失效');
-    document.getElementById('search-scan-close').textContent = uiText('ui.scanBackSearch', '返回搜索');
+    setActionButton(document.getElementById('search-scan-close'), uiText('ui.scanBackSearch', '返回搜索'), 'icon-back', 'ui.scanBackSearch');
     document.getElementById('search-scan-modal').classList.remove('is-hidden');
     document.getElementById('search-scan-modal').setAttribute('aria-hidden', 'false');
     goFocus(document.getElementById('search-scan-close'));
@@ -8361,7 +8373,7 @@
     document.getElementById('search-scan-title').textContent = uiText('ui.scanDanmakuTitle', '手机扫码发弹幕');
     document.getElementById('search-scan-copy').textContent = uiText('ui.scanDanmakuCopy', '手机输入或粘贴弹幕，完成后回填到电视');
     document.getElementById('search-scan-hint').innerHTML = uiText('ui.scanHint', '手机和电视需在同一局域网<br>二维码5分钟有效，关闭后失效');
-    document.getElementById('search-scan-close').textContent = uiText('ui.scanBackDanmaku', '返回弹幕');
+    setActionButton(document.getElementById('search-scan-close'), uiText('ui.scanBackDanmaku', '返回弹幕'), 'icon-back', 'ui.scanBackDanmaku');
     document.getElementById('search-scan-modal').classList.remove('is-hidden');
     document.getElementById('search-scan-modal').setAttribute('aria-hidden', 'false');
     goFocus(document.getElementById('search-scan-close'));
@@ -8655,7 +8667,7 @@
       document.querySelectorAll('.publication-row').forEach(function (row) {
         if (row.__item && row.__item.reservation_id === item.reservation_id) {
           row.__item.reserved = reserved;
-          var button = row.querySelector('.publication-action'); if (button) button.textContent = reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约');
+          var button = row.querySelector('.publication-action'); if (button) setActionButton(button, reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), reserved ? 'icon-close' : 'icon-reservation');
         }
       });
       seriesMessage(reserved ? uiText('ui.reservationSuccess', '预约成功。') : uiText('ui.reservationCanceledPeriod', '已取消预约。'));
@@ -9544,7 +9556,7 @@
     coreConnectionRows(coreConnectionDiagnostic);
     var retry = document.getElementById('core-connection-retry');
     retry.disabled = false;
-    retry.textContent = uiText('common.retry', '重试');
+    setActionButton(retry, uiText('common.retry', '重试'), 'icon-retry', 'common.retry');
     if (coreConnectionModalOpen) {
       document.getElementById('core-connection-summary').textContent = uiText('connection.summary', '请拍下此页并反馈，帮助定位连接问题。');
       goFocus(retry);
@@ -9555,13 +9567,13 @@
     var button = document.getElementById('core-connection-retry');
     if (button.disabled) return;
     button.disabled = true;
-    button.textContent = uiText('connection.retrying', '正在重试…');
+    setActionButton(button, uiText('connection.retrying', '正在重试…'), 'icon-retry', 'connection.retrying');
     document.getElementById('core-connection-summary').textContent = uiText('connection.retryingDetail', '正在重新检查 webOS 系统服务和本机数据服务…');
     goFocus(document.getElementById('core-connection-scroll'));
     var bridge = window.HongguoWebOS || {};
     if (typeof bridge.wakeService !== 'function') {
       button.disabled = false;
-      button.textContent = uiText('common.retry', '重试');
+      setActionButton(button, uiText('common.retry', '重试'), 'icon-retry', 'common.retry');
       setCoreConnectionFailure({ stage: 'luna_ping', code: 'LUNA_API_UNAVAILABLE', message: uiText('connection.bridgeUnavailable', '未找到 webOS 系统服务接口') }, false);
       return;
     }
@@ -9569,7 +9581,7 @@
       loadStatus({ openOnFailure: false, closeOnSuccess: true });
     }, function (error) {
       button.disabled = false;
-      button.textContent = uiText('common.retry', '重试');
+      setActionButton(button, uiText('common.retry', '重试'), 'icon-retry', 'common.retry');
       setCoreConnectionFailure(error, false);
     });
   }
@@ -9593,7 +9605,7 @@
           coreStatusState = 'connected'; coreStatusVersion = data.version || ''; coreStatusDiagnostic = ''; coreConnectionDiagnostic = null;
           var retryButton = document.getElementById('core-connection-retry');
           retryButton.disabled = false;
-          retryButton.textContent = uiText('common.retry', '重试');
+          setActionButton(retryButton, uiText('common.retry', '重试'), 'icon-retry', 'common.retry');
           document.getElementById('core-connection-summary').textContent = uiText('connection.summary', '请拍下此页并反馈，帮助定位连接问题。');
           renderCoreStatus();
           if (options.closeOnSuccess && coreConnectionModalOpen) closeCoreConnectionModal(true);
@@ -9684,9 +9696,9 @@
     confirmOpen = true;
     document.getElementById('confirm-title').textContent = uiText('stats.resetTitle', '重置观看统计？');
     document.getElementById('confirm-copy').textContent = uiText('stats.resetCopy', '清空当前用户在本设备的观看时长、内容类型和题材偏好，从现在重新记录。观看历史和播放进度不受影响。');
-    document.getElementById('confirm-cancel').textContent = uiText('common.cancel', '取消');
+    setActionButton(document.getElementById('confirm-cancel'), uiText('common.cancel', '取消'), 'icon-close', 'common.cancel');
     var accept = document.getElementById('confirm-accept');
-    accept.textContent = uiText('stats.reset', '重置统计');
+    setActionButton(accept, uiText('stats.reset', '重置统计'), 'icon-retry', 'stats.reset');
     accept.classList.remove('confirm-reserve'); accept.classList.add('confirm-danger');
     confirmOperation = function () {
       if (owner !== watchStatisticsOwner() || epoch !== accountEpoch || !watchStatisticsView.isOpen()) return Promise.resolve(true);
@@ -10052,7 +10064,7 @@
     if (state.state === 'unavailable') {
       searchScanReusable = false;
       document.getElementById('search-scan-hint').innerHTML = uiText('ui.scanHint', '手机和电视需在同一局域网<br>二维码5分钟有效，关闭后失效');
-      document.getElementById('search-scan-refresh').textContent = uiText('ui.scanRefresh', '刷新二维码');
+      setActionButton(document.getElementById('search-scan-refresh'), uiText('ui.scanRefresh', '刷新二维码'), 'icon-retry', 'ui.scanRefresh');
       searchNumberScan.start('search'); return;
     }
     var image = document.getElementById('search-scan-qr');
@@ -10060,7 +10072,7 @@
     if (state.state === 'waiting') image.src = state.qr; else image.removeAttribute('src');
     document.getElementById('search-scan-status').textContent = state.state === 'waiting' ? uiText('ui.phoneSearchWaiting', '扫码后可收藏手机页面，下次直接打开') : uiText('ui.scanCreating', '正在生成二维码…');
     document.getElementById('search-scan-hint').innerHTML = uiText('ui.phoneSearchHint', '手机和电视需在同一局域网<br>电视停留在“找剧”页时可重复搜索；IP 变化后重新扫码');
-    document.getElementById('search-scan-refresh').textContent = uiText('ui.phoneSearchReconnect', '重新连接');
+    setActionButton(document.getElementById('search-scan-refresh'), uiText('ui.phoneSearchReconnect', '重新连接'), 'icon-retry', 'ui.phoneSearchReconnect');
   }
   if (!desktopShell && (androidShell || webosShell) && window.HongguoPhoneSearch) phoneSearch = window.HongguoPhoneSearch.create({
     request: function (method, session, ack, ready) {

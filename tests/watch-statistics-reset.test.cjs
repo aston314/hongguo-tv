@@ -61,7 +61,7 @@ test('late reset responses cannot replace another account statistics',async()=>{
 test('confirmation defaults to Cancel, restores reset focus, and rechecks the account before deletion',async()=>{
  const nodes=new Map(),q=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
  let owner='',resets=0;
- const context=vm.createContext({Promise,confirmationGeneration:0,confirmOpen:false,confirmAfterClose:null,accountEpoch:1,
+ const context=vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },Promise,confirmationGeneration:0,confirmOpen:false,confirmAfterClose:null,accountEpoch:1,
   document:{getElementById:q,querySelector:()=>q('reset'),activeElement:q('reset')},
   watchStatisticsOwner:()=>owner,watchStatisticsView:{isOpen:()=>true,reset:async()=>{resets++;return true;}},
   uiText:(_,fallback)=>fallback,goFocus:node=>context.document.activeElement=node,focusables:()=>Array.from(nodes.values()),
@@ -98,7 +98,7 @@ test('stacked statistics focus follows the vertical layout and supports empty pr
  const days=[0,1].map(i=>({hasAttribute:k=>k==='data-stat-day',index:i}));
  const preferences=[0,1,2].map(i=>({hasAttribute:k=>k==='data-stat-preference',index:i,
   getBoundingClientRect:()=>({left:0,top:i*60,width:300,height:30})}));
- const context=vm.createContext({firstVisible:s=>targets[s]||null,activeSidebar:()=>sidebar,
+ const context=vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },firstVisible:s=>targets[s]||null,activeSidebar:()=>sidebar,
   focusables:s=>s==='[data-stat-day]'?days:preferences});
  vm.runInContext(source.slice(source.indexOf('  function moveGrid('),source.indexOf('  function moveModalFrom('))+
   'function route(current,direction){var zone="watchStatistics";'+block+'}',context);
