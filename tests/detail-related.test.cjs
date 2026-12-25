@@ -96,6 +96,7 @@ test('detail actor strip limits the first row and exposes the remaining cast in 
   Object.defineProperty(nodes['detail-cast-strip'], 'innerHTML', { set() { this.children = []; } });
   Object.defineProperty(nodes['detail-cast-all'], 'innerHTML', { set() { this.children = []; } });
   const context = vm.createContext({
+    setActionButton: require('../core/cmd/hongguotv/ui/action-icons.js').set,
     document: { createElement: element, getElementById(id) { return nodes[id]; } },
     openActorWorks(item) { context.openedActor = item; }
   });

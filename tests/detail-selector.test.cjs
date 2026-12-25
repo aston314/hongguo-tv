@@ -129,7 +129,9 @@ test('long episode grid makes the range strip and locate-current shortcut reacha
 
 test('new episode controls use translated labels without introducing a playback action',()=>{
   const html=fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/index.html'),'utf8');
-  assert.match(html,/id="detail-locate-episode"[^>]*data-i18n="ui.locateCurrentEpisode"/);
+  const locateButton = html.match(/<button[^>]*id="detail-locate-episode"[^>]*>[\s\S]*?<\/button>/)[0];
+  assert.match(locateButton, /<use href="#icon-target" xlink:href="#icon-target"/);
+  assert.match(locateButton, /class="action-button-label"[^>]*data-i18n="ui\.locateCurrentEpisode"/);
   assert.match(html,/id="detail-episode-ranges"[^>]*data-i18n-aria-label="ui.episodeRanges"/);
   assert.match(source,/getElementById\('detail-locate-episode'\).addEventListener\('click', function \(\) \{ goFocus\(currentDetailEpisode\(\)\); \}/);
   const c=vm.createContext({});
