@@ -41,6 +41,7 @@ test('updates label, i18n and glyph without replacing the focused button or dupl
   const label = button.querySelector('.action-button-label');
   const glyph = button.querySelector('use');
   assert.equal(button.getAttribute('data-i18n'), undefined);
+  assert.equal(button.getAttribute('data-action-icon'), 'true');
   assert.equal(label.getAttribute('data-i18n'), 'common.manage');
   assert.equal(glyph.getAttribute('xlink:href'), '#icon-edit');
   assert.equal(button.querySelector('svg').getAttribute('aria-hidden'), 'true');
@@ -74,6 +75,7 @@ test('static action glyphs resolve to the shared sprite, with settings and choic
     assert.equal(refs[0][1], refs[0][2]);
     assert.ok(symbols.includes(refs[0][1]));
     assert.ok(action.includes('action-button-label'));
+    assert.match(action.split('>')[0], /data-action-icon="true"/);
     assert.doesNotMatch(action.split('>')[0], /data-i18n="[^"]+"/);
     assert.doesNotMatch(action.split('>')[0], /side-item|history-filter|rank-view-tab|watch-stat-kind|account-method/);
   }

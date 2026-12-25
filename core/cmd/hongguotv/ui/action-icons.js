@@ -25,6 +25,7 @@
       content.appendChild(svg); content.appendChild(label); button.appendChild(content);
       button.removeAttribute('data-i18n');
     }
+    button.setAttribute('data-action-icon', 'true');
     if (label.textContent !== text) label.textContent = text;
     // Static localized labels retain their key. Runtime strings with embedded
     // data/state must not be overwritten by a later generic i18n.apply().

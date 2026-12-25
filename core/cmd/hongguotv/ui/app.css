@@ -1336,12 +1336,67 @@ html.native-playback .hero-video { display: none !important; }
   .settings-page.is-grouped .settings-card { padding: 12px 14px 9px; }
 }
 
-/* Plain text pills use a smaller optical correction. Preserve their existing
-   minimum heights and horizontal padding; desktop/webOS remain unchanged. */
-html.android-shell .reservation-tab,
-html.android-shell .library-type-filter,
-html.android-shell .history-filter,
-html.android-shell .search-filter,
-html.android-shell .radar-filter { padding-bottom: 2px; }
-html.android-shell .settings-page.is-grouped .app-update-actions button { padding-top: 5px; padding-bottom: 7px; }
-html.android-shell .settings-page.is-grouped .settings-category { padding-top: 7px; padding-bottom: 9px; }
+/* Android optical centering for simple labels across all pages. Keep each
+   component's existing vertical padding sum where nonzero. The measured plain
+   Chinese glyphs need only a half-CSS-pixel correction; zero-padded pills
+   and tabs have explicit minimum heights. Icon+label controls use their inner
+   row correction above and are excluded to avoid applying it twice. Complex
+   cards, icon-only controls, sliders and desktop/webOS are intentionally not
+   shifted as a whole. */
+html.android-shell .reservation-tab:not([data-action-icon]),
+html.android-shell .library-type-filter:not([data-action-icon]),
+html.android-shell .history-filter:not([data-action-icon]),
+html.android-shell .search-filter:not([data-action-icon]),
+html.android-shell .radar-filter:not([data-action-icon]),
+html.android-shell .new-filter:not([data-action-icon]),
+html.android-shell .rank-view-tab:not([data-action-icon]),
+html.android-shell .radar-view-tab:not([data-action-icon]),
+html.android-shell .rank-tab:not([data-action-icon]),
+html.android-shell .rank-subtab:not([data-action-icon]),
+html.android-shell .new-tab:not([data-action-icon]),
+html.android-shell .library-tab:not([data-action-icon]),
+html.android-shell .follow-tab:not([data-action-icon]),
+html.android-shell .detail-tab:not([data-action-icon]),
+html.android-shell .detail-episode-range:not([data-action-icon]),
+html.android-shell .detail-episode-locate:not([data-action-icon]),
+html.android-shell .search-history-action:not([data-action-icon]),
+html.android-shell .filter-toggle:not([data-action-icon]),
+html.android-shell .rank-filter-open:not([data-action-icon]),
+html.android-shell .rank-filter-close:not([data-action-icon]),
+html.android-shell .rank-filter-apply:not([data-action-icon]),
+html.android-shell .confirm-button:not([data-action-icon]),
+html.android-shell .search-browse:not([data-action-icon]),
+html.android-shell .search-scan-action:not([data-action-icon]) { padding-bottom: 1px; }
+
+html.android-shell .search-guess,
+html.android-shell .search-hot-tab { padding-top: 4.5px; padding-bottom: 5.5px; }
+html.android-shell .rank-panel { padding-top: 5.5px; padding-bottom: 6.5px; }
+html.android-shell .rank-filter-option,
+html.android-shell .discussion-action:not([data-action-icon]) { padding-top: 6.5px; padding-bottom: 7.5px; }
+html.android-shell .calendar-day,
+html.android-shell .player-option:not([data-action-icon]):not(#player-options-close),
+html.android-shell .support-method-option,
+html.android-shell .account-country-item,
+html.android-shell .account-keypad-key,
+html.android-shell .settings-page.is-grouped .settings-category,
+html.android-shell .watch-stat-kinds button { padding-top: 7.5px; padding-bottom: 8.5px; }
+html.android-shell .channel-tab:not([data-action-icon]) { padding-top: 8.5px; padding-bottom: 9.5px; }
+html.android-shell .account-action:not([data-action-icon]):not(.repair-toggle),
+html.android-shell button.account-input,
+html.android-shell .recommended-app-action:not([data-action-icon]) { padding-top: calc(.9rem - .5px); padding-bottom: calc(.9rem + .5px); }
+/* The account settings rules above must not override the more compact grouped
+   cards; explicitly retain their 6px + 6px vertical padding sum. */
+html.android-shell .settings-page.is-grouped .app-update-actions button:not([data-action-icon]) { padding-top: 5.5px; padding-bottom: 6.5px; }
+html.android-shell .detail-episode { padding-top: 1.5px; padding-bottom: 2.5px; }
+html.android-shell .repair-toggle-label,
+html.android-shell #account-country-name,
+html.android-shell #account-country-code,
+html.android-shell .side-item > span:not(.side-notification-dot),
+html.android-shell .detail-header-action:not([data-action-icon]) > span { position: relative; top: -1px; }
+html.android-shell .control-button.has-icon.is-focused .control-content,
+html.android-shell .control-button.has-icon:focus:not(.pointer-focus-muted) .control-content,
+html.android-shell .control-content > .control-label { position: relative; top: -1px; }
+@media (max-width: 1200px) {
+  /* Statistics choices use a 7px vertical padding on compact hosts. */
+  html.android-shell .watch-stat-kinds button { padding-top: 6.5px; padding-bottom: 7.5px; }
+}
