@@ -863,6 +863,16 @@ html.android-shell #playback-command-menu { display: none !important; }
 .detail-progress { flex-shrink: 0; padding: 18px 24px 12px; color: #c5c5ce; font-size: 16px; line-height: 1.5; }
 .detail-retry { flex-shrink: 0; align-self: flex-start; min-height: 46px; margin: 0 24px 18px; padding: 0 24px; border-radius: 1rem; background: rgba(243,93,123,.22); }
 .modal-action.is-focused, .modal-action:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #f35d7b; transform: scale(1.04); }
+.detail-episode-jumps { display: flex; flex: 0 0 auto; align-items: center; min-width: 0; padding: 0 24px 8px; }
+.detail-episode-locate, .detail-episode-range { flex: 0 0 auto; min-height: 38px; padding: 0 12px; color: #eeeef3; background: #343540; border: 1px solid #4a4b57; border-radius: 1rem; font-size: 14px; white-space: nowrap; }
+.detail-episode-locate { color: #f58ca2; margin-right: 10px; }
+.detail-episode-ranges { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 5px 4px; scrollbar-width: none; }
+.detail-episode-ranges::-webkit-scrollbar { display: none; }
+.detail-episode-range + .detail-episode-range { margin-left: 7px; }
+.detail-episode-range.is-active { color: #fff; background: rgba(243,93,123,.24); border-color: #f35d7b; }
+.detail-episode-range.is-focused, .detail-episode-range:focus:not(.pointer-focus-muted), .detail-episode-locate.is-focused, .detail-episode-locate:focus:not(.pointer-focus-muted) { outline: none; box-shadow: inset 0 0 0 3px #fff; }
+.detail-modal.is-playback-drawer .detail-episode-jumps { padding: 0 14px 5px; }
+.detail-modal.is-playback-drawer .detail-episode-locate, .detail-modal.is-playback-drawer .detail-episode-range { min-height: 36px; padding: 0 9px; }
 .detail-episodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 8px; align-content: start; flex: 1 1 auto; min-height: 0; height: 58vh; max-height: 550px; overflow-y: auto; padding: 12px 24px 22px; border-top: 1px solid rgba(255,255,255,.1); }
 .detail-episode { width: 100%; min-width: 0; height: 38px; color: #eeeef3; background: rgba(255,255,255,.1); border-radius: 6px; }
 

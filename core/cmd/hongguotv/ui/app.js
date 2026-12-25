@@ -94,6 +94,7 @@
     endRecommendations: '.end-recommendation-card, #end-recommendations-close',
     modalActions: '.modal-action',
     episodes: '.detail-episode',
+    episodeJumps: '#detail-locate-episode, .detail-episode-range',
     detailTabs: '.detail-tab',
     seriesRows: '.series-row'
     ,followItems: '.follow-card'
@@ -1410,6 +1411,7 @@
     if (element.classList.contains('follow-card')) return 'followItems';
     if (element.classList.contains('library-type-filter')) return 'libraryTypeFilters';
     if (element.classList.contains('series-row') || element.classList.contains('series-retry')) return 'seriesRows';
+    if (element.classList.contains('detail-episode-range') || element.id === 'detail-locate-episode') return 'episodeJumps';
     if (element.classList.contains('detail-episode')) return 'episodes';
     if (element.classList.contains('modal-action')) return 'modalActions';
     if (element.classList.contains('page-placeholder-action')) return 'placeholder';
@@ -1683,7 +1685,7 @@
     if (zone === 'detailTabs') {
       if (direction === 'left' || direction === 'right') return moveWithinZone('detailTabs', current, direction);
       if (direction === 'up') return firstVisible('.detail-cast-item') || document.getElementById('detail-close');
-      if (direction === 'down') return detailTab === 'series' ? currentSeriesRow() || firstVisible('.series-row') || firstVisible('.series-retry') : detailTab === 'reviews' ? firstVisible('.review-card') : detailTab === 'related' ? firstVisible('.related-card') : currentDetailEpisode() || firstVisible('#detail-retry');
+      if (direction === 'down') return detailTab === 'series' ? currentSeriesRow() || firstVisible('.series-row') || firstVisible('.series-retry') : detailTab === 'reviews' ? firstVisible('.review-card') : detailTab === 'related' ? firstVisible('.related-card') : firstVisible('#detail-locate-episode') || currentDetailEpisode() || firstVisible('#detail-retry');
       return null;
     }
     if (zone === 'detailHeaderActions') {
@@ -1723,12 +1725,19 @@
       if (direction === 'up' || direction === 'left') return document.getElementById('detail-tab-episodes');
       return null;
     }
+    if (zone === 'episodeJumps') {
+      if (direction === 'right' && current.id === 'detail-locate-episode') return firstVisible('.detail-episode-range.is-active') || firstVisible('.detail-episode-range');
+      if (direction === 'left' || direction === 'right') return moveWithinZone('episodeJumps', current, direction);
+      if (direction === 'up') return current.id === 'detail-locate-episode' ? document.getElementById('detail-tab-episodes') : firstVisible('#detail-locate-episode');
+      if (direction === 'down') return current.id === 'detail-locate-episode' ? currentDetailEpisode() : episodeRangeFirst(current);
+      return null;
+    }
     if (zone === 'episodes') {
       if (direction === 'left' || direction === 'right') {
         var episodeTarget = moveGrid('.detail-episode', current, direction);
-        return episodeTarget || (direction === 'left' ? document.querySelector('.detail-close') : null);
+        return episodeTarget || (direction === 'left' ? (current.dataset && episodeRangeForIndex(current.dataset.index)) || document.querySelector('.detail-close') : null);
       }
-      if (direction === 'up') return moveGrid('.detail-episode', current, direction) || document.getElementById('detail-tab-episodes');
+      if (direction === 'up') return moveGrid('.detail-episode', current, direction) || (current.dataset && episodeRangeForIndex(current.dataset.index)) || document.getElementById('detail-tab-episodes');
       if (direction === 'down') return moveGrid('.detail-episode', current, direction);
       return null;
     }
@@ -8559,6 +8568,7 @@
     document.getElementById('detail-reviews-panel').classList.toggle('is-hidden', tab !== 'reviews');
     document.getElementById('detail-related-panel').classList.toggle('is-hidden', tab !== 'related');
     goFocus(document.getElementById('detail-tab-' + tab));
+    if (tab === 'episodes' && currentDetail) selectEpisodeRange(detailEpisodeNumber(currentDetail) - 1);
     if (tab === 'series') {
       if (!seriesLoaded) loadSeriesSeasons();
       else { updateSeriesRows(); focusCurrentSeason(); }
@@ -8708,6 +8718,82 @@
     return firstVisible('.detail-episode.is-playing') || firstVisible('.detail-episode');
   }
 
+  // Jump targets are based on the loaded episode numbers, not a potentially
+  // stale advertised total or opaque video ID. Keep the existing full grid
+  // and episode click handlers intact (the shortcut only moves focus).
+  function episodeRangeGroups(episodes) {
+    var groups = {};
+    var last = 0;
+    (episodes || []).forEach(function (episode) {
+      var number = Number(episode.index);
+      if (!isFinite(number) || number < 1 || Math.floor(number) !== number) return;
+      var start = Math.floor((number - 1) / 20) * 20 + 1;
+      last = Math.max(last, number);
+      if (!groups[start] || number < groups[start].first) groups[start] = { start: start, first: number };
+    });
+    return Object.keys(groups).map(function (key) {
+      var group = groups[key]; group.end = Math.min(last, group.start + 19); return group;
+    }).sort(function (left, right) { return left.start - right.start; });
+  }
+
+  function episodeRangeForIndex(index) {
+    var start = Math.floor(Number(index) / 20) * 20 + 1;
+    return firstVisible('.detail-episode-range[data-range-start="' + start + '"]');
+  }
+
+  function episodeRangeFirst(button) {
+    return button && firstVisible('.detail-episode[data-index="' + button.dataset.firstIndex + '"]');
+  }
+
+  function revealEpisodeRange(button) {
+    var strip = document.getElementById('detail-episode-ranges');
+    var viewport = strip.getBoundingClientRect();
+    var rect = button.getBoundingClientRect();
+    if (rect.left < viewport.left + 4) strip.scrollLeft -= viewport.left + 4 - rect.left;
+    else if (rect.right > viewport.right - 4) strip.scrollLeft += rect.right - viewport.right + 4;
+  }
+
+  function selectEpisodeRange(index) {
+    var start = Math.floor(Number(index) / 20) * 20 + 1;
+    var target = episodeRangeForIndex(index);
+    document.querySelectorAll('.detail-episode-range').forEach(function (button) {
+      var selected = Number(button.dataset.rangeStart) === start;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+    // Do not let the selected range remain offscreen in the compact drawer.
+    if (target) revealEpisodeRange(target);
+  }
+
+  function clearDetailEpisodeJumps() {
+    document.getElementById('detail-episode-jumps').classList.add('is-hidden');
+    var strip = document.getElementById('detail-episode-ranges');
+    strip.innerHTML = '';
+    strip.scrollLeft = 0;
+  }
+
+  function renderDetailEpisodeJumps(item) {
+    clearDetailEpisodeJumps();
+    var groups = episodeRangeGroups(item.episodes);
+    if (groups.length <= 1) return;
+    var strip = document.getElementById('detail-episode-ranges');
+    groups.forEach(function (group) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'detail-episode-range';
+      button.dataset.rangeStart = String(group.start);
+      button.dataset.firstIndex = String(group.first - 1);
+      button.dataset.focus = 'episode-range-' + group.start;
+      button.textContent = group.start + '–' + group.end;
+      button.setAttribute('aria-label', uiText('ui.episodeRangeLabel', '跳转到第{start}–{end}集', { start: group.start, end: group.end }));
+      button.addEventListener('focus', function () { revealEpisodeRange(button); });
+      button.addEventListener('click', function () { goFocus(episodeRangeFirst(button)); });
+      strip.appendChild(button);
+    });
+    document.getElementById('detail-episode-jumps').classList.remove('is-hidden');
+    selectEpisodeRange(detailEpisodeNumber(item) - 1);
+  }
+
   function focusLoadedDetailEpisode() {
     if (!detailFocusPending || detailTab !== 'episodes' || document.activeElement.id !== 'detail-tab-episodes') return;
     detailFocusPending = false;
@@ -8718,6 +8804,8 @@
     var nodes = detailElements();
     var focused = document.activeElement;
     var focusedIndex = focused && focused.classList.contains('detail-episode') ? focused.dataset.index : null;
+    var focusedRange = focused && focused.classList.contains('detail-episode-range') ? focused.dataset.rangeStart : null;
+    var locateFocused = focused && focused.id === 'detail-locate-episode';
     var retryFocused = focused === nodes.retry;
     setContentText(nodes.title, item.title || uiText('modal.selectEpisode', '选集'));
     var cover = document.getElementById('detail-cover');
@@ -8742,12 +8830,15 @@
       button.textContent = String(episode.index);
       button.setAttribute('aria-label', uiText('ui.playEpisodeLabel', '播放第{episode}集', { episode: episode.index }));
       button.addEventListener('click', function () { playEpisode(Number(button.dataset.index)); });
-      button.addEventListener('focus', function () { button.scrollIntoView({ block: 'nearest' }); });
+      button.addEventListener('focus', function () { selectEpisodeRange(button.dataset.index); button.scrollIntoView({ block: 'nearest' }); });
       nodes.episodes.appendChild(button);
     });
+    renderDetailEpisodeJumps(item);
     updateDetailProgress();
     if (retryFocused && detailTab === 'episodes') goFocus(currentDetailEpisode() || document.getElementById('detail-tab-episodes'));
     if (focusedIndex !== null && detailTab === 'episodes') goFocus(firstVisible('.detail-episode[data-index="' + focusedIndex + '"]') || currentDetailEpisode() || document.getElementById('detail-tab-episodes'));
+    if (focusedRange !== null && detailTab === 'episodes') goFocus(firstVisible('.detail-episode-range[data-range-start="' + focusedRange + '"]') || firstVisible('#detail-locate-episode') || currentDetailEpisode() || document.getElementById('detail-tab-episodes'));
+    if (locateFocused && detailTab === 'episodes' && !firstVisible('#detail-locate-episode')) goFocus(currentDetailEpisode() || document.getElementById('detail-tab-episodes'));
   }
 
   function updateDetailProgress() {
@@ -8765,6 +8856,7 @@
     var generation = ++detailGeneration;
     var nodes = detailElements();
     nodes.progress.textContent = uiText('content.readingEpisodes', '正在读取集数…');
+    clearDetailEpisodeJumps();
     if (document.activeElement === nodes.retry) goFocus(document.getElementById('detail-tab-episodes'));
     nodes.retry.classList.add('is-hidden');
     nodes.episodes.innerHTML = '';
@@ -9198,6 +9290,7 @@
   document.getElementById('detail-cast-close').addEventListener('click', function () { closeDetailCast(true); });
   document.getElementById('actor-works-close').addEventListener('click', function () { closeActorWorks(true); });
   document.getElementById('actor-works-retry').addEventListener('click', retryActorWorks);
+  document.getElementById('detail-locate-episode').addEventListener('click', function () { goFocus(currentDetailEpisode()); });
   document.getElementById('detail-tab-episodes').addEventListener('click', function () { selectDetailTab('episodes'); });
   document.getElementById('detail-tab-series').addEventListener('click', function () { selectDetailTab('series'); });
   document.getElementById('detail-tab-reviews').addEventListener('click', function () { selectDetailTab('reviews'); });

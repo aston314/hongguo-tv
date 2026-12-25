@@ -681,6 +681,10 @@
           <div id="detail-episode-panel" role="tabpanel" aria-labelledby="detail-tab-episodes">
           <div class="detail-progress" id="detail-progress" role="status" aria-live="polite" data-i18n="content.readingEpisodes">正在读取集数…</div>
           <button class="detail-retry modal-action is-hidden" id="detail-retry" data-focus="detail-retry" data-i18n="common.retry">重试</button>
+          <div class="detail-episode-jumps is-hidden" id="detail-episode-jumps">
+            <button type="button" class="detail-episode-locate" id="detail-locate-episode" data-focus="detail-locate-episode" data-i18n="ui.locateCurrentEpisode">定位当前</button>
+            <div class="detail-episode-ranges" id="detail-episode-ranges" role="group" aria-label="集数分段" data-i18n-aria-label="ui.episodeRanges"></div>
+          </div>
           <div class="detail-episodes" id="detail-episodes" data-focus-zone="episodes" aria-label="集数列表" data-i18n-aria-label="content.episodeList"></div>
           </div>
           <div id="detail-series-panel" class="detail-series-panel is-hidden" role="tabpanel" aria-labelledby="detail-tab-series"><div id="detail-series-list" class="detail-series-list"></div><div class="detail-series-message" id="detail-series-message" role="status" aria-live="polite"></div><button class="series-retry is-hidden" id="detail-series-retry" data-focus="detail-series-retry" data-i18n="common.retry">重试</button></div>
