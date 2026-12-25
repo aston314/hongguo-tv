@@ -198,3 +198,13 @@ test('reservation rank fallback is sequential across batches and override clones
   f.c.reservationRankPager.items=[...first,...second];f.c.renderReservationRank(second,true);
   assert.deepEqual(f.newReservationList.children.map(row=>row.children[0].textContent),['1','2','3','4','15','6']);
 });
+
+test('compact new-drama lists share poster and row dimensions, single-line intro and old-WebView gap fallback', () => {
+  const css = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.css'), 'utf8');
+  const compat = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/compat.css'), 'utf8');
+  assert.match(css, /#calendar-list, #new-reservation-list \{ gap: 10px; \}/);
+  assert.match(css, /\.publication-row\.calendar-row, \.publication-row\.new-reservation-row \{ min-height: 116px;[^}]*scroll-margin:/);
+  assert.match(css, /\.publication-row\.calendar-row > img, \.publication-row\.new-reservation-row > img \{[^}]*width: 64px; height: 96px;/);
+  assert.match(css, /\.publication-row\.calendar-row \.publication-copy > p, \.publication-row\.new-reservation-row \.publication-copy > p \{[^}]*white-space: nowrap; text-overflow: ellipsis;/);
+  assert.match(compat, /\.legacy-flex-gap #calendar-list > \* \+ \*, \.legacy-flex-gap #new-reservation-list > \* \+ \* \{ margin-top: 10px; \}/);
+});

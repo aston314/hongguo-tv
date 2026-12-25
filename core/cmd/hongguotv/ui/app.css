@@ -811,6 +811,17 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .new-reservation-row { gap: 16px; }
 .reservation-rank-position { flex: 0 0 42px; color: #f3bb2f; font-size: 28px; font-weight: 700; text-align: center; }
 .new-reservation-row .publication-action { min-width: 118px; }
+/* Compact new-drama lists: keep release status and reservation actions readable
+   while showing more titles per TV viewport. Other reservation views retain
+   their existing layout. */
+#calendar-list, #new-reservation-list { gap: 10px; }
+.publication-row.calendar-row, .publication-row.new-reservation-row { min-height: 116px; padding: 8px 14px; gap: 14px; scroll-margin: 5px; }
+.publication-row.calendar-row > img, .publication-row.new-reservation-row > img { flex: 0 0 64px; width: 64px; height: 96px; }
+.publication-row.calendar-row .publication-copy > strong, .publication-row.new-reservation-row .publication-copy > strong { font-size: 20px; line-height: 1.25; }
+.publication-row.calendar-row .publication-copy > span, .publication-row.new-reservation-row .publication-copy > span { margin-top: 4px; font-size: 15px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.publication-row.calendar-row .publication-copy > p, .publication-row.new-reservation-row .publication-copy > p { display: block; margin: 4px 0 0; font-size: 14px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.publication-row.calendar-row .publication-copy > p:empty, .publication-row.new-reservation-row .publication-copy > p:empty { display: none; }
+
 
 .reservation-page h1 { margin-bottom: 24px; }
 .reservation-grid > .calendar-empty, .reservation-grid > .list-empty { grid-column: 1 / -1; }

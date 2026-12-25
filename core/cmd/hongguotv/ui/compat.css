@@ -106,6 +106,7 @@
 .legacy-flex-gap .rank-filter-heading > * + * { margin-left: 16px; }
 .legacy-flex-gap .search-result-head > * + * { margin-left: 12px; }
 .legacy-flex-gap .publication-row > * + * { margin-left: 20px; }
+.legacy-flex-gap .publication-row.calendar-row > * + *, .legacy-flex-gap .publication-row.new-reservation-row > * + * { margin-left: 14px; }
 .legacy-flex-gap .rank-tabs > * + *, .legacy-flex-gap .new-tabs > * + * { margin-left: 28px; }
 .legacy-flex-gap .rank-heading-row > * + * { margin-left: 24px; }
 .legacy-flex-gap .new-heading-row > * + * { margin-left: 34px; }
@@ -129,6 +130,7 @@
 .legacy-flex-gap .new-date-strip > * + * { margin-left: 10px; }
 .legacy-flex-gap .calendar-day + .calendar-day { margin-left: 10px; }
 .legacy-flex-gap .calendar-list > * + *, .legacy-flex-gap .reservation-list > * + * { margin-top: 14px; }
+.legacy-flex-gap #calendar-list > * + *, .legacy-flex-gap #new-reservation-list > * + * { margin-top: 10px; }
 .legacy-flex-gap .reservation-tab + .reservation-tab { margin-left: 12px; }
 .legacy-flex-gap .confirm-actions > * + * { margin-left: 14px; }
 .legacy-flex-gap .detail-header > * + * { margin-left: 16px; }
