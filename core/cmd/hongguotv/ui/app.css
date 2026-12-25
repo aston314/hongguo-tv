@@ -639,6 +639,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-panel.is-active { background: #f35d7b; color: #fff; }
 .rank-panel.is-focused, .rank-panel:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 2px #fff; }
 .publication-row { display: flex; gap: 20px; align-items: center; padding: 16px; min-height: 160px; color: #fff; background: #1b1c24; border: 1px solid #30313e; border-radius: 13px; text-align: left; }
+.publication-row-playable { cursor: pointer; }
 .publication-row > img { flex: 0 0 86px; width: 86px; height: 120px; object-fit: cover; border-radius: 8px; background: #2d2e36; }
 .publication-copy { flex: 1; min-width: 0; }
 .publication-copy > strong { display: block; font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

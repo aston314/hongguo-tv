@@ -8017,11 +8017,16 @@
       var scheduleTime = scheduled && !isNaN(scheduled.getTime()) ? scheduled.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
       schedule.textContent = item.upcoming ? uiText('ui.upcoming', '待上线') + ' · ' + (scheduleTime ? uiText('ui.publishExpected', '预计 {time} 上线', { time: scheduleTime }) : item.publish_text || uiText('ui.publishPending', '上线时间待定')) : uiText('common.online', '已上线') + (scheduleTime ? ' · ' + scheduleTime : '');
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(summary); copy.appendChild(schedule); row.appendChild(copy);
-      if (!item.upcoming || item.reservation_id) {
+      if (item.upcoming && item.reservation_id) {
         var action = document.createElement('button'); action.className = 'publication-action';
-        action.dataset.focus = row.dataset.focus + (item.upcoming ? '-reserve' : '-play');
-        setActionButton(action, item.upcoming ? item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约') : uiText('common.play', '播放'), item.upcoming ? item.reserved ? 'icon-close' : 'icon-reservation' : 'icon-play');
-        action.addEventListener('click', function (event) { event.stopPropagation(); if (item.upcoming) changeReservation(item, action); else startPlayer(item, row); }); row.appendChild(action);
+        action.dataset.focus = row.dataset.focus + '-reserve';
+        setActionButton(action, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+        action.addEventListener('click', function (event) { event.stopPropagation(); changeReservation(item, action); }); row.appendChild(action);
+      } else if (!item.upcoming) {
+        // The entire released title is the sole playback action.
+        row.classList.add('publication-row-playable');
+        row.setAttribute('role', 'button');
+        setContentLabel(row, uiText('ui.playLabel', '播放：') + (item.title || uiText('ui.unnamedDrama', '未命名短剧')));
       }
       row.addEventListener('click', function (event) { if (event.target.closest('button')) return; if (item.upcoming) { var action = row.querySelector('button'); if (action) goFocus(action); else showNotice(uiText('ui.notOnline', '这部短剧尚未上线')); } else startPlayer(item, row); });
       row.addEventListener('focus', function () { row.scrollIntoView({ block: 'nearest' }); });
@@ -8056,6 +8061,10 @@
       renderMessage(newReservationList, 'calendar-empty', uiText('ui.reservationRankEmpty', '暂时没有可预约的新剧，请稍后刷新。'));
       return;
     }
+    // The pager appends this batch before rendering. Count the preceding
+    // rendered items once; indexOf + index double-counts within a batch and
+    // fails for cloned reservation overrides.
+    var baseRank = append ? Math.max(0, reservationRankPager.items.length - items.length) : 0;
     items.forEach(function (item, index) {
       item = applyReservationOverride(item);
       var row = document.createElement('div');
@@ -8066,7 +8075,7 @@
       row.__item = item;
       var rank = document.createElement('span');
       rank.className = 'reservation-rank-position';
-      rank.textContent = String(item.rank || reservationRankPager.items.indexOf(item) + index + 1);
+      rank.textContent = String(Number(item.rank) > 0 ? item.rank : baseRank + index + 1);
       row.appendChild(rank);
       var image = document.createElement('img');
       image.loading = 'lazy';

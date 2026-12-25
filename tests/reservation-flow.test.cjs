@@ -150,3 +150,51 @@ test('a stale playback context cannot close the reservation prompt as a false su
   assert.match(f.copy.textContent, /播放状态已变化/);
   assert.equal(f.calls.length, 0);
 });
+
+function publicationRowsFixture() {
+  function node(tag) {
+    const n = {tagName: tag.toUpperCase(), children: [], dataset: {}, className: '', textContent: '', handlers: {},
+      appendChild(c) { this.children.push(c); return c; },
+      addEventListener(event, fn) { this.handlers[event] = fn; },
+      querySelector(selector) { return selector === 'button' ? this.children.find(c => c.tagName === 'BUTTON') || null : null; },
+      setAttribute(name, value) { this[name] = value; },
+      set innerHTML(value) { if (value === '') this.children.length = 0; },
+      classList: {add(c) { n.className += ' ' + c; }}
+    };
+    return n;
+  }
+  const calendarList = node('div'), newReservationList = node('div'), plays=[], writes=[], focusing=[];
+  const c = vm.createContext({calendarList, newReservationList, reservationRankPager:{items:[]}, reservationMode:'upcoming',
+    document:{createElement:node,getElementById:()=>node('div')},
+    applyReservationOverride:item=>({...item}), prepareReservationItems:items=>items, syncReservationRankStates(){},
+    setCover(){}, setContentText:(node,text)=>{node.textContent=text;}, setContentLabel:(node,label)=>{node.label=label;},
+    setActionButton:(node,text)=>{node.textContent=text;}, dramaMeta:()=>'', uiText:(_,fallback)=>fallback,
+    startPlayer:(item,row)=>plays.push([item,row]), changeReservation:(item,button)=>writes.push([item,button]), goFocus:node=>focusing.push(node),
+    showNotice(){}, renderMessage(){}, Date, isNaN });
+  for(const [a,b] of [['renderPublications','syncReservationRankStates'],['renderReservationRank','genderParam']]) {
+    vm.runInContext(source.slice(source.indexOf('  function '+a+'('),source.indexOf('  function '+b+'(')),c);
+  }
+  return {c,calendarList,newReservationList,plays,writes,focusing};
+}
+test('calendar released title has one whole-row playback action, upcoming retains a separate reservation action', () => {
+  const f=publicationRowsFixture();
+  const online={series_id:'1',reservation_id:'online1',title:'已上线',upcoming:false};
+  const upcoming={series_id:'2',reservation_id:'upcoming2',title:'待上线',upcoming:true};
+  f.c.renderPublications([online,upcoming],false,false);
+  const [a,b]=f.calendarList.children;
+  assert.equal(a.querySelector('button'),null);
+  assert.equal(a.role,'button');assert.match(a.label,/播放/);
+  a.handlers.click({target:{closest:()=>null}});
+  assert.equal(f.plays.length,1);assert.equal(f.plays[0][0],online);
+  const button=b.querySelector('button');assert.equal(button.textContent,'预约');
+  b.handlers.click({target:{closest:()=>null}});assert.equal(f.focusing[0],button);assert.equal(f.writes.length,0);
+  button.handlers.click({stopPropagation(){}});assert.equal(f.writes.length,1);
+});
+test('reservation rank fallback is sequential across batches and override clones while retaining provided rank', () => {
+  const f=publicationRowsFixture();
+  const first=[{series_id:'1',title:'剧1'},{series_id:'2',title:'剧2'},{series_id:'3',title:'剧3'}];
+  const second=[{series_id:'4',title:'剧4'},{series_id:'5',title:'剧5',rank:15},{series_id:'6',title:'剧6',rank:0}];
+  f.c.reservationRankPager.items=first;f.c.renderReservationRank(first,false);
+  f.c.reservationRankPager.items=[...first,...second];f.c.renderReservationRank(second,true);
+  assert.deepEqual(f.newReservationList.children.map(row=>row.children[0].textContent),['1','2','3','4','15','6']);
+});
