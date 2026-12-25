@@ -19,7 +19,6 @@
 .legacy-grid .rank-row > .drama-poster { flex: 0 0 116px; width: 116px; margin-left: 0; }
 .legacy-grid .rank-row .drama-poster > .rank-row-image { margin-left: 0; }
 .legacy-grid .rank-row-copy { flex: 1; margin: 0; }
-.legacy-grid .rank-row-side { flex: 0 0 94px; }
 .legacy-grid .rank-row > * + * { margin-left: 18px; }
 .legacy-grid #player-options-list { display: flex; flex-wrap: wrap; margin-right: -12px; }
 .legacy-grid #player-options-list > .player-option { width: calc(50% - 12px); margin: 0 12px 12px 0; }
@@ -120,7 +119,6 @@
 .legacy-flex-gap .rank-subtab + .rank-subtab { margin-top: 6px; }
 .legacy-flex-gap .rank-row + .rank-row { margin-top: 2px; }
 .legacy-flex-gap .rank-row-copy > * + * { margin-top: 7px; }
-.legacy-flex-gap .rank-row-side > * + * { margin-top: 13px; }
 .legacy-flex-gap .library-heading-row > * + * { margin-left: 22px; }
 .legacy-flex-gap .follow-heading > * + * { margin-left: 20px; }
 .legacy-flex-gap .follow-actions > * + * { margin-left: 10px; }
@@ -181,7 +179,6 @@
   .legacy-grid .rank-row > .drama-poster { flex-basis: 98px; width: 98px; margin-left: 0; }
   .legacy-aspect .rank-row > .drama-poster { height: 132px; }
   .legacy-grid .rank-row-copy { margin: 0; }
-  .legacy-grid .rank-row-side { flex-basis: 82px; }
   .legacy-grid .rank-row > * + * { margin-left: 12px; }
   .legacy-flex-gap .rank-main, .legacy-flex-gap .rank-subnav + .rank-main { margin-left: 18px; }
   .legacy-flex-gap .bottom-controls > * + * { margin-top: 6px; }

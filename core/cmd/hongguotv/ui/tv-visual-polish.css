@@ -58,12 +58,12 @@ html:not(.desktop-shell) .app-shell[data-mode="recommend"] .hero.is-feed .hero-t
   display: none;
 }
 
-/* The filter dialog already supports group, board and detailed conditions.
-   The TV moves its single existing trigger into the results heading. */
-html:not(.desktop-shell) #rank-filter-panel { display: none; }
+/* TV keeps the original immediate inline filter selection, not a modal.
+   Leave a clear gap from its last control to the first result row. */
+html:not(.desktop-shell) #rank-filter-open { display: none; }
 html:not(.desktop-shell) .rank-list-heading { align-items: center; }
 html:not(.desktop-shell) .rank-list-heading strong { flex: 0 0 auto; }
-html:not(.desktop-shell) .rank-list-heading span {
+html:not(.desktop-shell) .rank-list-heading > span {
   min-width: 0;
   overflow: hidden;
   color: #abaeba;
@@ -71,88 +71,38 @@ html:not(.desktop-shell) .rank-list-heading span {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html:not(.desktop-shell) .rank-list-heading .rank-filter-open.is-inline {
-  flex: 0 1 auto;
-  min-width: 76px;
-  max-width: 50%;
-  margin-left: auto;
-  overflow: hidden;
-  font-size: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+html:not(.desktop-shell) .rank-filter-panel { margin-bottom: 0; }
+html:not(.desktop-shell) .rank-filter-panel.is-direct .rank-panels { margin-bottom: 0; }
 /* Keep the 3px external TV focus outlines clear of the filter and adjacent
    rows. Use the same quiet card surface as calendar and update reminders.
-   Reserve a full-sized secondary action without scaling its focus outline. */
+   Normal cards have no visible border; the active focus ring is distinct. */
 html:not(.desktop-shell) .rank-list { padding-top: 12px; gap: 12px; }
 html:not(.desktop-shell) .rank-row {
-  grid-template-columns: 36px 80px minmax(0, 1fr) 112px;
+  grid-template-columns: 36px 80px minmax(0, 1fr);
   gap: 14px;
   min-height: 138px;
   padding: 8px 12px 8px 6px;
   background: #1d1e27;
-  border: 1px solid #30313c;
+  border: 1px solid transparent;
   border-radius: 10px;
   scroll-margin: 12px;
 }
 html:not(.desktop-shell) .rank-row-image { display: block; width: 80px; height: 120px; border-radius: 8px; }
 html:not(.desktop-shell) .rank-row-heat:empty { display: none; }
 html:not(.desktop-shell) .rank-row-copy { gap: 5px; }
-html:not(.desktop-shell) .rank-row-side { min-width: 0; }
-html:not(.desktop-shell) .rank-row-side .rank-row-detail,
-html:not(.desktop-shell) .rank-row-side .rank-row-actor {
-  display: block;
-  width: 100%;
-  min-height: 42px;
-  padding: 0 8px;
-  color: #dddde6;
-  background: #252631;
-  border: 1px solid #454652;
-  border-radius: 21px;
-  font-size: 16px;
-  line-height: 1.2;
-  white-space: normal;
-}
-html:not(.desktop-shell) .rank-row-detail.is-focused,
-html:not(.desktop-shell) .rank-row-detail:focus:not(.pointer-focus-muted),
-html:not(.desktop-shell) .rank-row-actor.is-focused,
-html:not(.desktop-shell) .rank-row-actor:focus:not(.pointer-focus-muted) {
-  color: #fff;
-  background: #343540;
-  outline: none;
-  box-shadow: 0 0 0 3px #fff;
-  transform: none;
-}
 html:not(.desktop-shell) .rank-row.is-focused,
 html:not(.desktop-shell) .rank-row:focus:not(.pointer-focus-muted) {
   background: #272832;
   border-color: #fff;
   box-shadow: 0 0 0 3px #fff;
 }
+/* Ordinary list cards share a quiet surface, not a second visible outline.
+   Preserve the dedicated unread reminder border and all external focus rings. */
+html:not(.desktop-shell) .publication-row,
+html:not(.desktop-shell) .follow-notification-row:not(.is-unread) { border-color: transparent; }
 html:not(.desktop-shell) .rank-row-title { font-size: 20px; }
 html:not(.desktop-shell) .rank-row-meta { color: #c1c3ce; font-size: 14px; }
 html:not(.desktop-shell) .rank-row-intro { color: #aeb1bf; font-size: 14px; }
-
-html:not(.desktop-shell) .rank-filter-dialog {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-html:not(.desktop-shell) .rank-filter-header,
-html:not(.desktop-shell) .rank-filter-actions { flex: 0 0 auto; }
-html:not(.desktop-shell) .rank-filter-options {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  align-content: start;
-  margin: 12px -4px;
-  padding: 5px;
-}
-html.legacy-grid:not(.desktop-shell) .rank-filter-options { align-content: flex-start; }
-html:not(.desktop-shell) .rank-filter-option { line-height: 1.35; word-wrap: break-word; }
-
-html:not(.desktop-shell) .rank-filter-open.is-inline .action-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 
 /* Legacy WebView without Grid, aspect-ratio or flex gap uses the same row
    geometry. Apply after compat.css, and do not double-space modern engines. */
@@ -160,7 +110,6 @@ html.legacy-grid:not(.desktop-shell) .rank-row { gap: 0; }
 html.legacy-grid:not(.desktop-shell) .rank-row-rank { flex-basis: 36px; }
 html.legacy-grid:not(.desktop-shell) .rank-row-image,
 html.legacy-grid:not(.desktop-shell) .rank-row > .drama-poster { flex-basis: 80px; width: 80px; }
-html.legacy-grid:not(.desktop-shell) .rank-row-side { flex-basis: 112px; }
 html.legacy-grid:not(.desktop-shell) .rank-row > * + * { margin-left: 14px; }
 html.legacy-aspect:not(.desktop-shell) .rank-row > .drama-poster { height: 120px; }
 html.legacy-flex-gap:not(.desktop-shell) .rank-list,

@@ -705,7 +705,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-list-heading span { color: #767783; font-size: 13px; }
 .rank-period { margin-left: auto; padding: 9px 16px; color: #c7c7d1 !important; background: #20212a; border: 1px solid #3e4050; border-radius: 20px; }
 .rank-list { display: flex; flex-direction: column; gap: 2px; min-height: 200px; padding-bottom: 18px; }
-.rank-row { display: grid; grid-template-columns: 42px 116px minmax(0,1fr) 94px; align-items: center; gap: 18px; min-height: 150px; padding: 12px 10px 12px 0; color: #fff; background: transparent; border: 1px solid transparent; border-bottom-color: rgba(255,255,255,.06); border-radius: 12px; text-align: left; cursor: pointer; scroll-margin: 10px; outline: none; }
+.rank-row { display: grid; grid-template-columns: 42px 116px minmax(0,1fr); align-items: center; gap: 18px; min-height: 150px; padding: 12px 10px 12px 0; color: #fff; background: transparent; border: 1px solid transparent; border-bottom-color: rgba(255,255,255,.06); border-radius: 12px; text-align: left; cursor: pointer; scroll-margin: 10px; outline: none; }
 .rank-row-rank { color: #858691; font-size: 28px; font-weight: 700; text-align: center; }
 .rank-row:nth-child(1) .rank-row-rank { color: #ff413e; }
 .rank-row:nth-child(2) .rank-row-rank { color: #ff8c2e; }
@@ -716,13 +716,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-row-meta { overflow: hidden; color: #9e9faa; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .rank-row-intro { display: -webkit-box; overflow: hidden; color: #777985; font-size: 13px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .rank-row-heat { color: #ff8b25; font-size: 15px; font-weight: 700; }
-.rank-row-side { display: flex; flex-direction: column; align-items: center; gap: 13px; }
-.rank-row-detail.is-focused, .rank-row-detail:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
-.rank-row-detail { padding: 4px 9px; color: #bdbdc7; background: transparent; }
-.rank-row-actor { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 9px; font-weight: 700; white-space: nowrap; }
 .rank-row.is-focused, .rank-row:focus:not(.pointer-focus-muted) { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 9px 25px rgba(0,0,0,.24); background: rgba(255,255,255,.05); }
-.rank-row-side .rank-row-actor { max-width: 100%; padding: 4px 5px; white-space: normal; }
-.rank-row-actor.is-focused, .rank-row-actor:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
 .rank-empty, .calendar-empty { display: grid; place-items: center; min-height: 190px; color: #91929d; border: 1px dashed rgba(255,255,255,.14); border-radius: 12px; }
 
 .new-heading-row { margin-bottom: 18px; }
@@ -941,7 +935,7 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
   .library-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
   .rank-layout { gap: 18px; }
   .rank-subnav { flex-basis: 140px; }
-  .rank-row { grid-template-columns: 34px 98px minmax(0,1fr) 82px; gap: 12px; }
+  .rank-row { grid-template-columns: 34px 98px minmax(0,1fr); gap: 12px; }
   .rank-row-image { width: 98px; height: 132px; }
 }
 

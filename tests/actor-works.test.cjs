@@ -39,65 +39,54 @@ function rankFixture() {
   return { c, rankList };
 }
 
-test('ranking actor rows expose a selectable works action instead of starting playback', () => {
+test('actor rank has one row action, with works and exact opener retained', () => {
   const { c, rankList } = rankFixture();
   const actor = { series_id: 'actor-1234567890123456789', actor_id: '1234567890123456789', title: '测试演员', cover: 'https://avatar' };
   c.renderRank([actor], false);
-
-  assert.equal(rankList.children.length, 1);
   const row = rankList.children[0];
-  const action = row.children[3].children[0];
-  assert.equal(action.className, 'rank-row-actor');
-  action.handlers.click({ stopPropagation() {} });
+  assert.equal(row.children.length, 3);
+  assert.ok(row.children.every(el => el.tagName !== 'BUTTON'));
+  row.handlers.click();
   assert.equal(c.openedActor.actor_id, actor.actor_id);
-  assert.equal(c.played, undefined);
-  assert.equal(c.actorOpener, action);
-  row.handlers.click({ target: { closest() { return null; } } });
   assert.equal(c.actorOpener, row);
   assert.equal(c.played, undefined);
 });
 
-test('drama rank row plays directly and has no redundant play action; detail keeps its opener', () => {
+test('drama rank plays on the whole row and upcoming entries still open detail', () => {
   const { c, rankList } = rankFixture();
   const drama = { series_id: 'drama-1', title: '测试短剧' };
   c.renderRank([drama], false);
   const row = rankList.children[0];
-  assert.equal(row.children[3].children.length, 1);
-  const action = row.children[3].children[0];
-  assert.equal(action.className, 'rank-row-detail');
-  assert.equal(action.dataset.focus, 'rank-detail-drama-1');
+  assert.equal(row.children.length, 3);
+  assert.ok(row.children.every(el => el.tagName !== 'BUTTON'));
   assert.equal(row.dataset.focus, 'rank-item-drama-1');
-  let stopped = 0;
-  action.handlers.click({ stopPropagation() { stopped++; } });
-  assert.equal(stopped, 1);
-  assert.equal(c.openedDetail, drama);
-  assert.equal(c.detailOpener, action);
-  row.handlers.click({ target: { closest() { return action; } } });
-  assert.equal(c.played, undefined);
-  row.handlers.click({ target: { closest() { return null; } } });
+  row.handlers.click();
   assert.equal(c.played, drama);
   assert.equal(c.playOpener, row);
+  const upcoming = { series_id: 'drama-2', title: '待上线', upcoming: true };
+  c.renderRank([upcoming], false);
+  const upcomingRow = rankList.children[0];
+  upcomingRow.handlers.click();
+  assert.equal(c.openedDetail, upcoming);
+  assert.equal(c.detailOpener, upcomingRow);
+  assert.equal(c.played, drama);
 });
 
-test('rank D-pad skips obsolete playback button; row and its single action keep deterministic routes', () => {
-  const rows = [0, 1, 2].map(i => ({ i, querySelector() { return this.action; } }));
-  rows.forEach(row => { row.action = { closest() { return row; } }; });
+test('rank D-pad moves directly between rows without obsolete nested actions', () => {
+  const rows = [0, 1, 2].map(i => ({ i }));
   const filter = {}, boundary = {}, subtab = {};
   const start = source.indexOf("    if (zone === 'rankItems') {");
   const end = source.indexOf("    if (zone === 'newTabs') {", start);
   const c = vm.createContext({
     moveWithinZone(zone, row, dir) { assert.equal(zone, 'rankItems'); return rows[row.i + (dir === 'up' ? -1 : 1)] || null; },
     firstRankFilterEntry() { return filter; }, firstVisible() { return subtab; },
-    rankPager: {}, listBoundary(pager, row, dir, anchor) { assert.equal(dir, 'down'); assert.equal(row, rows[2]); return anchor || boundary; }
+    rankPager: {}, listBoundary(pager, row, dir) { assert.equal(dir, 'down'); assert.equal(row, rows[2]); return boundary; }
   });
   vm.runInContext('function route(zone, current, direction) { ' + source.slice(start, end) + ' }', c);
-  assert.equal(c.route('rankItems', rows[0], 'right'), rows[0].action);
-  assert.equal(c.route('rankActions', rows[0].action, 'left'), rows[0]);
-  assert.equal(c.route('rankActions', rows[0].action, 'up'), filter);
-  assert.equal(c.route('rankActions', rows[0].action, 'down'), rows[1]);
-  assert.equal(c.route('rankActions', rows[1].action, 'up'), rows[0]);
-  assert.equal(c.route('rankActions', rows[2].action, 'down'), rows[2].action);
-  assert.equal(c.route('rankActions', rows[2].action, 'right'), null);
+  assert.equal(c.route('rankItems', rows[0], 'right'), null);
+  assert.equal(c.route('rankItems', rows[0], 'left'), subtab);
+  assert.equal(c.route('rankItems', rows[0], 'up'), filter);
+  assert.equal(c.route('rankItems', rows[0], 'down'), rows[1]);
   assert.equal(c.route('rankItems', rows[2], 'down'), boundary);
 });
 
@@ -114,5 +103,6 @@ test('actor works modal traps focus, restores its opener on Back, and retries wi
   assert.match(actorBlock, /if \(!restoreSearchSuggestionFocus\(\)\) goFocus\(target\)/);
   assert.match(focusBlock, /actorWorksOpen\) \{ if \(!element\.closest\('#actor-works-modal'\)\) return false; \}/);
   assert.match(modalMove, /if \(zone === 'actorWorks'\)/);
-  assert.match(source, /rank-row-detail, \.rank-row-actor/);
+  assert.doesNotMatch(source, /rank-row-detail|rank-row-actor/);
+  assert.match(source, /if \(item.actor_id\) openActorWorks\(item, false, row\);/);
 });
