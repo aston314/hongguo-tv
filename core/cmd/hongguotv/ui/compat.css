@@ -161,7 +161,7 @@
 .legacy-flex-gap .follow-notification-list > * + * { margin-top: 10px; }
 .legacy-grid .follow-notification-play-content > * + * { margin-left: 18px; }
 .legacy-flex-gap .follow-notification-copy-block > * + * { margin-top: 7px; }
-.legacy-flex-gap .library-type-filters > * + * { margin-left: 10px; }
+.legacy-flex-gap .library-type-filters > * + *, .legacy-flex-gap .history-filters > * + * { margin-left: 10px; }
 .legacy-flex-gap .detail-reviews-list > * + * { margin-top: 10px; }
 .legacy-flex-gap .rank-heading-actions > * + * { margin-left: 12px; }
 .legacy-flex-gap .rank-view-switch > * + * { margin-left: 4px; }
