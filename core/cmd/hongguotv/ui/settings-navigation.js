@@ -89,6 +89,32 @@
       return best;
     }
 
+    function scrollEdge(direction) {
+      content.scrollTop = direction === 'up' ? 0 : Math.max(0, content.scrollHeight - content.clientHeight);
+    }
+
+    // A visible button is not sufficient at the endpoints: the first card's
+    // heading/status above its button and the last card's trailing text may
+    // still be clipped. Reveal the actual category edge when the focused
+    // control can remain visible; otherwise an extra boundary key can read it.
+    function revealEdge(node) {
+      var card = cardOf(node);
+      if (!card) return;
+      var rows = entries();
+      if (!rows.length || !content.clientHeight) return;
+      var targetsInCard = targets(card);
+      var first = rows[0].card === card && !within(targetsInCard, node, 'up');
+      var last = rows[rows.length - 1].card === card && !within(targetsInCard, node, 'down');
+      if (!first && !last) return;
+      var portTop = content.getBoundingClientRect().top + (content.clientTop || 0);
+      var portBottom = portTop + content.clientHeight;
+      var rect = node.getBoundingClientRect();
+      var current = content.scrollTop;
+      var max = Math.max(0, content.scrollHeight - content.clientHeight);
+      if (first && rect.top + current >= portTop && rect.bottom + current <= portBottom - 6) scrollEdge('up');
+      else if (last && rect.top + current - max >= portTop + 6 && rect.bottom + current - max <= portBottom) scrollEdge('down');
+    }
+
     function move(current, direction, sidebar) {
       var index = buttons.indexOf(current);
       if (index >= 0) {
@@ -118,7 +144,11 @@
       for (var i = 0; i < rows.length; i++) {
         if (rows[i].card !== card) continue;
         var next = rows[i + (direction === 'up' ? -1 : 1)];
-        return next ? preferred(next.targets) : null;
+        if (next) return preferred(next.targets);
+        // No next focusable control; scroll to the category edge rather than
+        // consuming the key while non-interactive content is still clipped.
+        scrollEdge(direction);
+        return null;
       }
       return null;
     }
@@ -142,7 +172,7 @@
     });
 
     return {
-      select: select, selected: selected, prepareFocus: prepareFocus,
+      select: select, selected: selected, prepareFocus: prepareFocus, revealEdge: revealEdge,
       contains: function (node) { return !!(node && page.contains(node)); },
       move: move, backTarget: backTarget
     };

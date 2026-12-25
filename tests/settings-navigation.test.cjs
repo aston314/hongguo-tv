@@ -28,6 +28,9 @@ function element(attrs = {}, classes = [], rect = { left: 0, top: 0, width: 80, 
 
 function makeFixture() {
   const page = element(), content = element(), sidebar = element();
+  content.clientHeight = 300;
+  content.scrollHeight = 480;
+  content.rect = { top: 0, bottom: 300, width: 600, height: 300 };
   const buttons = ids.map(id => element({ 'data-settings-category': id }, ['settings-category']));
   page.children = [...buttons, content];
   for (const child of page.children) child.parent = page;
@@ -41,6 +44,10 @@ function makeFixture() {
       }, [], option.rect);
       action.disabled = option.disabled;
       action.parent = node;
+      action.getBoundingClientRect = () => ({
+        ...action.rect, top: action.rect.top - content.scrollTop,
+        bottom: action.rect.top + action.rect.height - content.scrollTop
+      });
       node.children.push(action);
     }
     node.querySelectorAll = () => node.children;
@@ -113,6 +120,50 @@ test('right/OK enters the selected option, directional keys traverse wrapped row
   assert.equal(f.navigation.move(language, 'down', f.sidebar), null);
   assert.equal(f.navigation.backTarget(language), f.buttons[0]);
   assert.equal(f.navigation.backTarget(f.buttons[0]), null);
+});
+
+test('first and last control rows reveal category edges, not just the focused button', () => {
+  const f = makeFixture();
+  const [expanded, icons] = f.cards.display.children;
+  const [recommend, rank, history] = f.cards.startup.children;
+  const [language] = f.cards.locale.children;
+  // Focus is already visible, but the leading heading is clipped.
+  f.content.scrollTop = 80;
+  f.navigation.revealEdge(expanded);
+  assert.equal(f.content.scrollTop, 0);
+  f.content.scrollTop = 80;
+  f.navigation.revealEdge(icons);
+  assert.equal(f.content.scrollTop, 0);
+  // Do not jump the scroll position on an ordinary middle-card focus.
+  f.content.scrollTop = 90;
+  f.navigation.revealEdge(rank);
+  assert.equal(f.content.scrollTop, 90);
+  f.navigation.revealEdge(history);
+  assert.equal(f.content.scrollTop, 90);
+  // Last action is visible, but trailing content is still clipped.
+  f.content.scrollTop = 140;
+  f.navigation.revealEdge(language);
+  assert.equal(f.content.scrollTop, 180);
+});
+
+test('extra boundary keys reveal long leading and trailing non-focusable content', () => {
+  const f = makeFixture();
+  const [expanded] = f.cards.display.children;
+  const [language] = f.cards.locale.children;
+  for (const card of [f.cards.display, f.cards.startup, f.cards.locale]) {
+    for (const target of card.children) target.rect.top += 220;
+  }
+  f.content.scrollHeight = 1050;
+  f.content.scrollTop = 200;
+  f.navigation.revealEdge(expanded);
+  assert.equal(f.content.scrollTop, 200, 'keep focus visible when heading is distant');
+  assert.equal(f.navigation.move(expanded, 'up', f.sidebar), null);
+  assert.equal(f.content.scrollTop, 0, 'extra Up reveals leading content');
+  f.content.scrollTop = 400;
+  f.navigation.revealEdge(language);
+  assert.equal(f.content.scrollTop, 400, 'do not hide last action automatically');
+  assert.equal(f.navigation.move(language, 'down', f.sidebar), null);
+  assert.equal(f.content.scrollTop, 750, 'extra Down reveals trailing content');
 });
 
 test('platform-hidden cards and disabled controls are skipped; explicit repair shortcuts reveal their group', () => {

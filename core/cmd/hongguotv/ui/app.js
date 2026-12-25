@@ -1459,6 +1459,7 @@
       // Reveal only clipped focus targets. Aligning a whole card to the bottom
       // scrolls even visible controls and can push the page heading offscreen.
       revealSidebarFocus(element);
+      if (pageMode() === 'settings' && typeof settingsNavigation !== 'undefined' && settingsNavigation) settingsNavigation.revealEdge(element);
     }
     if (accountCountryModalOpen && element.classList.contains('account-country-item')) {
       try { element.scrollIntoView(false); } catch (ignoredCountryScroll) {}
