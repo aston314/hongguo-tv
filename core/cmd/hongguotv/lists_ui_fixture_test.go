@@ -73,6 +73,47 @@ func TestListsBrowserFixture(t *testing.T) {
 		entries = append(entries, map[string]any{"drama": drama(i), "last_played_at": time.Now().UnixMilli() - int64(i*1000), "favorite_at": time.Now().UnixMilli() - int64(i*1000), "liked_at": time.Now().UnixMilli() - int64(i*1000), "episode": 4, "position": 15, "duration": 60})
 	}
 	mux := http.NewServeMux()
+	if os.Getenv("HONGGUO_NOTIFICATIONS_UI_FIXTURE") == "1" {
+		state := emptyNotificationState()
+		for i := 0; i < 16; i++ {
+			d := drama(i)
+			var kind, message string
+			if i%3 == 0 {
+				kind, message = "reservation_online", "《"+d.Title+"》已上线，可以播放了"
+			} else {
+				kind, message = "follow_update", fmt.Sprintf("《%s》更新到第%d集", d.Title, i+24)
+			}
+			snapshot := notificationDramaFrom(d)
+			state.Items = append(state.Items, NotificationItem{
+				ID: fmt.Sprintf("notice-%d", i), Kind: kind, SeriesID: d.SeriesID, Drama: &snapshot,
+				Title: d.Title, Message: message, CreatedAt: time.Now().Add(time.Duration(i-16) * time.Hour).UnixMilli(), Read: i%2 == 0,
+			})
+		}
+		mux.HandleFunc("/api/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if guest {
+				writeError(w, 401, "请先登录红果账号")
+				return
+			}
+			if r.Method == http.MethodPost {
+				var body struct {
+					ID  string `json:"id"`
+					All bool   `json:"all"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					writeError(w, 400, "更新提醒参数无效")
+					return
+				}
+				for i := range state.Items {
+					if body.All || state.Items[i].ID == body.ID {
+						state.Items[i].Read = true
+					}
+				}
+			}
+			writeJSON(w, 200, notificationPayload(state, nil))
+		})
+	}
 	mux.HandleFunc("/api/v1/account", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()

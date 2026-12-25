@@ -256,6 +256,22 @@ test('focusing a notification keeps the complete row outline inside the scroll v
   f.plays[0].listeners.focus(); assert.equal(list.scrollTop, 100);
 });
 
+test('first and last fitting reminders reach both real scroll boundaries including padding', () => {
+  const f = fixture();
+  const [first, middle, last] = f.plays;
+  const list = { firstElementChild: first, lastElementChild: last, clientHeight: 300, scrollHeight: 750, scrollTop: 120, getBoundingClientRect: () => ({ top: 100, bottom: 400 }) };
+  f.c.followNotificationList = list;
+  for (const row of f.plays) f.c.keepNotificationActionVisible(row);
+  first.listeners.focus();
+  assert.equal(list.scrollTop, 0);
+  last.listeners.focus();
+  assert.equal(list.scrollTop, 450);
+  list.scrollTop = 210;
+  middle.getBoundingClientRect = () => ({ top: 200, bottom: 304 });
+  middle.listeners.focus();
+  assert.equal(list.scrollTop, 210);
+});
+
 test('repeated account polls preserve the focused reminder row and its scroll position', async () => {
   {
     const f = fixture();
@@ -337,8 +353,8 @@ test('a reminder response from the previous account is discarded after an accoun
 test('rendered reminder is a full-width button with timestamp and direct mark-read/play action', () => {
   const f = fixture(0, { unread: 1 });
   const calls = [];
-  f.c.followNotificationItems = [{ id: 'notice-42', series_id: 'series-42', title: '测试短剧', created_at: 1,
-    drama: { series_id: 'series-42', title: '测试短剧', episode_count: 80 } }];
+  f.c.followNotificationItems = [{ id: 'notice-42', series_id: 'series-42', title: '测试短剧', created_at: 1, message: '《测试短剧》更新到第80集',
+    drama: { series_id: 'series-42', title: '测试短剧', episode_count: 80, intro: '不应出现的简介', heat: '不应出现的热度' } }];
   f.c.setContentLabel = (node, text) => node.setAttribute('aria-label', text);
   f.c.setContentText = (node, text) => { node.textContent = text; };
   f.c.setCover = () => {};
@@ -353,9 +369,14 @@ test('rendered reminder is a full-width button with timestamp and direct mark-re
   assert.equal(row.classList.contains('follow-notification-row'), true);
   assert.equal(row.classList.contains('follow-notification-play'), true);
   assert.equal(row.classList.contains('is-unread'), true);
-  assert.equal(row.attributes['aria-label'], '播放：测试短剧');
+  assert.equal(row.attributes['aria-label'], '播放：测试短剧 · 更新到第80集');
   assert.equal(row.dataset.focus, 'follow-notice-play-notice-42');
   assert.equal(row.children.length, 1, 'one content block, no extra button');
+  const copy = row.children[0].children[1];
+  assert.deepEqual(copy.children.map(child => [child.className, child.textContent]), [
+    ['follow-notification-title', '测试短剧'],
+    ['follow-notification-message', '更新到第80集']
+  ]);
   assert.equal(row.children[0].children[2].tagName, 'TIME');
   assert.equal(row.children[0].children[2].textContent, '12/25 09:00');
   row.listeners.click();
@@ -365,6 +386,9 @@ test('rendered reminder is a full-width button with timestamp and direct mark-re
   const rowCss = appCss.match(/\.follow-notification-row \{([^}]+)\}/)[1];
   assert.match(rowCss, /display: block;/);
   assert.match(rowCss, /width: 100%;/);
+  assert.match(rowCss, /min-height: 104px;/);
+  assert.match(appCss, /\.follow-notification-image \{[^}]*width: 60px; height: 90px;/);
+  assert.match(appCss, /\.follow-notification-message \{[^}]*font-size: 17px;/);
   assert.doesNotMatch(rowCss, /grid-template-columns/);
   assert.match(appCss, /\.follow-notification-time \{[^}]*text-align: right/);
   assert.match(appCss, /\.follow-notification-play\.is-focused,[^}]*box-shadow: 0 0 0 3px #fff/);

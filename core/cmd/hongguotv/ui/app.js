@@ -2834,15 +2834,19 @@
       var drama = Object.assign({}, item.drama || {}, { series_id: (item.drama && item.drama.series_id) || item.series_id, title: (item.drama && item.drama.title) || item.title });
       var row = document.createElement('button'); row.type = 'button'; row.className = 'follow-notification-row follow-notification-play' + (item.read ? '' : ' is-unread'); row.dataset.notificationId = item.id || '';
       row.dataset.focus = 'follow-notice-play-' + item.id;
-      setContentLabel(row, uiText('ui.playLabel', '播放：') + (drama.title || item.title || uiText('app.name', '短剧')));
-      var image = document.createElement('img'); image.className = 'follow-notification-image'; image.alt = drama.title || uiText('app.name', '短剧'); setCover(image, drama);
+      var titleText = drama.title || item.title || uiText('ui.dramaUpdate', '短剧更新');
+      // Stored notification messages commonly repeat the title in book-title
+      // brackets. Show the actual event once under the drama title.
+      var messageText = String(item.message || '').trim();
+      var titlePrefix = '《' + (item.title || drama.title || '') + '》';
+      if (messageText.indexOf(titlePrefix) === 0) messageText = messageText.slice(titlePrefix.length).trim();
+      if (!messageText) messageText = item.kind === 'reservation_online' ? uiText('ui.reservationNotification', '预约提醒') : uiText('ui.newDramaUpdate', '有新的短剧更新');
+      setContentLabel(row, uiText('ui.playLabel', '播放：') + titleText + ' · ' + messageText);
+      var image = document.createElement('img'); image.className = 'follow-notification-image'; image.alt = titleText; setCover(image, drama);
       var copy = document.createElement('span'); copy.className = 'follow-notification-copy-block';
-      var title = document.createElement('strong'); title.className = 'follow-notification-title'; setContentText(title, drama.title || uiText('ui.dramaUpdate', '短剧更新'));
-      var meta = document.createElement('span'); meta.className = 'follow-notification-meta'; meta.textContent = dramaMeta(drama);
-      var intro = document.createElement('span'); intro.className = 'follow-notification-intro'; setContentText(intro, drama.intro || uiText('ui.noIntro', '暂无简介'));
-      var heat = document.createElement('span'); heat.className = 'follow-notification-heat'; heat.textContent = drama.heat || drama.favorite_text || drama.like_text || '';
-      var message = document.createElement('span'); message.className = 'follow-notification-message'; message.textContent = item.message || '';
-      copy.appendChild(title); copy.appendChild(meta); copy.appendChild(intro); copy.appendChild(heat); copy.appendChild(message);
+      var title = document.createElement('strong'); title.className = 'follow-notification-title'; setContentText(title, titleText);
+      var message = document.createElement('span'); message.className = 'follow-notification-message'; setContentText(message, messageText);
+      copy.appendChild(title); copy.appendChild(message);
       var time = document.createElement('time'); time.className = 'follow-notification-time'; time.textContent = formatNotificationTime(item.created_at);
       var content = document.createElement('span'); content.className = 'follow-notification-play-content';
       content.appendChild(image); content.appendChild(copy); content.appendChild(time); row.appendChild(content);
@@ -2861,6 +2865,12 @@
       // Reserve room for the outer row ring at both scroll boundaries.
       var top = listRect.top + 4;
       var bottom = listRect.bottom - 4;
+      // At either end the compact row fits with its focus ring and the real
+      // scrollport padding visible. Interior movement remains minimal.
+      if (rowRect.bottom - rowRect.top + 24 <= list.clientHeight) {
+        if (row === list.firstElementChild) { list.scrollTop = 0; return; }
+        if (row === list.lastElementChild) { list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight); return; }
+      }
       if (rowRect.top < top) list.scrollTop -= top - rowRect.top;
       else if (rowRect.bottom > bottom) list.scrollTop += rowRect.bottom - bottom;
     });

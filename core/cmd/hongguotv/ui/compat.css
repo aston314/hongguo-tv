@@ -158,9 +158,9 @@
 .legacy-flex-gap .discussion-compose-actions > * + * { margin-left: 12px; }
 .legacy-flex-gap .detail-series-list > * + * { margin-top: 12px; }
 .legacy-flex-gap .follow-notification-heading > * + * { margin-left: 16px; }
-.legacy-flex-gap .follow-notification-list > * + * { margin-top: 10px; }
-.legacy-grid .follow-notification-play-content > * + * { margin-left: 18px; }
-.legacy-flex-gap .follow-notification-copy-block > * + * { margin-top: 7px; }
+.legacy-flex-gap .follow-notification-list > * + * { margin-top: 8px; }
+.legacy-grid .follow-notification-play-content > * + * { margin-left: 14px; }
+.legacy-flex-gap .follow-notification-copy-block > * + * { margin-top: 5px; }
 .legacy-flex-gap .library-type-filters > * + *, .legacy-flex-gap .history-filters > * + * { margin-left: 10px; }
 .legacy-flex-gap .detail-reviews-list > * + * { margin-top: 10px; }
 .legacy-flex-gap .rank-heading-actions > * + * { margin-left: 12px; }
