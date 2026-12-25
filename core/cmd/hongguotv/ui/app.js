@@ -29,11 +29,11 @@
     searchResults: '.search-result-card',
     listRetry: '.list-retry',
     rankPanels: '.rank-panel',
-    rankFilters: '.rank-filter-toggle',
+    rankFilters: '.rank-filter-toggle, .rank-filter-open.is-inline',
     discussion: '.discussion-item, .discussion-reply, .discussion-action, .discussion-close, #discussion-input',
     reservationItems: '.reservation-row',
     publicationActions: '.publication-action',
-    rankTabs: '.rank-tab',
+    rankTabs: '.rank-tab, .rank-heading-actions .rank-filter-open',
     rankViews: '.rank-view-tab',
     radarViewTabs: '.radar-view-tab',
     radarRefresh: '.radar-refresh',
@@ -1330,7 +1330,8 @@
     if (element.classList.contains('search-result-card')) return 'searchResults';
     if (element.classList.contains('list-retry')) return 'listRetry';
     if (element.classList.contains('rank-panel')) return 'rankPanels';
-    if (element.classList.contains('rank-filter-toggle')) return 'rankFilters';
+    if (element.classList.contains('rank-filter-toggle') ||
+        (element.classList.contains('rank-filter-open') && element.classList.contains('is-inline'))) return 'rankFilters';
     if (element.classList.contains('reservation-row')) return 'reservationItems';
     if (element.classList.contains('new-reservation-row')) return 'newReservationItems';
     if (element.classList.contains('publication-action')) return 'publicationActions';
@@ -1539,7 +1540,7 @@
   function firstRadarOfficialRow() { return firstVisible('.radar-official-row'); }
   function firstRadarGrowthRow() { return firstVisible('.radar-growth-row'); }
   function firstRankSubtab() { return firstVisible('.rank-subtab'); }
-  function firstRankFilterToggle() { return firstVisible('#rank-filter-toggle'); }
+  function firstRankFilterToggle() { return firstVisible('#rank-filter-toggle, #rank-filter-open.is-inline'); }
   function firstRankFilterEntry() {
     return firstVisible('.rank-panel') || firstRankFilterToggle() || firstVisible('.rank-subtab.is-active') || firstRankTab();
   }
@@ -1633,9 +1634,25 @@
   function moveModalFrom(current, direction) {
     var zone = zoneOf(current);
     if (zone === 'rankModal') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone('rankModal', current, direction);
-      if (direction === 'up' || direction === 'down') return moveWithinZone('rankModal', current, direction);
-      return null;
+      // The TV dialog keeps close/apply/cancel visible and scrolls only its
+      // option grid. Arrow keys follow the visible spatial rows and actions.
+      if (!desktopShell) {
+        var rankClose = document.getElementById('rank-filter-close');
+        var rankCancel = document.getElementById('rank-filter-cancel');
+        var rankApply = document.getElementById('rank-filter-apply');
+        if (current === rankClose) return direction === 'down' ? firstVisible('.rank-filter-option.is-selected') || firstVisible('.rank-filter-option') || rankApply : null;
+        if (current === rankCancel || current === rankApply) {
+          if (direction === 'left' && current === rankApply) return rankCancel;
+          if (direction === 'right' && current === rankCancel) return rankApply;
+          if (direction === 'up') {
+            var rankChoices = focusables('.rank-filter-option');
+            return firstVisible('.rank-filter-option.is-selected') || rankChoices[rankChoices.length - 1] || rankClose;
+          }
+          return null;
+        }
+        return moveGrid('.rank-filter-option', current, direction) || (direction === 'up' ? rankClose : direction === 'down' ? rankApply : null);
+      }
+      return moveWithinZone('rankModal', current, direction);
     }
     if (zone === 'actorWorks') {
       if (current.classList.contains('actor-works-close') || current.classList.contains('actor-works-retry')) {
@@ -2193,15 +2210,15 @@
       return null;
     }
     if (zone === 'rankTabs') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
+      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? firstVisible('.rank-view-tab.is-active') || activeSidebar() : null);
       if (direction === 'up') return firstRankView() || activeSidebar();
-      if (direction === 'down') return firstVisible('.rank-subtab.is-active') || firstRankSubtab() || firstRankRow();
+      if (direction === 'down') return firstVisible('.rank-subtab.is-active') || firstRankSubtab() || firstRankFilterToggle() || firstRankRow();
       return null;
     }
     if (zone === 'rankViews') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
+      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : rankView === 'official' ? firstVisible('.rank-tab.is-active') || firstRankTab() : null);
       if (direction === 'up') return activeSidebar();
-      if (direction === 'down') return rankView === 'radar' ? firstRadarViewTab() : (firstVisible('.rank-subtab.is-active') || firstRankSubtab() || firstRankRow());
+      if (direction === 'down') return rankView === 'radar' ? firstRadarViewTab() : (firstVisible('.rank-subtab.is-active') || firstRankSubtab() || firstRankFilterToggle() || firstRankRow());
       return null;
     }
     if (zone === 'radarViewTabs') {
@@ -2247,9 +2264,8 @@
       return null;
     }
     if (zone === 'rankFilters') {
-      if (direction === 'up') return firstVisible('.rank-subtab.is-active') || firstVisible('.rank-tab.is-active') || activeSidebar();
-      if (direction === 'down') return firstVisible('.rank-panel') || firstRankRow();
-      if (direction === 'right') return firstVisible('.rank-panel') || firstRankRow();
+      if (direction === 'up') return current.classList.contains('is-inline') ? firstVisible('.rank-tab.is-active') || firstRankView() : firstVisible('.rank-subtab.is-active') || firstVisible('.rank-tab.is-active') || activeSidebar();
+      if (direction === 'down' || direction === 'right') return firstVisible('.rank-panel') || firstRankRow() || firstVisible('#rank-pagination .list-retry');
       if (direction === 'left') return firstVisible('.rank-subtab.is-active') || activeSidebar();
       return null;
     }
@@ -7055,20 +7071,57 @@
     return active ? active.textContent : uiText('ui.hotRank', '热播榜');
   }
 
+  function rankPanelLabel(sub) {
+    var label = '';
+    if (sub && rankSelection.rank_panel) {
+      (sub.panels || []).some(function (group) {
+        var option = (group.options || []).filter(function (item) { return item.id === rankSelection.rank_panel; })[0];
+        if (option) { label = rankOptionLabel(option); return true; }
+        return false;
+      });
+    }
+    return label;
+  }
+
   function rankFilterSummary() {
     var active = rankOptions.filter(function (option) { return option.id === rankSelection.rank; })[0];
     var sub = active && (active.children || []).filter(function (option) { return option.id === rankSelection.rank_sub; })[0];
     var labels = [];
     if (active && active.id !== 'all') labels.push(rankOptionLabel(active));
     if (sub && sub.label) labels.push(rankOptionLabel(sub));
-    if (sub && rankSelection.rank_panel) {
-      (sub.panels || []).some(function (group) {
-        var option = (group.options || []).filter(function (item) { return item.id === rankSelection.rank_panel; })[0];
-        if (option) { labels.push(rankOptionLabel(option)); return true; }
-        return false;
-      });
-    }
+    var panel = rankPanelLabel(sub);
+    if (panel) labels.push(panel);
     return labels.join(' · ') || uiText('ui.allRank', '全部榜单');
+  }
+
+  function configureRankFilterLayout() {
+    var button = document.getElementById('rank-filter-open');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'rank-filter-modal');
+    if (desktopShell) return;
+    // TV and its ordinary browser preview share one filter entry. Move the
+    // existing button (and its focus key), rather than stacking a second one
+    // beside the duplicate board title and inline expand control.
+    button.classList.add('is-inline');
+    button.removeAttribute('data-i18n');
+    document.querySelector('#rank-page .rank-list-heading').appendChild(button);
+    updateRankFilterSummary(null);
+  }
+
+  function updateRankFilterSummary(sub) {
+    var summary = rankFilterSummary();
+    var filterState = document.getElementById('rank-filter-state');
+    if (filterState) filterState.textContent = summary;
+    var button = document.getElementById('rank-filter-open');
+    if (button && button.classList.contains('is-inline')) {
+      var filterLabel = uiText('rank.filter', '筛选');
+      var panel = rankPanelLabel(sub);
+      // Board/group are already shown by the active tabs; show only the extra
+      // selected condition here, but retain the complete accessible summary.
+      button.textContent = filterLabel + (panel ? ' · ' + panel : '');
+      button.setAttribute('aria-label', filterLabel + ': ' + summary);
+      button.title = button.getAttribute('aria-label');
+    }
   }
 
   function rankFiltersCanCollapse(sub) {
@@ -7179,7 +7232,7 @@
     var children = active.children || [];
     var sub = children.filter(function (x) { return x.id === rankSelection.rank_sub; })[0] || children.filter(function (x) { return x.selected; })[0] || children[0];
     if (sub) rankSelection.rank_sub = sub.id;
-    var collapsibleFilters = updateRankFilterPanel(sub);
+    var collapsibleFilters = desktopShell && updateRankFilterPanel(sub);
     function button(option, cls, selected, target, handler) {
       var node = document.createElement('button'); node.className = cls + (selected ? ' is-active' : '');
       node.dataset.focus = cls + '-' + (option.id || 'all'); node.textContent = rankOptionLabel(option);
@@ -7197,20 +7250,21 @@
       });
     });
     children.forEach(function (option) { button(option, 'rank-subtab', option === sub, subnav, function () { rankSelection.rank_sub = option.id; rankSelection.rank_panel = ''; renderRankSelectors(rankOptions); loadRank(); }); });
-    (sub && sub.panels || []).forEach(function (group) {
+    // Desktop still offers inline immediate filters. On TV all the same
+    // options live in the single dialog, so don't build a hidden focus grid.
+    if (desktopShell) (sub && sub.panels || []).forEach(function (group) {
       var line = document.createElement('div'); line.className = 'rank-panel-row';
       var label = document.createElement('span'); label.textContent = rankOptionLabel({ id: group.type, label: group.label }); line.appendChild(label);
       var options = document.createElement('div'); options.className = 'rank-panel-options'; line.appendChild(options);
       group.options.forEach(function (option) { button(option, 'rank-panel', option.id === rankSelection.rank_panel, options, function () { rankSelection.rank_panel = option.id; renderRankSelectors(rankOptions); loadRank(); }); });
       panels.appendChild(line);
     });
-    var filterState = document.getElementById('rank-filter-state');
-    if (filterState) filterState.textContent = rankFilterSummary();
+    updateRankFilterSummary(sub);
     var rankFilterToggle = document.getElementById('rank-filter-toggle');
     if (rankFilterToggle) rankFilterToggle.tabIndex = collapsibleFilters ? 0 : -1;
     if (['rankTabs', 'rankFilters', 'rankSubnav', 'rankPanels'].indexOf(priorZone) >= 0) {
       var match = Array.prototype.filter.call(document.querySelectorAll('[data-focus]'), function (node) { return node.dataset.focus === key; })[0];
-      goFocus(match || firstVisible('.rank-tab.is-active') || firstRankFilterToggle());
+      goFocus(isFocusTarget(match) ? match : firstVisible('.rank-tab.is-active') || firstRankFilterToggle());
     }
   }
 
@@ -7219,18 +7273,51 @@
     rankDraftSelection = Object.assign({}, rankSelection);
     rankFilterOpen = true;
     var root = document.getElementById('rank-filter-options'); root.innerHTML = '';
+    function choice(group, option, value, label, key, detail) {
+      var button = document.createElement('button');
+      button.className = 'rank-filter-option' + (detail ? ' rank-filter-detail' : '');
+      button.dataset.focus = 'rank-filter-' + group.id + '-' + option.id + '-' + key;
+      button.textContent = label;
+      var selected = rankDraftSelection.rank === group.id && rankDraftSelection.rank_sub === option.id && (rankDraftSelection.rank_panel || '') === value;
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.addEventListener('click', function () {
+        rankDraftSelection = { rank: group.id, rank_sub: option.id, rank_panel: value };
+        root.querySelectorAll('.rank-filter-option').forEach(function (node) {
+          var active = node === button;
+          node.classList.toggle('is-selected', active);
+          node.setAttribute('aria-pressed', String(active));
+        });
+      });
+      if (!desktopShell) button.addEventListener('focus', function () { revealSidebarFocus(button); });
+      root.appendChild(button);
+    }
     rankOptions.forEach(function (group) {
       var heading = document.createElement('strong'); heading.className = 'rank-filter-group-title'; heading.textContent = rankOptionLabel(group); root.appendChild(heading);
       (group.children || []).forEach(function (option) {
-        var button = document.createElement('button'); button.className = 'rank-filter-option'; button.dataset.focus = 'rank-filter-' + option.id; button.textContent = rankOptionLabel(option);
-        button.classList.toggle('is-selected', option.id === rankDraftSelection.rank_sub);
-        button.addEventListener('click', function () { rankDraftSelection.rank = group.id; rankDraftSelection.rank_sub = option.id; rankDraftSelection.rank_panel = ''; root.querySelectorAll('.rank-filter-option').forEach(function (node) { node.classList.remove('is-selected'); }); button.classList.add('is-selected'); });
-        root.appendChild(button);
-        (option.panels || []).forEach(function (panel) { (panel.options || []).forEach(function (panelOption) { var child = document.createElement('button'); child.className = 'rank-filter-option rank-filter-detail'; child.dataset.focus = 'rank-filter-' + panelOption.id; child.textContent = rankOptionLabel({ id: panel.type, label: panel.label }) + '：' + rankOptionLabel(panelOption); child.classList.toggle('is-selected', panelOption.id === rankDraftSelection.rank_panel); child.addEventListener('click', function () { rankDraftSelection.rank = group.id; rankDraftSelection.rank_sub = option.id; rankDraftSelection.rank_panel = panelOption.id; root.querySelectorAll('.rank-filter-option').forEach(function (node) { node.classList.remove('is-selected'); }); child.classList.add('is-selected'); }); root.appendChild(child); }); });
+        var label = rankOptionLabel(option);
+        // An empty panel id is the same API selection as the board itself.
+        // Keep its label on that default choice, rather than two indistinguishable
+        // selected buttons in the combined dialog.
+        var defaultPanel = null;
+        (option.panels || []).some(function (panel) {
+          defaultPanel = (panel.options || []).filter(function (panelOption) { return !panelOption.id; })[0] || null;
+          return !!defaultPanel;
+        });
+        choice(group, option, '', label + (defaultPanel ? ' · ' + rankOptionLabel(defaultPanel) : ''), 'default', false);
+        var seenPanels = Object.create(null);
+        (option.panels || []).forEach(function (panel, panelIndex) {
+          (panel.options || []).forEach(function (panelOption, optionIndex) {
+            var value = String(panelOption.id || '');
+            if (!value || Object.prototype.hasOwnProperty.call(seenPanels, value)) return;
+            seenPanels[value] = true;
+            choice(group, option, value, label + ' · ' + rankOptionLabel({ id: panel.type, label: panel.label }) + '：' + rankOptionLabel(panelOption), 'panel-' + panelIndex + '-' + optionIndex, true);
+          });
+        });
       });
     });
     document.getElementById('rank-filter-modal').classList.remove('is-hidden'); document.getElementById('rank-filter-modal').setAttribute('aria-hidden', 'false');
-    goFocus(firstVisible('.rank-filter-option') || document.getElementById('rank-filter-cancel'));
+    goFocus(firstVisible('.rank-filter-option.is-selected') || firstVisible('.rank-filter-option') || document.getElementById('rank-filter-cancel'));
   }
   function closeRankFilter(restore) {
     rankFilterOpen = false; rankDraftSelection = null;
@@ -9103,6 +9190,7 @@
   document.getElementById('detail-tab-series').addEventListener('click', function () { selectDetailTab('series'); });
   document.getElementById('detail-tab-reviews').addEventListener('click', function () { selectDetailTab('reviews'); });
   document.getElementById('detail-tab-related').addEventListener('click', function () { selectDetailTab('related'); });
+  configureRankFilterLayout();
   document.getElementById('rank-filter-open').addEventListener('click', openRankFilter);
   document.getElementById('rank-filter-close').addEventListener('click', function () { closeRankFilter(true); });
   document.getElementById('rank-filter-cancel').addEventListener('click', function () { closeRankFilter(true); });
