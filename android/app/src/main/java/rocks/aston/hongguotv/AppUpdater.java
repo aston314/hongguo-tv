@@ -108,6 +108,7 @@ final class AppUpdater {
     final class Bridge {
         @JavascriptInterface public String getStatus() { return host.trusted() ? snapshot : "{}"; }
         @JavascriptInterface public void check() { if (host.trusted()) activity.runOnUiThread(() -> checkNow(true)); }
+        @JavascriptInterface public void automatic() { if (host.trusted()) activity.runOnUiThread(() -> { if (started && host.foreground() && host.trusted()) checkNow(false); }); }
         @JavascriptInterface public void install() {
             if (host.trusted()) activity.runOnUiThread(() -> {
                 if (latest != null && "ready".equals(state)) launchInstaller(latest);
@@ -123,11 +124,7 @@ final class AppUpdater {
         started = true;
         worker.execute(this::cleanupCache);
         if (BuildConfig.DEBUG) { state = "unsupported"; message = "调试版不覆盖更新，请使用正式版"; publish(); return; }
-        long now = System.currentTimeMillis();
-        if (UpdatePolicy.automaticCheckDue(now, preferences.getLong("last_auto_attempt", 0))) {
-            preferences.edit().putLong("last_auto_attempt", now).apply();
-            checkNow(false);
-        }
+        checkNow(false);
     }
 
     private void cleanupCache() {
@@ -137,7 +134,7 @@ final class AppUpdater {
             if (apk.isFile()) {
                 PackageInfo info = activity.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
                 if (info == null || info.versionCode <= BuildConfig.VERSION_CODE
-                        || System.currentTimeMillis() - apk.lastModified() > UpdatePolicy.CHECK_INTERVAL) apk.delete();
+                        || System.currentTimeMillis() - apk.lastModified() > UpdatePolicy.APK_RETENTION) apk.delete();
                 Manifest target = latest;
                 if (apk.isFile() && target != null && apk.length() == target.bytes && info != null && info.versionCode == target.code) {
                     try {
@@ -166,8 +163,12 @@ final class AppUpdater {
         if (destroyed || downloading || checking || savingApk || pendingSavePermission != null || pendingSaveResume != null || "installing".equals(state) || BuildConfig.DEBUG
                 || preferences.getBoolean("waiting_permission", false)
                 || preferences.getBoolean("waiting_installer", false)) return;
+        long now = System.currentTimeMillis();
+        if (!manual && (!host.foreground() || dialog != null || promptCheckPending || !UpdatePolicy.automaticCheckDue(now, preferences.getLong("last_auto_attempt", 0)))) return;
+        preferences.edit().putLong("last_auto_attempt", now).apply();
         checking = true; manualPrompt = manual; state = "checking"; message = "正在检查更新…"; publish();
         final int epoch = generation.incrementAndGet();
+        final int minExpectedCode = latest == null ? BuildConfig.VERSION_CODE : Math.max(BuildConfig.VERSION_CODE, latest.code);
         worker.execute(() -> {
             Manifest result = null;
             String error = "暂时无法连接更新服务，请稍后重试";
@@ -175,7 +176,9 @@ final class AppUpdater {
             for (String source : UpdatePolicy.sources(origin)) {
                 if (!valid(epoch)) return;
                 try {
-                    result = new Manifest(new JSONObject(readManifest(source, epoch)), activity.getPackageName());
+                    Manifest candidate = new Manifest(new JSONObject(readManifest(source, epoch)), activity.getPackageName());
+                    if (candidate.code < minExpectedCode) throw new IOException("更新信息尚未刷新，请稍后重试");
+                    result = candidate;
                     break;
                 } catch (Exception failure) { error = friendly(failure); }
             }
@@ -465,7 +468,7 @@ final class AppUpdater {
             return;
         }
         int targetCode = preferences.getInt("install_target_code", 0);
-        if (targetCode <= 0) { publish(); return; }
+        if (targetCode <= 0) { publish(); if (started) checkNow(false); return; }
         if (BuildConfig.VERSION_CODE >= targetCode) {
             clearInstallHandoff();
             state = "current"; message = "更新已安装"; publish(); return;
@@ -828,7 +831,9 @@ final class AppUpdater {
             value.put("downloaded", downloaded);
             value.put("latest_version", latest == null ? "" : latest.name);
             value.put("latest_code", latest == null ? 0 : latest.code);
-            value.put("size", latest == null ? 0 : latest.bytes); snapshot = value.toString();
+            value.put("size", latest == null ? 0 : latest.bytes);
+            value.put("update_available", latest != null && latest.code > BuildConfig.VERSION_CODE && latest.minSdk <= Build.VERSION.SDK_INT);
+            snapshot = value.toString();
         } catch (Exception ignored) { /* Keep the last complete status. */ }
     }
 

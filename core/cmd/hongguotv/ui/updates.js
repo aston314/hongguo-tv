@@ -13,15 +13,26 @@
     var lastAllowed = null;
     var last = '';
     var lastData = null;
+    var lastAuto = null, wasForeground = false;
+    var now = options.now || Date.now;
     function refresh() {
       var bridge = options.bridge;
       if (!bridge) { options.render({ supported: false, state: 'browser', message: t('content.browserUpdateOnly', '请在 Android 正式版中检查更新') }); return; }
       try {
         var text = bridge.getStatus();
         lastData = JSON.parse(text);
-        if (text !== last) { last = text; options.render(lastData); }
+        var foreground = options.foreground ? !!options.foreground() : false;
+        var time = now();
+        if (foreground && lastData.supported && typeof bridge.automatic === 'function' &&
+            (!wasForeground || lastAuto === null || time < lastAuto || time - lastAuto >= 60000)) {
+          lastAuto = time;
+          bridge.automatic();
+        }
+        wasForeground = foreground;
         var allowed = !!options.canPrompt();
-        if (allowed !== lastAllowed) { lastAllowed = allowed; bridge.setPromptAllowed(allowed); }
+        var promptChanged = allowed !== lastAllowed;
+        if (promptChanged) { lastAllowed = allowed; bridge.setPromptAllowed(allowed); }
+        if (text !== last || promptChanged) { last = text; options.render(lastData); }
       } catch (error) { lastData = null; options.render({ supported: false, state: 'error', message: t('content.updateUnavailable', '更新功能暂时不可用') }); }
     }
     function check() { if (options.bridge) { refresh(); options.bridge.check(); } }

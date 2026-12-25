@@ -69,8 +69,14 @@ func (a *desktopApp) GetUpdateStatus() string {
 	b, _ := json.Marshal(a.updater.snapshot())
 	return string(b)
 }
-func (a *desktopApp) CheckUpdate()    { a.updater.check() }
-func (a *desktopApp) DownloadUpdate() { a.updater.download() }
+func (a *desktopApp) CheckUpdate() { a.updater.check() }
+func (a *desktopApp) AutomaticCheckUpdate() {
+	if !desktopWindowHidden(a.ctx) {
+		a.updater.automatic()
+	}
+}
+func (a *desktopApp) MarkUpdateNotified(code int) { a.updater.markNotified(code) }
+func (a *desktopApp) DownloadUpdate()             { a.updater.download() }
 func (a *desktopApp) OpenUpdateFolder() {
 	status := a.updater.snapshot()
 	if status.State != "ready" || status.File == "" {

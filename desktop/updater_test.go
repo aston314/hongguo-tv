@@ -100,7 +100,7 @@ func TestDesktopManifestRejectsForeignAndCrossPlatformDownloads(t *testing.T) {
 		t.Fatal("Android channel accepted")
 	}
 }
-func TestDesktopCheckProxyFallbackVersionCodeAndDailyLimit(t *testing.T) {
+func TestDesktopCheckProxyFallbackVersionCodeAndHourlyLimit(t *testing.T) {
 	m, _ := updateFixture(t, "windows-amd64")
 	b, _ := json.Marshal(m)
 	u := newDesktopUpdater(1, t.TempDir(), t.TempDir(), "windows-amd64")
@@ -133,7 +133,7 @@ func TestDesktopCheckProxyFallbackVersionCodeAndDailyLimit(t *testing.T) {
 	count := len(calls)
 	mu.Unlock()
 	if count != len(desktopProxies)+1 {
-		t.Fatal("daily check repeated")
+		t.Fatal("hourly check repeated")
 	}
 	u.currentCode = 2
 	u.check()
@@ -283,5 +283,76 @@ func TestDesktopCheckCancellationStopsRequests(t *testing.T) {
 	waitUpdater(t, u)
 	if u.ctx.Err() == nil {
 		t.Fatal("update worker not canceled")
+	}
+}
+
+func TestDesktopPeriodicCheckAndPersistedNotification(t *testing.T) {
+	m, _ := updateFixture(t, "windows-amd64")
+	b, _ := json.Marshal(m)
+	dir := t.TempDir()
+	u := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
+	defer u.close()
+	calls := 0
+	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return response(r, 200, b), nil
+	})
+	u.automatic()
+	waitUpdater(t, u)
+	if calls != 1 || !u.snapshot().UpdateAvailable {
+		t.Fatal(calls, u.snapshot())
+	}
+	u.markNotified(m.Code)
+	if !u.snapshot().Notified {
+		t.Fatal("notification not persisted")
+	}
+	u.automatic()
+	waitUpdater(t, u)
+	if calls != 1 {
+		t.Fatal("automatic request repeated", calls)
+	}
+	u.mu.Lock()
+	u.lastAttempt = time.Now().Add(-desktopCheckInterval)
+	u.mu.Unlock()
+	u.automatic()
+	waitUpdater(t, u)
+	if calls != 2 || !u.snapshot().Notified {
+		t.Fatal(calls, u.snapshot())
+	}
+	restored := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
+	defer restored.close()
+	restored.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+		t.Error("fresh cache should not request")
+		return nil, io.EOF
+	})
+	restored.automatic()
+	waitUpdater(t, restored)
+	if !restored.snapshot().Notified || !restored.snapshot().UpdateAvailable {
+		t.Fatal(restored.snapshot())
+	}
+	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) { return response(r, 503, nil), nil })
+	u.check()
+	waitUpdater(t, u)
+	if !u.snapshot().UpdateAvailable {
+		t.Fatal("failed check erased validated update")
+	}
+	// A stale mirror cannot erase a known newer release.
+	stale := m
+	stale.Code = 1
+	staleBytes, _ := json.Marshal(stale)
+	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) { return response(r, 200, staleBytes), nil })
+	u.check()
+	waitUpdater(t, u)
+	if status := u.snapshot(); status.LatestCode != m.Code || !status.UpdateAvailable || !status.Notified {
+		t.Fatal("stale catalog erased known release", status)
+	}
+	newer := m
+	newer.Code = 3
+	newerBytes, _ := json.Marshal(newer)
+	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) { return response(r, 200, newerBytes), nil })
+	u.check()
+	waitUpdater(t, u)
+	if status := u.snapshot(); status.LatestCode != newer.Code || status.Notified {
+		t.Fatal("newer release should be eligible for prompt", status)
 	}
 }

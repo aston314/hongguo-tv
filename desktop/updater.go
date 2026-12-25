@@ -20,14 +20,17 @@ import (
 	"time"
 )
 
+const desktopCheckInterval = time.Hour
 const desktopManifestURL = "https://raw.githubusercontent.com/aston314/hongguo-tv-releases/main/desktop-update-v2.json"
 const desktopProxy = "https://gh-proxy.com/"
+
 var desktopProxies = []string{
 	"https://gh-proxy.com/",
 	"https://v4.gh-proxy.org/",
 	"https://gh-proxy.org/",
 	"https://ghfast.top/",
 }
+
 const desktopPublicBase = "https://github.com/aston314/hongguo-tv-releases/releases/download/"
 
 // CI stamps a desktop-only channel. Android version codes and APK channels are unrelated.
@@ -49,30 +52,35 @@ type desktopManifest struct {
 	Packages map[string]desktopPackage `json:"packages"`
 }
 type updateStatus struct {
-	Supported      bool   `json:"supported"`
-	Desktop        bool   `json:"desktop"`
-	State          string `json:"state"`
-	CurrentVersion string `json:"current_version"`
-	LatestVersion  string `json:"latest_version,omitempty"`
-	LatestCode     int    `json:"latest_code,omitempty"`
-	Notes          string `json:"release_notes,omitempty"`
-	Message        string `json:"message"`
-	Downloaded     int64  `json:"downloaded"`
-	Total          int64  `json:"total"`
-	File           string `json:"file,omitempty"`
+	Supported       bool   `json:"supported"`
+	Desktop         bool   `json:"desktop"`
+	State           string `json:"state"`
+	CurrentVersion  string `json:"current_version"`
+	LatestVersion   string `json:"latest_version,omitempty"`
+	LatestCode      int    `json:"latest_code,omitempty"`
+	UpdateAvailable bool   `json:"update_available"`
+	Notified        bool   `json:"notified"`
+	Notes           string `json:"release_notes,omitempty"`
+	Message         string `json:"message"`
+	Downloaded      int64  `json:"downloaded"`
+	Total           int64  `json:"total"`
+	File            string `json:"file,omitempty"`
 }
 type desktopUpdater struct {
-	mu          sync.Mutex
-	status      updateStatus
-	target      *desktopManifest
-	client      *http.Client
-	currentCode int
-	platform    string
-	downloads   string
-	stateFile   string
-	busy        bool
-	ctx         context.Context
-	cancel      context.CancelFunc
+	mu           sync.Mutex
+	status       updateStatus
+	target       *desktopManifest
+	client       *http.Client
+	currentCode  int
+	platform     string
+	downloads    string
+	stateFile    string
+	busy         bool
+	cacheOnce    sync.Once
+	lastAttempt  time.Time
+	notifiedCode int
+	ctx          context.Context
+	cancel       context.CancelFunc
 }
 
 func newDesktopUpdater(code int, dataDir, downloads, platform string) *desktopUpdater {
@@ -86,7 +94,7 @@ func newDesktopUpdater(code int, dataDir, downloads, platform string) *desktopUp
 				return errors.New("HTTPS required")
 			}
 			return nil
-		}}, status: updateStatus{Supported: true, Desktop: true, State: "idle", CurrentVersion: desktopVersion, Message: "每天自动检查一次；播放时不打扰。下载后请自行解压替换。"}}
+		}}, status: updateStatus{Supported: true, Desktop: true, State: "idle", CurrentVersion: desktopVersion, Message: "每小时自动检查一次；播放时不打扰。下载后请自行解压替换。"}}
 	if platform != "macos-universal" && platform != "windows-amd64" {
 		u.status.Supported = false
 		u.status.State = "unsupported"
@@ -105,33 +113,73 @@ func desktopPlatform() string {
 }
 func (u *desktopUpdater) snapshot() updateStatus { u.mu.Lock(); defer u.mu.Unlock(); return u.status }
 func (u *desktopUpdater) close()                 { u.cancel() }
-func (u *desktopUpdater) automatic() {
+func readUpdateCache(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(b)) > limit {
+		return nil, errors.New("update cache too large")
+	}
+	return b, err
+}
+func (u *desktopUpdater) loadUpdateCache() {
+	u.cacheOnce.Do(func() {
+		var saved struct {
+			LastCheck int64            `json:"last_check"`
+			Manifest  *desktopManifest `json:"manifest"`
+		}
+		if b, err := readUpdateCache(u.stateFile, 1024*1024); err == nil {
+			_ = json.Unmarshal(b, &saved)
+		}
+		if b, err := readUpdateCache(u.stateFile+".notified", 64); err == nil {
+			_ = json.Unmarshal(b, &u.notifiedCode)
+		}
+		if saved.LastCheck > 0 {
+			u.lastAttempt = time.Unix(saved.LastCheck, 0)
+		}
+		if saved.Manifest != nil && validateDesktopManifest(*saved.Manifest) == nil {
+			u.applyManifest(*saved.Manifest)
+		}
+	})
+}
+func (u *desktopUpdater) automatic() { u.checkWithPolicy(true) }
+func (u *desktopUpdater) check()     { u.checkWithPolicy(false) }
+func (u *desktopUpdater) markNotified(code int) {
+	u.loadUpdateCache()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if code <= u.currentCode || u.target == nil || u.target.Code != code || u.notifiedCode >= code {
+		return
+	}
+	u.notifiedCode = code
+	u.status.Notified = true
+	b, _ := json.Marshal(code)
+	_ = os.MkdirAll(filepath.Dir(u.stateFile), 0700)
+	_ = os.WriteFile(u.stateFile+".notified", b, 0600)
+}
+func (u *desktopUpdater) checkWithPolicy(automatic bool) {
 	if !u.snapshot().Supported {
 		return
 	}
-	var saved struct {
-		LastCheck int64            `json:"last_check"`
-		Manifest  *desktopManifest `json:"manifest"`
-	}
-	if b, err := os.ReadFile(u.stateFile); err == nil {
-		_ = json.Unmarshal(b, &saved)
-	}
-	elapsed := time.Now().Unix() - saved.LastCheck
-	if saved.LastCheck > 0 && elapsed >= 0 && elapsed < 86400 && saved.Manifest != nil && validateDesktopManifest(*saved.Manifest) == nil {
-		u.applyManifest(*saved.Manifest)
-		return
-	}
-	u.check()
-}
-func (u *desktopUpdater) check() {
+	u.loadUpdateCache()
 	u.mu.Lock()
-	if !u.status.Supported || u.busy {
+	now := time.Now()
+	elapsed := now.Sub(u.lastAttempt)
+	if u.busy || u.ctx.Err() != nil || automatic && !u.lastAttempt.IsZero() && elapsed >= 0 && elapsed < desktopCheckInterval {
 		u.mu.Unlock()
 		return
 	}
+	u.lastAttempt = now
 	u.busy = true
 	u.status.State = "checking"
 	u.status.Message = "正在检查新版本…"
+	minExpectedCode := u.currentCode
+	if u.target != nil && u.target.Code > minExpectedCode {
+		minExpectedCode = u.target.Code
+	}
 	u.mu.Unlock()
 	go func() {
 		defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
@@ -149,15 +197,24 @@ func (u *desktopUpdater) check() {
 			if err = json.Unmarshal(b, &manifest); err != nil {
 				return err
 			}
-			return validateDesktopManifest(manifest)
+			if err = validateDesktopManifest(manifest); err != nil {
+				return err
+			}
+			if manifest.Code < minExpectedCode {
+				return errors.New("stale update catalog")
+			}
+			return nil
 		})
+		// A failed refresh must not erase a previously validated update or
+		// cause repeated automatic requests. Manual retries remain available.
 		if err != nil {
-			u.fail("检查更新失败，请稍后重试。", false)
-			return
+			u.fail("检查更新失败，请稍后重试。", true)
+		} else {
+			u.applyManifest(manifest)
 		}
-		u.applyManifest(manifest)
-		// Only successful checks consume the daily automatic check. Manual retries remain available.
-		b, _ := json.Marshal(map[string]interface{}{"last_check": time.Now().Unix(), "manifest": manifest})
+		u.mu.Lock()
+		b, _ := json.Marshal(map[string]interface{}{"last_check": now.Unix(), "manifest": u.target})
+		u.mu.Unlock()
 		_ = os.MkdirAll(filepath.Dir(u.stateFile), 0700)
 		_ = os.WriteFile(u.stateFile, b, 0600)
 	}()
@@ -172,6 +229,8 @@ func (u *desktopUpdater) applyManifest(manifest desktopManifest) {
 	u.target = &manifest
 	u.status.LatestVersion = manifest.Version
 	u.status.LatestCode = manifest.Code
+	u.status.UpdateAvailable = manifest.Code > u.currentCode
+	u.status.Notified = u.notifiedCode >= manifest.Code
 	u.status.Notes = manifest.Notes
 	u.status.File = ""
 	u.status.Downloaded = 0
@@ -257,6 +316,8 @@ func (u *desktopUpdater) fail(message string, keepTarget bool) {
 	if !keepTarget {
 		u.target = nil
 		u.status.LatestCode = 0
+		u.status.UpdateAvailable = false
+		u.status.Notified = false
 		u.status.LatestVersion = ""
 		u.status.Notes = ""
 	}

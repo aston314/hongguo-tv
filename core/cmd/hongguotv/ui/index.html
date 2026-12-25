@@ -97,7 +97,7 @@
       </div>
       <div class="sidebar-bottom">
         <button class="side-item side-item-secondary" data-page="account" data-focus="sidebar-account" aria-label="我的" data-i18n-aria-label="nav.account"><svg class="side-icon"><use href="#icon-user" xlink:href="#icon-user"></use></svg><span data-i18n="nav.account">我的</span></button>
-        <button class="side-item side-item-secondary" data-page="settings" data-focus="sidebar-settings" aria-label="设置" data-i18n-aria-label="nav.settings"><svg class="side-icon"><use href="#icon-settings" xlink:href="#icon-settings"></use></svg><span data-i18n="nav.settings">设置</span><span class="side-notification-dot is-hidden" id="announcement-sidebar-badge" aria-hidden="true"></span></button>
+        <button class="side-item side-item-secondary" data-page="settings" data-focus="sidebar-settings" aria-label="设置" data-i18n-aria-label="nav.settings"><svg class="side-icon"><use href="#icon-settings" xlink:href="#icon-settings"></use></svg><span data-i18n="nav.settings">设置</span><span class="side-notification-dot is-hidden" id="announcement-sidebar-badge" aria-hidden="true"></span><svg class="update-available-badge is-hidden" id="update-sidebar-badge" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg></button>
       </div>
     </aside>
     <div class="watching-return-tooltip is-hidden" id="watching-return-tooltip" role="tooltip"><span class="watching-return-kicker" data-i18n="watching.continue">继续观看</span><strong id="watching-return-tooltip-title"></strong><span class="watching-return-meta" id="watching-return-tooltip-meta"></span></div>
@@ -394,7 +394,7 @@
             <button type="button" class="settings-category" data-settings-category="interface" aria-controls="settings-content" aria-pressed="true" data-focus="settings-category-interface" data-i18n="settings.categoryInterface">界面与导航</button>
             <button type="button" class="settings-category" data-settings-category="playback" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-playback" data-i18n="settings.categoryPlayback">播放</button>
             <button type="button" class="settings-category" data-settings-category="danmaku" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-danmaku" data-i18n="settings.categoryDanmaku">弹幕</button>
-            <button type="button" class="settings-category" data-settings-category="system" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-system"><span data-i18n="settings.categorySystem">系统与诊断</span><span id="settings-announcement-badge" class="settings-category-dot is-hidden" aria-hidden="true"></span></button>
+            <button type="button" class="settings-category" data-settings-category="system" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-system"><span data-i18n="settings.categorySystem">系统与诊断</span><span id="settings-announcement-badge" class="settings-category-dot is-hidden" aria-hidden="true"></span><svg class="update-available-badge is-hidden" id="update-system-badge" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg></button>
           </nav>
           <div class="settings-content" id="settings-content">
         <section class="settings-card app-update-card is-hidden" id="system-announcements-card" data-settings-group="system" aria-live="polite">
@@ -515,7 +515,7 @@
         <div class="settings-card app-update-card" id="app-update-card" data-settings-group="system">
           <h2 data-i18n="settings.updates">版本更新</h2>
           <p><span data-i18n="settings.currentVersion">当前版本 </span><strong id="app-current-version" data-i18n="ui.readingVersion">读取中…</strong></p>
-          <p id="app-update-state" role="status" aria-live="polite" data-i18n="ui.updateDefault">启动后每天自动检查一次，播放时不打扰。</p>
+          <p id="app-update-state" role="status" aria-live="polite" data-i18n="ui.updateDefault">启动后每小时自动检查一次，播放时不打扰。</p>
           <div class="app-update-actions"><button class="app-update-action account-action" id="app-check-update" data-focus="app-check-update" data-i18n="settings.checkUpdates">检查更新</button><button class="app-update-action account-action is-hidden" id="desktop-download-update" data-focus="desktop-download-update" data-i18n="ui.downloadZip">下载更新 ZIP</button><button class="app-update-action account-action is-hidden" id="desktop-open-update-folder" data-focus="desktop-open-update-folder" data-i18n="settings.openFolder">打开所在文件夹</button><button class="app-update-action account-action is-hidden" id="app-open-licenses" data-focus="app-open-licenses" data-i18n="settings.licenses">开源许可</button></div>
           <pre id="desktop-update-notes" class="desktop-update-notes is-hidden"></pre>
         </div>

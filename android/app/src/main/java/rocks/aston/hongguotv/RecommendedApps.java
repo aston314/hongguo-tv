@@ -91,7 +91,7 @@ final class RecommendedApps {
         for (RecommendedAppPolicy.App app : RecommendedAppPolicy.APPS) {
             Entry e = new Entry(app, directory); entries.put(app.id, e);
             e.partial.delete();
-            if (System.currentTimeMillis() - e.apk.lastModified() > UpdatePolicy.CHECK_INTERVAL) e.apk.delete();
+            if (System.currentTimeMillis() - e.apk.lastModified() > UpdatePolicy.APK_RETENTION) e.apk.delete();
         }
         ContextCompat.registerReceiver(activity, resultReceiver, new IntentFilter(RecommendedAppInstallReceiver.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED);
         publish();

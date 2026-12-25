@@ -50,12 +50,13 @@ async function run() {
   var f = fixture(), b = f.bridge();
   assert.strictEqual(b.download, undefined); assert.strictEqual(b.install, undefined);
   await b.automatic(); await b.automatic(); await f.bridge().automatic();
-  assert.strictEqual(f.calls(), 1, 'automatic check persists its daily limit across restarts');
+  assert.strictEqual(f.calls(), 1, 'automatic check persists its hourly limit across restarts');
   assert.strictEqual(JSON.parse(b.getStatus()).state, 'available');
   assert.strictEqual(JSON.parse(b.getStatus()).prompt_allowed, false);
   b.setPromptAllowed(true); assert.strictEqual(JSON.parse(b.getStatus()).prompt_allowed, true);
   b.markNotified('0.2.118'); assert.strictEqual(JSON.parse(f.bridge().getStatus()).notified, true);
-  f.advance(86400000); await b.automatic(); assert.strictEqual(f.calls(), 2);
+  f.advance(3599999); await b.automatic(); assert.strictEqual(f.calls(), 1);
+  f.advance(1); await b.automatic(); assert.strictEqual(f.calls(), 2);
   await b.check(); assert.strictEqual(f.calls(), 3, 'manual retry remains available within a day');
   f.fail(true); await b.check();
   assert.strictEqual(JSON.parse(b.getStatus()).state, 'error');
@@ -84,6 +85,6 @@ async function run() {
   };
   try { assert.strictEqual((await createChecker().check()).version_name, '0.2.118'); assert.strictEqual(seen, 3); }
   finally { https.get = original; }
-  console.log('webOS update catalog, bounded transport, daily/manual checks, failure and notification persistence: PASS');
+  console.log('webOS update catalog, bounded transport, hourly/manual checks, failure and notification persistence: PASS');
 }
 run().catch(function (error) { console.error(error.stack || error); process.exitCode = 1; });

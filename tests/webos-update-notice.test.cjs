@@ -14,7 +14,7 @@ test('the real settings renderer defers notice during playback, preserves focus,
   const field={id:'app-check-update'};
   const notes={textContent:'',classList:{toggle(){},add(){}},setAttribute(){}};
   const context=vm.createContext({webosShell:true,window:{HongguoTVUpdates:bridge},document:{activeElement:field,getElementById:()=>notes},
-    canShowAppUpdate:()=>allowed,showNotice:()=>{noticeCount++},uiText:(_k,fallback,params)=>fallback.replace('{version}',params?.version||'')});
+    webosUpdateNotifiedVersion:'',showAppUpdateDialog:()=>{if(!allowed)return false;noticeCount++;return true},uiText:(_k,fallback,params)=>fallback.replace('{version}',params?.version||'')});
   const controller=updates({bridge,canPrompt:()=>allowed,render:data=>{context.data=data;vm.runInContext(body,context)}});
   await bridge.check();controller.refresh();controller.refresh();
   assert.equal(noticeCount,0);assert.equal(context.document.activeElement,field);

@@ -50,7 +50,9 @@ public class UpdatePolicyTest {
         assertTrue(UpdatePolicy.automaticCheckDue(100, 0));
         assertFalse(UpdatePolicy.automaticCheckDue(1000, 100));
         assertTrue(UpdatePolicy.automaticCheckDue(1000, 2000));
-        assertTrue(UpdatePolicy.automaticCheckDue(100 + UpdatePolicy.CHECK_INTERVAL, 100));
+        assertFalse(UpdatePolicy.automaticCheckDue(100 + 3599999, 100));
+        assertTrue(UpdatePolicy.automaticCheckDue(100 + 3600000, 100));
+        assertEquals(86400000L, UpdatePolicy.APK_RETENTION);
     }
     @Test public void builtInMirrorsAlwaysEndWithDirectSource() {
         assertArrayEquals(new String[]{

@@ -155,7 +155,7 @@
   function createUpdateBridge(win, config) {
     var linux = config.platform === 'linux';
     var status = { supported: config.platform !== 'preview' && !linux, desktop: true, state: linux ? 'unsupported' : 'idle', current_version: config.version,
-      message: linux ? t('ui.linuxManualUpdate', 'Linux 实验版请下载新版 AppImage 后手动替换。') : t('ui.updateDaily', '每天自动检查一次；下载 ZIP 后请自行解压替换。') };
+      message: linux ? t('ui.linuxManualUpdate', 'Linux 实验版请下载新版 AppImage 后手动替换。') : t('ui.updateDaily', '每小时自动检查一次；下载 ZIP 后请自行解压替换。') };
     var pending = false, allowed = false;
     function app() { return win.go && win.go.main && win.go.main.desktopApp; }
     function poll() {
@@ -167,14 +167,16 @@
         status = next;
       }).catch(function () { status.message = t('ui.updateUnavailable', '更新状态暂时不可用，请稍后重试。'); }).then(function () { pending = false; });
     }
-    function invoke(method) {
-      var bridge = app(); if (!bridge) return;
-      Promise.resolve(bridge[method]()).then(poll).catch(function () { status.message = t('ui.updateFailed', '更新操作未能完成，请重试。'); });
+    function invoke(method, arg) {
+      var bridge = app(); if (!bridge || typeof bridge[method] !== 'function') return;
+      Promise.resolve(arg === undefined ? bridge[method]() : bridge[method](arg)).then(poll).catch(function () { status.message = t('ui.updateFailed', '更新操作未能完成，请重试。'); });
     }
     return {
       getStatus: function () { poll(); return JSON.stringify(status); },
       setPromptAllowed: function (value) { allowed = !!value; status.prompt_allowed = allowed; },
       check: function () { invoke('CheckUpdate'); },
+      automatic: function () { if (!linux) invoke('AutomaticCheckUpdate'); },
+      markNotified: function (code) { invoke('MarkUpdateNotified', code); },
       download: function () { invoke('DownloadUpdate'); },
       openFolder: function () { invoke('OpenUpdateFolder'); }
     };

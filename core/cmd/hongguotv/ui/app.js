@@ -3817,7 +3817,7 @@
   }
   function canShowAppUpdate() {
     var current = document.activeElement;
-    return !applicationInBackground && !applicationHidden() && pageMode() !== 'apps' && !isPlaybackPage() && !supportModalOpen && !detailModalOpen && !(typeof actorWorksOpen !== 'undefined' && actorWorksOpen) && !discussionOpen && !confirmOpen && !playerOptionsOpen && !accountBusy && !accountKeypadOpen() && !(current && /INPUT|TEXTAREA/.test(current.tagName));
+    return !applicationInBackground && !applicationHidden() && pageMode() !== 'apps' && !isPlaybackPage() && !supportModalOpen && !coreConnectionModalOpen && !scanModalOpen() && !accountCountryModalOpen && !rankFilterOpen && !detailCastOpen && !(typeof aiSearchModalOpen === "function" && aiSearchModalOpen()) && !detailModalOpen && !(typeof actorWorksOpen !== 'undefined' && actorWorksOpen) && !discussionOpen && !confirmOpen && !playerOptionsOpen && !accountBusy && !accountKeypadOpen() && !(current && /INPUT|TEXTAREA/.test(current.tagName));
   }
   // Old native IME callbacks are irrelevant to the app-owned numeric keypad.
   function openHomeProgram(program) {
@@ -9083,7 +9083,8 @@
     } else if (item.dataset.page === 'settings') {
       mainSurface.classList.add('has-workspace');
       settingsPage.classList.remove('is-hidden');
-      appUpdates.refresh();
+      // The existing status poll refreshes the update UI after page navigation
+      // has settled; a synchronous popup here could lose its default focus.
       if (playbackRepair) playbackRepair.refresh().catch(function () {});
       if (announcements) announcements.refresh();
     } else if (item.dataset.page === 'support') {
@@ -10215,7 +10216,7 @@
       window.setTimeout(function () { window.location.reload(); }, 0);
     });
   });
-  var desktopUpdateNotifiedCode = 0;
+  var desktopUpdateNotifiedCode = 0, webosUpdateNotifiedVersion = "";
   var recommendedApps = window.HongguoRecommendedAppsUI.create({
     android: androidShell && !desktopShell && !webosShell,
     bridge: window.HongguoRecommendedApps,
@@ -10319,14 +10320,50 @@
   window.addEventListener('pagehide', playbackRepair.destroy);
   playbackRepair.refresh().catch(function () {});
 
+  function showAppUpdateDialog(data) {
+    if (!canShowAppUpdate()) return false;
+    var version = String(data.latest_version || '');
+    if (!version) return false;
+    ++confirmationGeneration;
+    confirmOpen = true;
+    confirmReturnFocus = document.activeElement;
+    confirmAfterClose = null;
+    document.getElementById('confirm-title').textContent = uiText('ui.updateFound', '发现新版本 {version}', { version: version });
+    // Bound the preview; the full release notes remain in System & Diagnostics.
+    var notes = String(data.release_notes || '').replace(/\s+/g, ' ').trim();
+    var preview = notes.length > 144 ? notes.slice(0, 144) + '…' : notes;
+    document.getElementById('confirm-copy').textContent = preview || uiText('ui.updateDetailsHint', '可在设置中查看完整更新说明。');
+    var accept = document.getElementById('confirm-accept');
+    accept.classList.remove('confirm-danger'); accept.classList.add('confirm-reserve');
+    setActionButton(accept, uiText('ui.updateDetails', '查看更新'), 'icon-info', 'ui.updateDetails');
+    setActionButton(document.getElementById('confirm-cancel'), uiText('content.later', '稍后'), 'icon-close', 'content.later');
+    confirmOperation = function () {
+      confirmAfterClose = function () {
+        var settings = document.querySelector('.side-item[data-page="settings"]');
+        if (pageMode() !== 'settings') activatePage(settings);
+        if (settingsNavigation) settingsNavigation.select('system');
+        goFocus(document.getElementById('app-check-update'));
+      };
+      return Promise.resolve(true);
+    };
+    document.getElementById('confirm-modal').classList.remove('is-hidden');
+    document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
+    goFocus(document.getElementById('confirm-cancel'));
+    return true;
+  }
+
   var appUpdates = window.HongguoAppUpdates.create({
     bridge: window.HongguoTVUpdates,
     canPrompt: canShowAppUpdate,
+    foreground: function () { return !applicationInBackground && !applicationHidden(); },
     render: function (data) {
+      var updateAvailable = !!(data.supported && data.update_available);
+      document.getElementById("update-sidebar-badge").classList.toggle("is-hidden", !updateAvailable);
+      document.getElementById("update-system-badge").classList.toggle("is-hidden", !updateAvailable);
       var current = document.getElementById('app-current-version');
       if (data.current_version) current.textContent = data.current_version + (data.edition ? ' · ' + data.edition : '');
       else if (data.state === 'browser') current.textContent = uiText('ui.browserPreview', '网页预览');
-      document.getElementById('app-update-state').textContent = data.message || uiText('ui.updateDefault', '启动后每天自动检查一次，播放时不打扰。');
+      document.getElementById('app-update-state').textContent = data.message || uiText('ui.updateDefault', '启动后每小时自动检查一次，播放时不打扰。');
       var check = document.getElementById('app-check-update');
       // Keep the active TV focus node alive while native checking/download runs.
       check.disabled = !data.supported;
@@ -10341,8 +10378,8 @@
         webosNotes.setAttribute('aria-label', uiText('ui.webosUpdateDetails', '更新说明与手动安装方法'));
         var webosNotesText = data.latest_version ? uiText('ui.releaseVersion', '版本 {version}', { version: data.latest_version }) + '\n\n' + uiText('ui.webosInstallGuide', '请在电脑上打开以下发布页面，下载 IPK 后使用 webOS Dev Manager 手动安装：') + '\n' + data.release_url + '\n\n' + data.release_notes : '';
         if (webosNotes.textContent !== webosNotesText) webosNotes.textContent = webosNotesText;
-        if (data.state === 'available' && data.prompt_allowed && !data.notified && canShowAppUpdate()) {
-          showNotice(uiText('ui.webosUpdateNotice', '发现 webOS 新版本 {version}，可在设置中查看安装说明。', { version: data.latest_version }));
+        if (data.state === 'available' && !data.notified && data.latest_version !== webosUpdateNotifiedVersion && showAppUpdateDialog(data)) {
+          webosUpdateNotifiedVersion = data.latest_version;
           window.HongguoTVUpdates.markNotified(data.latest_version);
         }
       }
@@ -10359,9 +10396,9 @@
         var notes = document.getElementById('desktop-update-notes');
         notes.classList.toggle('is-hidden', !data.release_notes);
         notes.textContent = data.release_notes ? uiText('ui.releaseVersion', '版本 {version}', { version: data.latest_version }) + '\n' + data.release_notes : '';
-        if (data.state === 'available' && data.latest_code > desktopUpdateNotifiedCode && data.prompt_allowed && canShowAppUpdate()) {
+        if (data.state === 'available' && !data.notified && data.latest_code > desktopUpdateNotifiedCode && showAppUpdateDialog(data)) {
           desktopUpdateNotifiedCode = data.latest_code;
-          showNotice(uiText('ui.newVersionNotice', '发现新版本 {version}，可在设置中下载更新。', { version: data.latest_version }));
+          window.HongguoTVUpdates.markNotified(data.latest_code);
         }
       }
     }

@@ -53,6 +53,14 @@ button:focus { outline: none; }
 .app-shell.sidebar-icons .watching-return { justify-content: center; padding: 7px; }
 .app-shell.sidebar-icons .watching-return-copy { display: none; }
 @media (max-height: 560px) { .watching-return-wrap { padding-top: 6px; } .watching-return { padding: 7px; } .watching-return-poster { height: 46px; } .app-shell.has-watching-return .side-nav { gap: 3px; padding-top: 4px; padding-bottom: 4px; } }
+/* Absolute badges do not move the label or add a remote focus target.
+   The existing announcement dot deliberately occupies a separate corner. */
+.update-available-badge { position: absolute; right: 6px; bottom: 4px; width: 16px; height: 16px; padding: 2px; color: #fff; background: #f35d7b; border-radius: 50%; pointer-events: none; }
+.side-item > .update-available-badge { top: 50%; bottom: auto; margin-top: -8px; right: 30px; }
+.side-item > .side-notification-dot.is-hidden + .update-available-badge { right: 10px; }
+.app-shell.sidebar-icons .side-item > .update-available-badge,
+.app-shell.sidebar-icons .side-item > .side-notification-dot.is-hidden + .update-available-badge { top: auto; right: auto; left: calc(50% + 10px); bottom: 4px; margin-top: 0; }
+.settings-category > .update-available-badge { right: 6px; bottom: 5px; }
 .side-notification-dot { display: block; flex: 0 0 9px; width: 9px; height: 9px; margin-left: auto; border-radius: 50%; background: #f35d7b; box-shadow: 0 0 0 2px #15151c; }
 
 /* Both rail widths are fixed preferences; focus never changes the layout. */
@@ -786,7 +794,7 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .confirm-modal { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; padding: 28px; background: rgba(0,0,0,.76); }
 .confirm-dialog { width: 90%; max-width: 540px; padding: 30px; background: #22232c; border: 1px solid #454652; border-radius: 17px; }
 .confirm-dialog h2 { margin: 0 0 14px; font-size: 26px; }
-.confirm-dialog p { color: #a9a9b3; line-height: 1.7; }
+.confirm-dialog p { color: #a9a9b3; line-height: 1.7; overflow-wrap: break-word; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 14px; margin-top: 26px; }
 .confirm-button { min-width: 100px; min-height: 46px; padding: 0 22px; background: #3a3b47; border-radius: 1rem; }
 .confirm-danger { background: #9c354e; }
