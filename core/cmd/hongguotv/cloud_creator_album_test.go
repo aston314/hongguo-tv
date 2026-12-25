@@ -168,7 +168,7 @@ func TestCloudCreatorAlbumSyncPreservesMembershipProgressAndDetailRoute(t *testi
 				t.Fatal(err)
 			}
 			m.synchronize(context.Background())
-			if uploads != 3 || m.status().Sync.Pending != 0 || m.status().Sync.Error != "" {
+			if uploads != 3 || m.status().Sync.Pending != 1 || m.librarySnapshot().Cloud.Pending[0].AcceptedAt <= 0 || m.status().Sync.Error != "" {
 				t.Fatal("album prevented progress or favorite upload")
 			}
 			for _, entry := range m.librarySnapshot().Entries {

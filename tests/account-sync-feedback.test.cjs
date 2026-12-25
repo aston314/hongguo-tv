@@ -252,3 +252,18 @@ test('signed-out requests are blocked and other account requests keep their exis
   await pending;
   assert.equal(f.nodes['account-sync'].disabled, true);
 });
+
+test('accepted cloud progress awaiting readback never claims completed sync', () => {
+  const f = fixture(), c = f.context;
+  const data = status('pending');
+  data.sync.pending = 2; data.sync.awaiting_confirmation = 2;
+  c.acceptAccountStatus(data);
+  assert.equal(f.nodes['account-sync-state'].textContent, '云端待确认');
+  assert.match(f.nodes['account-sync-detail'].textContent, /2 项观看进度已上传，等待云端读回确认/);
+  data.sync.pending = 3;
+  c.acceptAccountStatus(data);
+  assert.equal(f.nodes['account-sync-state'].textContent, '等待同步');
+  assert.match(f.nodes['account-sync-detail'].textContent, /3 项记录待同步/);
+  c.acceptAccountStatus(status('idle',2000));
+  assert.equal(f.nodes['account-sync-state'].textContent, '已同步');
+});

@@ -1230,6 +1230,8 @@
   "ui.syncIncomplete": "同步暫未完成",
   "ui.synced": "已同步",
   "ui.notSynced": "尚未同步",
+    "ui.cloudConfirmationPending": "雲端待確認",
+    "ui.awaitingCloudConfirmation": " 其中 {value} 項觀看進度已上傳，等待雲端讀回確認。",
   "ui.pendingRecords": "{value} 項記錄待同步。",
   "ui.autoSync": "收藏、點贊與觀看進度會自動同步。",
   "ui.lastSync": " 最近同步：{value}",

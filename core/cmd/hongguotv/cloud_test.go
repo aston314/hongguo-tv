@@ -558,15 +558,36 @@ func TestCloudEmptySnapshotKeepsPendingLocalProgress(t *testing.T) {
 	}
 }
 
-func TestCloudEmptyHistoryAfterAcknowledgedUploadKeepsPlayback(t *testing.T) {
+func TestCloudAcknowledgedUploadNeedsReadbackAndRetriesWithoutLosingPlayback(t *testing.T) {
 	var uploads atomic.Int32
+	var visible atomic.Bool
+	var historyRow atomic.Value
 	m := loggedFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/reading/bookapi/read_history/list/v":
-			ioJSON(w, `{"code":0,"data":{"data_list":[],"has_more":false}}`)
+			rows := []any{}
+			if visible.Load() {
+				rows = append(rows, historyRow.Load())
+			}
+			writeJSON(w, 200, map[string]any{"code": 0, "data": map[string]any{"data_list": rows, "has_more": false}})
 		case "/reading/bookapi/bookshelf/video/list/v":
 			ioJSON(w, `{"code":0,"data":{"video_shelf_info":[]}}`)
-		case "/reading/bookapi/read_history/update/v", "/reading/bookapi/read_progress/upload/v":
+		case "/reading/bookapi/read_progress/get/v":
+			ioJSON(w, `{"code":0,"video_data":[]}`)
+		case "/reading/bookapi/read_history/update/v":
+			uploads.Add(1)
+			var body map[string]any
+			dec := json.NewDecoder(r.Body)
+			dec.UseNumber()
+			if err := dec.Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			row := body["update_datas"].([]any)[0].(map[string]any)
+			row["book_name"] = "刚看过的剧"
+			historyRow.Store(row)
+			ioJSON(w, `{"code":0}`)
+		case "/reading/bookapi/read_progress/upload/v":
 			uploads.Add(1)
 			ioJSON(w, `{"code":0}`)
 		default:
@@ -580,12 +601,93 @@ func TestCloudEmptyHistoryAfterAcknowledgedUploadKeepsPlayback(t *testing.T) {
 	for round := 0; round < 3; round++ {
 		m.synchronize(context.Background())
 		snapshot, status := m.librarySnapshot(), m.status().Sync
-		if len(snapshot.Entries) != 1 || snapshot.Entries[0].Episode != 3 || snapshot.Entries[0].Position != 15 || snapshot.Entries[0].LastPlayedAt == 0 || status.Pending != 0 || status.Error != "" {
-			t.Fatalf("round %d erased acknowledged playback: snapshot=%+v status=%+v", round, snapshot, status)
+		if len(snapshot.Entries) != 1 || snapshot.Entries[0].Episode != 3 || snapshot.Entries[0].Position != 15 ||
+			snapshot.Entries[0].LastPlayedAt == 0 || status.Pending != 1 || status.AwaitingConfirmation != 1 || snapshot.Cloud.Pending[0].AcceptedAt <= 0 || status.Error != "" {
+			t.Fatalf("round %d unconfirmed progress was lost or falsely acknowledged: status=%+v", round, status)
 		}
 	}
 	if uploads.Load() != 2 {
-		t.Fatalf("acknowledged progress was unnecessarily re-uploaded: %d", uploads.Load())
+		t.Fatalf("confirmation wait repeated uploads: %d", uploads.Load())
+	}
+	reloaded, err := newAccountManager(m.dir, m.guest, nil)
+	if err != nil || reloaded.status().Sync.Pending != 1 {
+		t.Fatal("accepted but unconfirmed progress not persisted", err)
+	}
+	seq := m.librarySnapshot().Cloud.Pending[0].Sequence
+	if _, err := m.store.recordCloudProgressAttempt(seq, time.Now().Add(-cloudProgressConfirmDelay-time.Second).UnixMilli(), true); err != nil {
+		t.Fatal(err)
+	}
+	m.synchronize(context.Background())
+	if uploads.Load() != 4 || m.status().Sync.Pending != 1 {
+		t.Fatal("older unconfirmed write should get one throttled retry")
+	}
+	visible.Store(true)
+	m.synchronize(context.Background())
+	if uploads.Load() != 4 || m.status().Sync.Pending != 0 || m.status().Sync.Error != "" || m.librarySnapshot().Entries[0].Position != 15 {
+		t.Fatal("real history readback did not confirm the exact progress")
+	}
+}
+
+func TestCloudReadbackDoesNotTrustLocalFallbackOrSummaryAndKeepsNewerRemote(t *testing.T) {
+	s, _ := newLibraryStore(t.TempDir())
+	s.data.OwnerID = "123456789"
+	d := Drama{SeriesID: fixtureSeries, Title: "test"}
+	if _, err := s.apply(LibraryChange{Action: "progress", Drama: d, Episode: 2, VideoID: fixtureVideo, Position: 18, Duration: 90}); err != nil {
+		t.Fatal(err)
+	}
+	op := s.snapshot().Cloud.Pending[0]
+	if _, err := s.recordCloudProgressAttempt(op.Sequence, time.Now().UnixMilli(), true); err != nil {
+		t.Fatal(err)
+	}
+	local := op.Entry
+	summary := local
+	summary.LastPlayedAt += 5000 // summary timestamp alone is not position readback
+	stale := local
+	stale.LastPlayedAt -= 5000
+	stale.Position = 3
+	snap := cloudLibrarySnapshot{Entries: []LibraryEntry{summary}, HistoryIDs: map[string]bool{fixtureSeries: true}, HistoryProgress: map[string]LibraryEntry{fixtureSeries: stale}, CompletenessKnown: true, HistoryComplete: true}
+	if err := s.mergeCloudSnapshot(snap, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.snapshot().Cloud.Pending) != 1 || s.snapshot().Entries[0].Position != 18 {
+		t.Fatal("stale history or summary falsely confirmed position")
+	}
+	delete(snap.HistoryProgress, fixtureSeries) // local fallback is not observation
+	if err := s.mergeCloudSnapshot(snap, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.snapshot().Cloud.Pending) != 1 {
+		t.Fatal("local fallback falsely confirmed position")
+	}
+	newer := local
+	newer.LastPlayedAt += 5000
+	newer.Position = 27
+	snap.Entries = []LibraryEntry{newer}
+	snap.HistoryProgress[fixtureSeries] = newer
+	if err := s.mergeCloudSnapshot(snap, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.snapshot().Cloud.Pending) != 0 || s.snapshot().Entries[0].Position != 27 {
+		t.Fatal("newer authoritative cloud history should win")
+	}
+}
+
+func TestLocalHistoryRemovalCancelsUnconfirmedProgressWithoutCloudDelete(t *testing.T) {
+	s, _ := newLibraryStore(t.TempDir())
+	s.data.OwnerID = "123456789"
+	if _, err := s.apply(LibraryChange{Action: "progress", Drama: Drama{SeriesID: fixtureSeries, Title: "test"}, Episode: 2, VideoID: fixtureVideo, Position: 18}); err != nil {
+		t.Fatal(err)
+	}
+	op := s.snapshot().Cloud.Pending[0]
+	if _, err := s.recordCloudProgressAttempt(op.Sequence, time.Now().UnixMilli(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.apply(LibraryChange{Action: "remove", Kind: "history", SeriesID: fixtureSeries}); err != nil {
+		t.Fatal(err)
+	}
+	d := s.snapshot()
+	if len(d.Cloud.Pending) != 0 || d.Cloud.Hidden["history:"+fixtureSeries] == 0 {
+		t.Fatal("local removal queued a cloud mutation or lost local exclusion")
 	}
 }
 
@@ -628,7 +730,7 @@ func TestCloudUnavailableMetadataDoesNotBlockMembershipOrUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.synchronize(context.Background())
-	if uploads.Load() != 2 || m.status().Sync.Pending != 0 || m.status().Sync.Error != "" {
+	if uploads.Load() != 2 || m.status().Sync.Pending != 1 || m.librarySnapshot().Cloud.Pending[0].AcceptedAt <= 0 || m.status().Sync.Error != "" {
 		t.Fatal("metadata failure blocked playback upload")
 	}
 }
@@ -730,7 +832,7 @@ func TestCloudMetadataIdentityFailuresDoNotBlockSync(t *testing.T) {
 					t.Fatal(err)
 				}
 				m.synchronize(context.Background())
-				if uploads.Load()-baseline != 3 || m.status().Sync.Pending != 0 || m.status().Sync.Error != "" {
+				if uploads.Load()-baseline != 3 || m.status().Sync.Pending != 1 || m.librarySnapshot().Cloud.Pending[0].Kind != "progress" || m.librarySnapshot().Cloud.Pending[0].AcceptedAt <= 0 || m.status().Sync.Error != "" {
 					t.Fatal("invalid metadata blocked progress or favorite upload")
 				}
 				recovered.Store(true)
@@ -859,7 +961,7 @@ func TestCloudPullAndPushWireShapes(t *testing.T) {
 	}
 	m.synchronize(context.Background())
 	d = m.librarySnapshot()
-	if d.Entries[0].Episode != 8 || d.Entries[0].FavoriteAt != 0 || len(d.Cloud.Pending) != 0 {
+	if d.Entries[0].Episode != 8 || d.Entries[0].FavoriteAt != 0 || len(d.Cloud.Pending) != 1 || d.Cloud.Pending[0].Kind != "progress" || d.Cloud.Pending[0].AcceptedAt <= 0 {
 		t.Fatalf("local upload reverted: %+v", d)
 	}
 	if historyUpdates.Load() != 1 || progressUpdates.Load() != 1 || favoriteUpdates.Load() != 1 {
@@ -1018,5 +1120,58 @@ func TestCloudLocalAccountMismatchAndMissingCredentialsStopBeforeNetwork(t *test
 		if m.status().Sync.Error == "" || m.status().Sync.LastSync != 0 {
 			t.Fatal("invalid local identity accepted")
 		}
+	}
+}
+
+func TestCloudOldProgressReceiptCannotAcknowledgeReplacement(t *testing.T) {
+	s, _ := newLibraryStore(t.TempDir())
+	s.data.OwnerID = "123456789"
+	d := Drama{SeriesID: fixtureSeries, Title: "test"}
+	if _, err := s.apply(LibraryChange{Action: "progress", Drama: d, Episode: 2, VideoID: fixtureVideo, Position: 18}); err != nil {
+		t.Fatal(err)
+	}
+	old := s.snapshot().Cloud.Pending[0]
+	if _, err := s.apply(LibraryChange{Action: "progress", Drama: d, Episode: 3, VideoID: fixtureVideo, Position: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.recordCloudProgressAttempt(old.Sequence, time.Now().UnixMilli(), true); err != nil {
+		t.Fatal(err)
+	}
+	current := s.snapshot().Cloud.Pending[0]
+	if current.Sequence == old.Sequence || current.AcceptedAt != 0 || current.Entry.Episode != 3 {
+		t.Fatal("obsolete receipt changed fresh progress")
+	}
+}
+
+func TestCloudAcceptedProgressRetryBudgetDoesNotDelayFreshWrites(t *testing.T) {
+	s, _ := newLibraryStore(t.TempDir())
+	s.data.OwnerID = "123456789"
+	for i := 0; i < cloudProgressRetryBudget+2; i++ {
+		d := Drama{SeriesID: fmt.Sprintf("100000%03d", i+1), Title: "test"}
+		if _, err := s.apply(LibraryChange{Action: "progress", Drama: d, Episode: 1, VideoID: fixtureVideo, Position: 18}); err != nil {
+			t.Fatal(err)
+		}
+		ops := s.snapshot().Cloud.Pending
+		op := ops[len(ops)-1]
+		if _, err := s.recordCloudProgressAttempt(op.Sequence, time.Now().Add(-cloudProgressConfirmDelay-time.Second).UnixMilli(), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes := true
+	if _, err := s.apply(LibraryChange{Action: "favorite", Drama: Drama{SeriesID: "200000001", Title: "fresh"}, Value: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	var requests []string
+	c, closeClient := listFixtureClient(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		ioJSON(w, `{"code":0}`)
+	})
+	defer closeClient()
+	m := &accountManager{store: s}
+	if err := m.flushCloud(context.Background(), 0, s, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 1+2*cloudProgressRetryBudget || requests[0] != "/reading/bookapi/bookshelf/video/update/v" || len(s.snapshot().Cloud.Pending) != cloudProgressRetryBudget+2 {
+		t.Fatalf("fresh write blocked or retry limit exceeded: calls=%d pending=%d", len(requests), len(s.snapshot().Cloud.Pending))
 	}
 }

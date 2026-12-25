@@ -1233,6 +1233,8 @@
     'ui.syncIncomplete': '同步暂未完成',
     'ui.synced': '已同步',
     'ui.notSynced': '尚未同步',
+    "ui.cloudConfirmationPending": "云端待确认",
+    "ui.awaitingCloudConfirmation": " 其中 {value} 项观看进度已上传，等待云端读回确认。",
     'ui.pendingRecords': '{value} 项记录待同步。',
     'ui.autoSync': '收藏、点赞与观看进度会自动同步。',
     'ui.lastSync': ' 最近同步：{value}',

@@ -1230,6 +1230,8 @@
   "ui.syncIncomplete": "同期が完了していません",
   "ui.synced": "同期済み",
   "ui.notSynced": "未同期",
+    "ui.cloudConfirmationPending": "クラウド確認待ち",
+    "ui.awaitingCloudConfirmation": " そのうち{value}件の視聴進捗は送信済みで、クラウドからの確認を待っています。",
   "ui.pendingRecords": "{value}件の記録が同期待ちです。",
   "ui.autoSync": "お気に入り、いいね、視聴進捗は自動同期されます。",
   "ui.lastSync": " 最終同期：{value}",

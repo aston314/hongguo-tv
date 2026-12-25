@@ -4428,8 +4428,14 @@
     if (supportModalOpen && supportReturnFocus && supportReturnFocus.id === 'account-sms-qr' && !smsQR) closeSupportQR();
     var syncError = accountSyncRequestError || sync.error;
     var syncLabel = !logged ? uiText('ui.notLoggedInLocal', '未登录 · 记录保存在本机') : accountSyncRequestPending ? uiText('ui.syncRequesting', '正在请求同步…') : !syncActive && syncError ? uiText('ui.syncIncomplete', '同步暂未完成') : ({ queued: uiText('ui.syncPending', '等待同步'), syncing: uiText('ui.syncing', '正在同步…'), pending: uiText('ui.syncPending', '等待同步'), error: uiText('ui.syncIncomplete', '同步暂未完成'), idle: sync.last_sync ? uiText('ui.synced', '已同步') : uiText('ui.notSynced', '尚未同步') })[sync.state] || uiText('ui.syncPending', '等待同步');
+    var awaiting = Math.max(0, Math.min(Number(sync.pending) || 0, Number(sync.awaiting_confirmation) || 0));
+    if (logged && !syncActive && !syncError && sync.state === 'pending' && awaiting === Number(sync.pending) && awaiting > 0) {
+      syncLabel = uiText('ui.cloudConfirmationPending', '云端待确认');
+    }
     document.getElementById('account-sync-state').textContent = syncLabel;
-    document.getElementById('account-sync-detail').textContent = !syncActive && syncError ? localizedError(syncError, 'ui.syncIncomplete', '同步暂未完成') : (logged ? (sync.pending ? uiText('ui.pendingRecords', '{value} 项记录待同步。', { value: sync.pending }) : uiText('ui.autoSync', '收藏、点赞与观看进度会自动同步。')) + (sync.last_sync ? uiText('ui.lastSync', ' 最近同步：{value}', { value: new Date(sync.last_sync).toLocaleTimeString() }) : '') : uiText('ui.loginSyncCopy', '收藏、点赞、观看历史和播放进度会与红果账号同步。'));
+    var syncDetail = sync.pending ? uiText('ui.pendingRecords', '{value} 项记录待同步。', { value: sync.pending }) : uiText('ui.autoSync', '收藏、点赞与观看进度会自动同步。');
+    if (awaiting > 0) syncDetail += uiText('ui.awaitingCloudConfirmation', ' 其中 {value} 项观看进度已上传，等待云端读回确认。', { value: awaiting });
+    document.getElementById('account-sync-detail').textContent = !syncActive && syncError ? localizedError(syncError, 'ui.syncIncomplete', '同步暂未完成') + (awaiting > 0 ? uiText('ui.awaitingCloudConfirmation', ' 其中 {value} 项观看进度已上传，等待云端读回确认。', { value: awaiting }) : '') : (logged ? syncDetail + (sync.last_sync ? uiText('ui.lastSync', ' 最近同步：{value}', { value: new Date(sync.last_sync).toLocaleTimeString() }) : '') : uiText('ui.loginSyncCopy', '收藏、点赞、观看历史和播放进度会与红果账号同步。'));
     renderAccountQR();
     renderAccountMessages(data, canSubmitAppCode);
     document.querySelector('.side-item[data-page="account"] span:last-child').textContent = uiText('nav.account', '我的');

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -15,12 +16,17 @@ import (
 
 var errCloudMetadataIdentity = errors.New("云端详情身份不一致")
 
+const cloudProgressConfirmDelay = 90 * time.Second
+const cloudProgressRetryBudget = 10
+
 type cloudMutation struct {
-	Sequence uint64       `json:"sequence"`
-	Kind     string       `json:"kind"`
-	SeriesID string       `json:"series_id"`
-	Value    bool         `json:"value,omitempty"`
-	Entry    LibraryEntry `json:"entry"`
+	Sequence    uint64       `json:"sequence"`
+	Kind        string       `json:"kind"`
+	SeriesID    string       `json:"series_id"`
+	Value       bool         `json:"value,omitempty"`
+	Entry       LibraryEntry `json:"entry"`
+	AcceptedAt  int64        `json:"accepted_at,omitempty"`
+	AttemptedAt int64        `json:"attempted_at,omitempty"`
 }
 type cloudLibraryState struct {
 	Sequence     uint64           `json:"sequence"`
@@ -30,18 +36,21 @@ type cloudLibraryState struct {
 	GuestHistory map[string]int64 `json:"guest_history,omitempty"`
 }
 type syncStatus struct {
-	State    string `json:"state"`
-	Pending  int    `json:"pending"`
-	LastSync int64  `json:"last_sync,omitempty"`
-	Error    string `json:"error,omitempty"`
+	State                string `json:"state"`
+	Pending              int    `json:"pending"`
+	AwaitingConfirmation int    `json:"awaiting_confirmation,omitempty"`
+	LastSync             int64  `json:"last_sync,omitempty"`
+	Error                string `json:"error,omitempty"`
 }
 
 // Keep authoritative history/favorite membership separate from card data.
 // A combined entry list cannot distinguish "favorite only" from "history",
 // which allowed read_progress to recreate deleted history locally.
 type cloudLibrarySnapshot struct {
-	Entries            []LibraryEntry
-	HistoryIDs         map[string]bool
+	Entries    []LibraryEntry
+	HistoryIDs map[string]bool
+	// Only actual upstream history rows, never locally filled card/progress data.
+	HistoryProgress    map[string]LibraryEntry
 	FavoriteIDs        map[string]bool
 	HistoryDeletedIDs  map[string]bool
 	FavoriteDeletedIDs map[string]bool
@@ -166,6 +175,16 @@ func recordCloudChange(data *LibraryData, c LibraryChange, before LibraryData) e
 			}
 		}
 		trimCloudHidden(cloud)
+		if c.Kind == "history" {
+			kept := cloud.Pending[:0]
+			for _, op := range cloud.Pending {
+				if op.Kind == "progress" && (c.Action == "clear" || op.SeriesID == c.SeriesID) {
+					continue
+				}
+				kept = append(kept, op)
+			}
+			cloud.Pending = kept
+		}
 		if c.Action == "clear" || c.Kind != "favorites" {
 			return nil
 		}
@@ -236,6 +255,11 @@ func (m *accountManager) syncStatusLocked() syncStatus {
 	d := m.store.snapshot()
 	if d.Cloud != nil {
 		s.Pending = len(d.Cloud.Pending)
+		for _, op := range d.Cloud.Pending {
+			if op.Kind == "progress" && op.AcceptedAt > 0 {
+				s.AwaitingConfirmation++
+			}
+		}
 	}
 	if m.syncing {
 		s.State = "syncing"
@@ -374,6 +398,7 @@ func (s *libraryStore) markCloudSynced(stamp int64) error {
 	return s.persistLocked(d)
 }
 func (m *accountManager) flushCloud(ctx context.Context, g uint64, store *libraryStore, c *passportClient) error {
+	retries := 0
 	for i := 0; i < 2000; i++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -388,7 +413,42 @@ func (m *accountManager) flushCloud(ctx context.Context, g uint64, store *librar
 		if data.Cloud == nil || len(data.Cloud.Pending) == 0 {
 			return nil
 		}
-		op := data.Cloud.Pending[0]
+		// An affirmative upload response is not proof the remote history
+		// actually contains the updated position. Keep acknowledged progress
+		// pending until a later pull verifies it, and do not block other writes.
+		now := time.Now().UnixMilli()
+		var op cloudMutation
+		for _, candidate := range data.Cloud.Pending {
+			if candidate.Kind == "progress" && candidate.AcceptedAt > 0 {
+				last := max(candidate.AcceptedAt, candidate.AttemptedAt)
+				if op.Sequence == 0 && retries < cloudProgressRetryBudget && (now < last || now-last >= cloudProgressConfirmDelay.Milliseconds()) {
+					op = candidate
+				}
+				continue
+			}
+			// Fresh writes always precede retries of already accepted records.
+			op = candidate
+			break
+		}
+		if op.Sequence == 0 {
+			return nil
+		}
+		if op.Kind == "progress" && op.AcceptedAt > 0 {
+			m.mu.Lock()
+			if g != m.generation || m.store != store {
+				m.mu.Unlock()
+				return context.Canceled
+			}
+			current, err := store.recordCloudProgressAttempt(op.Sequence, now, false)
+			m.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			if !current {
+				continue
+			}
+			retries++
+		}
 		if err := c.uploadMutation(ctx, op); err != nil {
 			return err
 		}
@@ -397,7 +457,12 @@ func (m *accountManager) flushCloud(ctx context.Context, g uint64, store *librar
 			m.mu.Unlock()
 			return context.Canceled
 		}
-		err := store.ackCloud(op.Sequence)
+		var err error
+		if op.Kind == "progress" {
+			_, err = store.recordCloudProgressAttempt(op.Sequence, time.Now().UnixMilli(), true)
+		} else {
+			err = store.ackCloud(op.Sequence)
+		}
 		m.mu.Unlock()
 		if err != nil {
 			return err
@@ -405,6 +470,29 @@ func (m *accountManager) flushCloud(ctx context.Context, g uint64, store *librar
 	}
 	return errors.New("待同步记录较多，将在下一轮继续")
 }
+
+// Match sequence exactly; play/save and local removal during an upload must
+// never acknowledge or alter a newer mutation.
+func (s *libraryStore) recordCloudProgressAttempt(seq uint64, stamp int64, accepted bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data := cloneLibrary(s.data)
+	if data.Cloud == nil {
+		return false, nil
+	}
+	for i, op := range data.Cloud.Pending {
+		if op.Sequence != seq || op.Kind != "progress" {
+			continue
+		}
+		data.Cloud.Pending[i].AttemptedAt = stamp
+		if accepted {
+			data.Cloud.Pending[i].AcceptedAt = stamp
+		}
+		return true, s.persistLocked(data)
+	}
+	return false, nil
+}
+
 func (s *libraryStore) ackCloud(seq uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -463,6 +551,7 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 	localHistory, localFavorites := localCloudMembership(local)
 	remote := map[string]LibraryEntry{}
 	historyIDs := map[string]bool{}
+	historyProgress := map[string]LibraryEntry{}
 	favoriteIDs := map[string]bool{}
 	historyDeletedIDs := map[string]bool{}
 	favoriteDeletedIDs := map[string]bool{}
@@ -514,6 +603,15 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 					remote[id] = old
 				}
 				continue
+			}
+			// Record only explicit wire positions and valid video IDs for
+			// readback confirmation; local fallback or summary metadata must
+			// never acknowledge a pending write.
+			positionMS, positionErr := strconv.ParseFloat(asString(r["current_play_position"]), 64)
+			if validID(e.VideoID) && positionErr == nil && !math.IsNaN(positionMS) && !math.IsInf(positionMS, 0) {
+				if old, ok := historyProgress[id]; !ok || e.LastPlayedAt > old.LastPlayedAt {
+					historyProgress[id] = e
+				}
 			}
 			if old, ok := entries[id]; ok {
 				seasonIndex, multiSeason := e.Drama.SeasonIndex, e.Drama.MultiSeason
@@ -729,6 +827,7 @@ func (c *passportClient) pullLibrary(ctx context.Context, uid string, local Libr
 	return cloudLibrarySnapshot{
 		Entries:            out,
 		HistoryIDs:         historyIDs,
+		HistoryProgress:    historyProgress,
 		FavoriteIDs:        favoriteIDs,
 		HistoryDeletedIDs:  historyDeletedIDs,
 		FavoriteDeletedIDs: favoriteDeletedIDs,
@@ -826,6 +925,7 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 	snapshot := cloudLibrarySnapshot{
 		Entries:            remote,
 		HistoryIDs:         map[string]bool{},
+		HistoryProgress:    map[string]LibraryEntry{},
 		FavoriteIDs:        map[string]bool{},
 		HistoryDeletedIDs:  map[string]bool{},
 		FavoriteDeletedIDs: map[string]bool{},
@@ -837,6 +937,7 @@ func (s *libraryStore) mergeCloud(remote []LibraryEntry, stamp int64) error {
 		id := entry.Drama.SeriesID
 		if entry.LastPlayedAt > 0 {
 			snapshot.HistoryIDs[id] = true
+			snapshot.HistoryProgress[id] = entry
 		}
 		if entry.FavoriteAt > 0 {
 			snapshot.FavoriteIDs[id] = true
@@ -866,8 +967,34 @@ func (s *libraryStore) mergeCloudSnapshot(snapshot cloudLibrarySnapshot, stamp i
 	kept := d.Cloud.Pending[:0]
 	for _, p := range d.Cloud.Pending {
 		r := byID[p.SeriesID]
-		if p.Kind == "progress" && snapshot.HistoryIDs[p.SeriesID] && r.LastPlayedAt > p.Entry.LastPlayedAt && d.Cloud.Hidden["history:"+p.SeriesID] == 0 {
-			continue
+		if p.Kind == "progress" && snapshot.HistoryIDs[p.SeriesID] && d.Cloud.Hidden["history:"+p.SeriesID] == 0 {
+			if p.AcceptedAt == 0 {
+				// Existing last-write-wins policy for uploads that have not
+				// yet been accepted by the cloud.
+				if r.LastPlayedAt > p.Entry.LastPlayedAt {
+					continue
+				}
+			} else if !snapshot.HistoryDeletedIDs[p.SeriesID] {
+				observed, exists := snapshot.HistoryProgress[p.SeriesID]
+				if exists {
+					// Server timestamps/positions may be rounded to seconds.
+					// A genuinely newer history record wins; a matching recent
+					// episode, video and position confirms accepted local work.
+					newer := observed.LastPlayedAt > p.Entry.LastPlayedAt+1000
+					matching := observed.LastPlayedAt >= p.Entry.LastPlayedAt-1000 &&
+						observed.Episode == p.Entry.Episode && observed.VideoID == p.Entry.VideoID &&
+						math.Abs(observed.Position-p.Entry.Position) <= 1
+					if newer || matching {
+						continue
+					}
+				}
+				// A newer cloud episode can also be evidenced by the validated
+				// summary progress response. Never overwrite that cross-device
+				// change merely because its full history details are delayed.
+				if r.LastPlayedAt > p.Entry.LastPlayedAt+1000 && r.Episode != p.Entry.Episode {
+					continue
+				}
+			}
 		}
 		kept = append(kept, p)
 	}

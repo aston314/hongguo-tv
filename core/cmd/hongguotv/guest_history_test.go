@@ -207,8 +207,12 @@ func TestGuestHistoryCloudConflictAndUploadRetry(t *testing.T) {
 		t.Fatal("failed upload dropped pending record")
 	}
 	fail.Store(false)
-	if err := m.flushCloud(context.Background(), 0, s, c); err != nil || len(s.snapshot().Cloud.Pending) != 0 || writes.Load() != 3 {
-		t.Fatal("retry/dual ack failed", err)
+	if err := m.flushCloud(context.Background(), 0, s, c); err != nil || len(s.snapshot().Cloud.Pending) != 1 || s.snapshot().Cloud.Pending[0].AcceptedAt <= 0 || writes.Load() != 3 {
+		t.Fatal("retry/dual receipt failed", err)
+	}
+	op := s.snapshot().Cloud.Pending[0]
+	if err := s.mergeCloudSnapshot(cloudLibrarySnapshot{Entries: []LibraryEntry{op.Entry}, HistoryIDs: map[string]bool{op.SeriesID: true}, HistoryProgress: map[string]LibraryEntry{op.SeriesID: op.Entry}, CompletenessKnown: true, HistoryComplete: true}, 0); err != nil || len(s.snapshot().Cloud.Pending) != 0 {
+		t.Fatal("readback confirmation failed", err)
 	}
 }
 
