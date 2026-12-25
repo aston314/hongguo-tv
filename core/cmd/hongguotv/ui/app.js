@@ -100,7 +100,7 @@
     ,followItems: '.follow-card'
     ,followActions: '.follow-action'
     ,followNotifications: '.follow-notification-action'
-    ,followNotificationItems: '.follow-notification-play, .follow-notification-detail'
+    ,followNotificationItems: '.follow-notification-play'
     ,libraryTypeFilters: '.library-type-filter'
     ,accountCountry: '#account-country'
     ,accountCountryItems: '.account-country-item, #account-country-close'
@@ -1407,7 +1407,7 @@
     if (element.classList.contains('detail-header-action') || element.id === 'detail-close') return 'detailHeaderActions';
     if (element.classList.contains('detail-cast-item') || element.id === 'detail-cast-more') return 'detailCast';
     if (element.classList.contains('detail-cast-close') || element.classList.contains('detail-cast-modal-item')) return 'detailCastModal';
-    if (element.classList.contains('follow-notification-play') || element.classList.contains('follow-notification-detail')) return 'followNotificationItems';
+    if (element.classList.contains('follow-notification-play')) return 'followNotificationItems';
     if (element.classList.contains('follow-card')) return 'followItems';
     if (element.classList.contains('library-type-filter')) return 'libraryTypeFilters';
     if (element.classList.contains('series-row') || element.classList.contains('series-retry')) return 'seriesRows';
@@ -2034,19 +2034,14 @@
     if (zone === 'followNotifications') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? firstVisible('.follow-tab.is-active') || activeSidebar() : null);
       if (direction === 'up') return firstVisible('.follow-tab.is-active') || activeSidebar();
-      if (direction === 'down') return firstVisible('.follow-notification-play') || firstVisible('.follow-notification-detail') || current;
+      if (direction === 'down') return firstVisible('.follow-notification-play') || current;
       return null;
     }
     if (zone === 'followNotificationItems') {
-      var row = current.closest('.follow-notification-row');
-      var rowActions = row ? focusables('.follow-notification-play, .follow-notification-detail').filter(function (node) { return node.closest('.follow-notification-row') === row; }) : [];
-      if (direction === 'left' || direction === 'right') {
-        var next = rowActions.indexOf(current) + (direction === 'right' ? 1 : -1);
-        return rowActions[next] || (direction === 'left' && rowActions[0] === current ? activeSidebar() : null);
-      }
-      var actionSelector = current.classList.contains('follow-notification-play') ? '.follow-notification-play' : '.follow-notification-detail';
-      if (direction === 'up') return row && moveGrid(actionSelector, current, direction) || firstVisible('#follow-notifications-read-all') || firstVisible('.follow-tab.is-active') || activeSidebar();
-      if (direction === 'down') return row && moveGrid(actionSelector, current, direction) || current;
+      if (direction === 'left') return activeSidebar();
+      if (direction === 'up') return moveWithinZone(zone, current, direction) || firstVisible('#follow-notifications-read-all') || firstVisible('.follow-tab.is-active') || activeSidebar();
+      if (direction === 'down') return moveWithinZone(zone, current, direction) || current;
+      // Each reminder is one playback target; no empty right-action column.
       return null;
     }
     if (zone === 'followItems') {
@@ -2831,9 +2826,9 @@
     }
     followNotificationItems.slice().reverse().forEach(function (item) {
       var drama = Object.assign({}, item.drama || {}, { series_id: (item.drama && item.drama.series_id) || item.series_id, title: (item.drama && item.drama.title) || item.title });
-      var row = document.createElement('div'); row.className = 'follow-notification-row' + (item.read ? '' : ' is-unread'); row.dataset.notificationId = item.id || '';
-      var play = document.createElement('button'); play.type = 'button'; play.className = 'follow-notification-play'; play.dataset.focus = 'follow-notice-play-' + item.id;
-      setContentLabel(play, uiText('ui.playLabel', '播放：') + (drama.title || item.title || uiText('app.name', '短剧')));
+      var row = document.createElement('button'); row.type = 'button'; row.className = 'follow-notification-row follow-notification-play' + (item.read ? '' : ' is-unread'); row.dataset.notificationId = item.id || '';
+      row.dataset.focus = 'follow-notice-play-' + item.id;
+      setContentLabel(row, uiText('ui.playLabel', '播放：') + (drama.title || item.title || uiText('app.name', '短剧')));
       var image = document.createElement('img'); image.className = 'follow-notification-image'; image.alt = drama.title || uiText('app.name', '短剧'); setCover(image, drama);
       var copy = document.createElement('span'); copy.className = 'follow-notification-copy-block';
       var title = document.createElement('strong'); title.className = 'follow-notification-title'; setContentText(title, drama.title || uiText('ui.dramaUpdate', '短剧更新'));
@@ -2844,12 +2839,10 @@
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(intro); copy.appendChild(heat); copy.appendChild(message);
       var time = document.createElement('time'); time.className = 'follow-notification-time'; time.textContent = formatNotificationTime(item.created_at);
       var content = document.createElement('span'); content.className = 'follow-notification-play-content';
-      content.appendChild(image); content.appendChild(copy); content.appendChild(time); play.appendChild(content);
-      var detail = document.createElement('button'); detail.type = 'button'; detail.className = 'follow-notification-detail'; detail.dataset.focus = 'follow-notice-detail-' + item.id; detail.textContent = uiText('ui.detailButton', '详情'); detail.setAttribute('aria-label', uiText('ui.detailButton', '详情') + '：' + (drama.title || item.title || uiText('app.name', '短剧')));
-      play.addEventListener('click', function () { markNotificationRead(item.id); startPlayer(drama, play); });
-      detail.addEventListener('click', function () { markNotificationRead(item.id); openDetail(drama, undefined, detail); });
-      keepNotificationActionVisible(play); keepNotificationActionVisible(detail);
-      row.appendChild(play); row.appendChild(detail); followNotificationList.appendChild(row);
+      content.appendChild(image); content.appendChild(copy); content.appendChild(time); row.appendChild(content);
+      row.addEventListener('click', function () { markNotificationRead(item.id); startPlayer(drama, row); });
+      keepNotificationActionVisible(row);
+      followNotificationList.appendChild(row);
     });
   }
   function keepNotificationActionVisible(action) {
@@ -2866,7 +2859,7 @@
       else if (rowRect.bottom > bottom) list.scrollTop += rowRect.bottom - bottom;
     });
   }
-  function firstNotificationFocus() { return firstVisible('.follow-notification-play') || firstVisible('.follow-notification-detail') || firstVisible('#follow-notifications-read-all') || firstVisible('.follow-tab.is-active'); }
+  function firstNotificationFocus() { return firstVisible('.follow-notification-play') || firstVisible('#follow-notifications-read-all') || firstVisible('.follow-tab.is-active'); }
   function acceptNotificationData(data, showNew) {
     var notificationView = document.getElementById('follow-notification-view');
     var restoreFocus = followView === 'notifications' && notificationView && notificationView.contains(document.activeElement);
@@ -2913,15 +2906,15 @@
     }).catch(function (error) { if (generation === notificationGeneration && requestedAccount === notificationAccountKey() && followView === 'notifications') showNotice(uiText('ui.followReadFailed', '更新提醒暂时读取失败')); return false; })
       .then(function (ok) { notificationCheckBusy = false; flushNotificationPopup(); return ok; });
   }
-  function markNotificationRead(id, row) {
+  function markNotificationRead(id) {
     if (!id || !notificationAccountKey()) return;
     var generation = notificationGeneration;
     var requestedAccount = notificationAccountKey();
-    var target = row && row.dataset.focus;
-    fetchData('/api/v1/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).then(function (data) {
+    return fetchData('/api/v1/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).then(function (data) {
       if (generation !== notificationGeneration || requestedAccount !== notificationAccountKey()) return;
+      // The data refresh keeps a currently focused reminder by its key. If
+      // playback has started, don't move focus away from the player.
       acceptNotificationData(data, false);
-      if (target && followView === 'notifications') goFocus(document.querySelector('[data-focus="' + target.replace(/"/g, '') + '"]') || firstVisible('#follow-notifications-read-all'));
     }).catch(function () { if (generation === notificationGeneration && requestedAccount === notificationAccountKey()) showNotice(uiText('ui.followMarkFailed', '更新提醒暂时无法标记')); });
   }
 
@@ -6575,7 +6568,13 @@
     if (!item) item = document.querySelector('.side-item[data-page="recommend"]');
     if (item) activatePage(item, true);
     if (pageMode() === 'recommend') goFocus(firstContentFocus());
-    else if (target && document.contains(target)) goFocus(target);
+    else if (page === 'follows' && followView === 'notifications' && target && target.classList && target.classList.contains('follow-notification-play')) {
+      // Mark-read and re-entering the reminder view both rebuild its list.
+      // Resolve the stable row key after activation, rather than focusing the
+      // detached button (or sending Back to the tab instead of the clicked row).
+      var reminder = focusables('.follow-notification-play').filter(function (node) { return node.dataset.focus === target.dataset.focus; })[0];
+      goFocus(reminder || firstNotificationFocus());
+    } else if (target && document.contains(target)) goFocus(target);
     else goFocus(firstContentFocus());
   }
 
