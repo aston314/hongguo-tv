@@ -708,6 +708,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .rank-row-detail { padding: 4px 9px; color: #bdbdc7; background: transparent; }
 .rank-row-actor { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 9px; font-weight: 700; white-space: nowrap; }
 .rank-row.is-focused, .rank-row:focus:not(.pointer-focus-muted) { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 9px 25px rgba(0,0,0,.24); background: rgba(255,255,255,.05); }
+.rank-row-side .rank-row-actor { max-width: 100%; padding: 4px 5px; white-space: normal; }
 .rank-row-actor.is-focused, .rank-row-actor:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #fff; transform: scale(1.04); }
 .rank-empty, .calendar-empty { display: grid; place-items: center; min-height: 190px; color: #91929d; border: 1px dashed rgba(255,255,255,.14); border-radius: 12px; }
 
@@ -740,13 +741,15 @@ html.android-shell #playback-command-menu { display: none !important; }
 .library-heading-copy > p { margin-top: 12px; }
 .library-toolbar { display: flex; gap: 12px; }
 .library-toolbar-button { min-height: 42px; padding: 0 22px; color: #dddde6; background: #252631; border: 1px solid #454652; border-radius: 1rem; }
+/* The inner icon+label uses flex, not the button itself (legacy WebViews).
+   Its 18px icon + 6px gap replace 12px of padding on each side; the existing
+   42px minimum height, button width, colors and focus ring stay unchanged. */
+.library-toolbar .library-toolbar-button.has-icon { padding: 0 10px; }
+.action-button-content { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; vertical-align: middle; }
+.action-button-label { min-width: 0; }
+.action-button-content > svg { display: block; flex: 0 0 18px; width: 18px; height: 18px; margin-right: 6px; pointer-events: none; }
 .library-toolbar-button:disabled { opacity: .4; }
 .library-toolbar-button.is-focused, .library-toolbar-button:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; background: #f35d7b; color: #fff; }
-.history-filters { display: flex; padding: 3px; margin: 0 0 18px -3px; }
-.history-filter { display: block; flex: 0 0 auto; min-height: 46px; padding: 8px 18px; color: #d5d5df; background: #252631; border: 2px solid #3d3e49; border-radius: 11px; font-size: 18px; white-space: nowrap; }
-.history-filter + .history-filter { margin-left: 14px; }
-.history-filter.is-active { color: #f97893; background: rgba(243,93,123,.12); border-color: #f35d7b; }
-.history-filter.is-focused, .history-filter:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
 .library-count { margin-bottom: 20px; }
 .library-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 28px 20px; padding-bottom: 24px; }
 .library-tile { min-width: 0; }
@@ -863,6 +866,16 @@ html.android-shell #playback-command-menu { display: none !important; }
 .detail-progress { flex-shrink: 0; padding: 18px 24px 12px; color: #c5c5ce; font-size: 16px; line-height: 1.5; }
 .detail-retry { flex-shrink: 0; align-self: flex-start; min-height: 46px; margin: 0 24px 18px; padding: 0 24px; border-radius: 1rem; background: rgba(243,93,123,.22); }
 .modal-action.is-focused, .modal-action:focus:not(.pointer-focus-muted) { box-shadow: 0 0 0 3px #f35d7b; transform: scale(1.04); }
+.detail-episode-jumps { display: flex; flex: 0 0 auto; align-items: center; min-width: 0; padding: 0 24px 8px; }
+.detail-episode-locate, .detail-episode-range { flex: 0 0 auto; min-height: 38px; padding: 0 12px; color: #eeeef3; background: #343540; border: 1px solid #4a4b57; border-radius: 1rem; font-size: 14px; white-space: nowrap; }
+.detail-episode-locate { color: #f58ca2; margin-right: 10px; }
+.detail-episode-ranges { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 5px 4px; scrollbar-width: none; }
+.detail-episode-ranges::-webkit-scrollbar { display: none; }
+.detail-episode-range + .detail-episode-range { margin-left: 7px; }
+.detail-episode-range.is-active { color: #fff; background: rgba(243,93,123,.24); border-color: #f35d7b; }
+.detail-episode-range.is-focused, .detail-episode-range:focus:not(.pointer-focus-muted), .detail-episode-locate.is-focused, .detail-episode-locate:focus:not(.pointer-focus-muted) { outline: none; box-shadow: inset 0 0 0 3px #fff; }
+.detail-modal.is-playback-drawer .detail-episode-jumps { padding: 0 14px 5px; }
+.detail-modal.is-playback-drawer .detail-episode-locate, .detail-modal.is-playback-drawer .detail-episode-range { min-height: 36px; padding: 0 9px; }
 .detail-episodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 8px; align-content: start; flex: 1 1 auto; min-height: 0; height: 58vh; max-height: 550px; overflow-y: auto; padding: 12px 24px 22px; border-top: 1px solid rgba(255,255,255,.1); }
 .detail-episode { width: 100%; min-width: 0; height: 38px; color: #eeeef3; background: rgba(255,255,255,.1); border-radius: 6px; }
 
@@ -1142,7 +1155,7 @@ html.native-playback .hero-video { display: none !important; }
 .follow-notification-heading strong { color: #fff; font-size: 22px; }
 .follow-notification-copy { margin: 0 0 16px; color: #a9a9b5; }
 .follow-notification-list { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 245px); overflow-y: auto; padding: 5px 5px 20px; }
-.follow-notification-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 94px; align-items: center; gap: 18px; min-width: 0; min-height: 176px; padding: 12px 16px; color: #e9e9ef; background: #1d1e27; border: 1px solid #30313c; border-radius: 10px; }
+.follow-notification-row { position: relative; display: block; flex: 0 0 auto; width: 100%; min-width: 0; min-height: 176px; padding: 12px 16px; color: #e9e9ef; background: #1d1e27; border: 1px solid #30313c; border-radius: 10px; text-align: left; }
 .follow-notification-image { display: block; width: 116px; height: 150px; object-fit: cover; background: #30313a; border-radius: 8px; }
 .follow-notification-copy-block { display: flex; min-width: 0; flex-direction: column; justify-content: center; gap: 7px; }
 .follow-notification-copy-block strong, .follow-notification-copy-block span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1151,22 +1164,18 @@ html.native-playback .hero-video { display: none !important; }
 .follow-notification-intro { color: #777985; font-size: 13px; }
 .follow-notification-heat { color: #ff8b25; font-size: 15px; font-weight: 700; }
 .follow-notification-message { color: #bdbec9; font-size: 14px; }
-.follow-notification-play { display: block; width: 100%; min-width: 0; min-height: 150px; padding: 0; color: #e9e9ef; background: transparent; text-align: left; }
 .follow-notification-play-content { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 18px; min-width: 0; }
-.follow-notification-time { color: #8f909d; font-size: 13px; white-space: nowrap; }
-.follow-notification-detail { min-height: 39px; padding: 0 13px; color: #fff; background: #f35d7b; border-radius: 1rem; font-weight: 700; white-space: nowrap; }
-.follow-notification-play.is-focused, .follow-notification-play:focus { outline: none; box-shadow: none; }
-/* Anchor the play highlight to the full row, including its padding and detail action.
-   A pseudo-element also works on WebViews without :focus-within support. */
-.follow-notification-play.is-focused::after, .follow-notification-play:focus:not(.pointer-focus-muted)::after { content: ''; position: absolute; top: -1px; right: -1px; bottom: -1px; left: -1px; border-radius: 10px; box-shadow: 0 0 0 3px #fff; pointer-events: none; }
-.follow-notification-detail.is-focused, .follow-notification-detail:focus:not(.pointer-focus-muted), .follow-notification-action.is-focused, .follow-notification-action:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
+.follow-notification-time { color: #8f909d; font-size: 13px; white-space: nowrap; text-align: right; }
+/* The full reminder, including its padding, is the sole play button. */
+.follow-notification-play.is-focused, .follow-notification-play:focus:not(.pointer-focus-muted), .follow-notification-action.is-focused, .follow-notification-action:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
 .follow-notification-row.is-unread { border-color: rgba(243,93,123,.7); background: #24202a; }
 .follow-grid > .record-empty-state { grid-column: 1 / -1; min-height: 300px; }
 .follow-notification-empty.record-empty-state { min-height: 260px; background: rgba(255,255,255,.018); color: #a9a9b5; font-size: 16px; }
-.library-type-filters { display: flex; gap: 10px; margin: 0 0 15px; }
-.library-type-filter { min-height: 40px; padding: 0 18px; color: #bfc0cb; background: #20212a; border: 1px solid #3d3e4c; border-radius: 20px; }
-.library-type-filter.is-active { color: #fff; background: #f35d7b; border-color: #f35d7b; }
-.library-type-filter.is-focused, .library-type-filter:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
+.library-type-filters, .history-filters { display: flex; gap: 10px; margin: 0 0 15px; }
+.library-type-filter, .history-filter { min-height: 40px; padding: 0 18px; color: #bfc0cb; background: #20212a; border: 1px solid #3d3e4c; border-radius: 20px; }
+.library-type-filter.is-active, .history-filter.is-active { color: #fff; background: #f35d7b; border-color: #f35d7b; }
+.library-type-filter.is-focused, .library-type-filter:focus:not(.pointer-focus-muted),
+.history-filter.is-focused, .history-filter:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
 .detail-reviews-panel, .detail-related-panel { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow-y: auto; padding: 14px 24px 22px; }
 .detail-reviews-list { display: flex; flex-direction: column; gap: 10px; }
 .review-card { flex: 0 0 auto; padding: 15px 17px; color: #e9e9ef; background: #2a2b34; border-radius: 10px; }
@@ -1247,7 +1256,7 @@ html.native-playback .hero-video { display: none !important; }
 @media (max-width: 1080px) { .follow-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .detail-related-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .follow-heading, .follow-notification-heading { align-items: flex-start; flex-direction: column; } .follow-title-line, .library-title-line { align-items: flex-start; flex-direction: column; gap: 8px; } .follow-tabs, .library-tabs { gap: 18px; } .follow-actions { width: 100%; } .follow-actions .follow-action { flex: 1 1 auto; } .notification-popup { right: 14px; bottom: 14px; width: calc(100% - 28px); } }
 @media (max-width: 1400px) { .follow-notification-play-content { grid-template-columns: 98px minmax(0, 1fr) auto; gap: 12px; } .follow-notification-image { width: 98px; height: 132px; } }
-@media (max-width: 700px) { .follow-notification-row { grid-template-columns: minmax(0, 1fr); gap: 8px; } .follow-notification-play { min-height: 100px; } .follow-notification-play-content { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; } .follow-notification-image { width: 76px; height: 100px; } .follow-notification-time { grid-column: 2; } .follow-notification-detail { justify-self: end; } }
+@media (max-width: 700px) { .follow-notification-row { min-height: 126px; } .follow-notification-play-content { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; } .follow-notification-image { width: 76px; height: 100px; } .follow-notification-time { grid-column: 2; } }
 .desktop-update-notes { max-width: 70rem; margin: 1rem 0; white-space: pre-wrap; overflow-wrap: break-word; font: inherit; color: #bfc1ce; line-height: 1.6; }
 .webos-update-notes { max-height: 18rem; overflow-y: auto; padding: 14px; border: 2px solid #424450; border-radius: 8px; }
 .webos-update-notes.is-focused, .webos-update-notes:focus { outline: none; border-color: #fff; }
@@ -1284,3 +1293,36 @@ html.native-playback .hero-video { display: none !important; }
 .repair-status { min-height:1.6em; margin:.4rem 0 1rem; }
 .repair-settings-card .app-update-actions { margin-top:.5rem; }
 .player-repair-action { min-height:3.2rem; padding:.65rem 1rem; }
+
+/* Fixed categories are enabled on TV and TV preview only. Desktop keeps its
+   regular scrollable settings cards (and their existing pointer behaviour). */
+.settings-categories { display: none; }
+.settings-page.is-grouped { display: flex; flex-direction: column; overflow: hidden; padding: 1.15rem 1.6rem 1rem; }
+.settings-page.is-grouped .settings-heading { flex: 0 0 auto; margin-bottom: .75rem; }
+.settings-page.is-grouped .settings-layout { display: flex; flex: 1 1 auto; min-height: 0; }
+.settings-page.is-grouped .settings-categories { display: flex; flex: 0 0 174px; flex-direction: column; align-items: stretch; margin-right: 12px; padding: 5px 5px 5px 3px; overflow-y: auto; }
+.settings-category { display: block; position: relative; flex: 0 0 auto; min-height: 48px; margin-bottom: 8px; padding: 8px 13px; color: #d5d5df; background: transparent; border: 2px solid transparent; border-radius: 12px; font-size: 18px; text-align: left; white-space: normal; }
+.settings-category.is-active { color: #f97893; background: rgba(243,93,123,.18); font-weight: 700; }
+.settings-category.is-focused, .settings-category:focus:not(.pointer-focus-muted) { color: #fff; background: #383842; border-color: #fff; box-shadow: none; }
+.settings-category-dot { display: inline-block; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #f35d7b; }
+.settings-page.is-grouped .settings-content { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 8px 12px 4px; }
+.settings-page.is-grouped[data-active-settings-group="interface"] .settings-card:not([data-settings-group="interface"]),
+.settings-page.is-grouped[data-active-settings-group="playback"] .settings-card:not([data-settings-group="playback"]),
+.settings-page.is-grouped[data-active-settings-group="danmaku"] .settings-card:not([data-settings-group="danmaku"]),
+.settings-page.is-grouped[data-active-settings-group="system"] .settings-card:not([data-settings-group="system"]) { display: none; }
+.settings-page.is-grouped .settings-card { display: block; max-width: none; min-width: 0; margin: 0 0 12px; padding: 14px 18px 12px; border-radius: 12px; }
+.settings-page.is-grouped .settings-card h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.3; }
+.settings-page.is-grouped .settings-card p { margin: 4px 0 8px; color: #bcbcc7; font-size: 15px; line-height: 1.45; }
+.settings-page.is-grouped .settings-card > p[role="status"] { margin: 2px 0 0; }
+.settings-page.is-grouped .settings-card > p[role="status"]:empty { display: none; }
+.settings-page.is-grouped .app-update-actions button { min-height: 42px; margin: 0 7px 6px 0; padding: 6px 12px; font-size: 16px; }
+.settings-page.is-grouped .danmaku-size-preview { min-height: 62px; margin: 8px 0; padding: 6px 12px; }
+.settings-page.is-grouped .repair-current { padding: 6px 0 10px; }
+.settings-page.is-grouped .repair-current-rule { margin: 4px 0; }
+.settings-page.is-grouped .repair-setting-row { padding: 8px 0; }
+@media (max-width: 1080px) {
+  .settings-page.is-grouped { padding: .9rem 1rem .7rem; }
+  .settings-page.is-grouped .settings-categories { flex-basis: 146px; margin-right: 8px; }
+  .settings-category { padding: 8px; font-size: 17px; }
+  .settings-page.is-grouped .settings-card { padding: 12px 14px 9px; }
+}

@@ -69,7 +69,7 @@ test('synchronous start failure allows retry without an unhandled rejection',asy
 test('QR is first and default on every capable service, with a phone fallback for older services',async()=>{
   const source=fs.readFileSync('core/cmd/hongguotv/ui/app.js','utf8');const nodes={};
   const document={getElementById(id) {return nodes[id]||(nodes[id]={disabled:false,attrs:{},classes:new Set(),classList:{toggle(n,v){v?nodes[id].classes.add(n):nodes[id].classes.delete(n);},add(n){nodes[id].classes.add(n);}},setAttribute(n,v){this.attrs[n]=v;},getAttribute(n){return this.attrs[n]||'';},removeAttribute(n){delete this.attrs[n];}});}};
-  const context=vm.createContext({document,accountLoginMethod:'qr',pageMode:()=> 'player',webosShell:true,accountData:{qr_login_available:false},accountQR:{snapshot:()=>({active:true,image:'https://bad',state:'pending'})},accountBusy:false,uiText:k=>k});
+  const context=vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },document,accountLoginMethod:'qr',pageMode:()=> 'player',webosShell:true,accountData:{qr_login_available:false},accountQR:{snapshot:()=>({active:true,image:'https://bad',state:'pending'})},accountBusy:false,uiText:k=>k});
   vm.runInContext(source.slice(source.indexOf('  function renderAccountQR('),source.indexOf('  function cancelAccountQR(')),context);
   context.renderAccountQR();assert.ok(nodes['account-login-methods'].classes.has('is-hidden'));assert.ok(nodes['account-qr-panel'].classes.has('is-hidden'));assert.equal(nodes['account-login-qr-image'].attrs.src,undefined);
   context.accountData.qr_login_available=true;context.accountLoginMethod='phone';context.accountQR.snapshot=()=>({active:false});context.renderAccountQR();assert.ok(!nodes['account-login-methods'].classes.has('is-hidden'));assert.ok(nodes['account-qr-panel'].classes.has('is-hidden'));
@@ -94,7 +94,7 @@ test('QR is first and default on every capable service, with a phone fallback fo
 test('logout clears the completed QR and waits for confirmation to close before starting another code',async()=>{
   const source=fs.readFileSync('core/cmd/hongguotv/ui/app.js','utf8');
   let cancelled=0, started=0;
-  const context=vm.createContext({confirmationGeneration:0,document:{activeElement:{},querySelectorAll:()=>[],getElementById:()=>({classList:{remove(){}},setAttribute(){}})},
+  const context=vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },confirmationGeneration:0,document:{activeElement:{},querySelectorAll:()=>[],getElementById:()=>({classList:{remove(){}},setAttribute(){}})},
     smsVerification:null,accountRequest:()=>Promise.resolve(true),accountQR:{cancel(){cancelled++;}},accountLoginMethod:'qr',pageMode:()=> 'account',
     startAccountQR(){started++;},uiText:(_key,fallback)=>fallback,goFocus(){}});
   vm.runInContext(source.slice(source.indexOf('  function confirmAccountLogout('),source.indexOf('  function catalogMeta(')),context);

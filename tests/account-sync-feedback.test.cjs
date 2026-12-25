@@ -39,7 +39,7 @@ function fixture(locale = 'zh-CN', desktopShell = false) {
     querySelector() { return { textContent: '' }; }
   };
   class Clock extends Date { static now() { return now; } }
-  const context = vm.createContext({
+  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
     document, Date: Clock, desktopShell,
     accountData: status(), accountStatusInitialized: true, accountBusy: false,
     accountNotice: '', accountNoticeIsError: false, accountSyncRequestPending: false, accountSyncRequestError: '',

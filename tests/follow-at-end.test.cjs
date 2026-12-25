@@ -34,6 +34,7 @@ function fixture({ loggedIn = true, status = 'ongoing', following = false, fail 
   const playback = { item, owner: 4 };
   const context = vm.createContext({
     Promise, Object,
+    setActionButton: require('../core/cmd/hongguotv/ui/action-icons.js').set,
     document: { getElementById: node },
     accountData: { logged_in: loggedIn }, accountEpoch: 4, confirmationGeneration: 0,
     confirmReturnFocus: null, confirmAfterClose: null, confirmOpen: false, confirmOperation: null,

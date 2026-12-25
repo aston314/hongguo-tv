@@ -1,0 +1,106 @@
+/* Android TV, webOS and the standalone TV preview. Desktop keeps its existing
+   list density and controls; no rules affect the primary navigation rail. */
+
+/* Reserve the same two-line title height for long and short names. Fixed
+   line-height/height clips safely even if line-clamp is unavailable. */
+html:not(.desktop-shell) .search-result-card-title,
+html:not(.desktop-shell) .new-card-title,
+html:not(.desktop-shell) .library-card-title,
+html:not(.desktop-shell) .actor-work-title,
+html:not(.desktop-shell) .follow-card-copy strong,
+html:not(.desktop-shell) .related-card strong,
+html:not(.desktop-shell) .end-recommendation-card strong {
+  display: block;
+  display: -webkit-box;
+  height: 46px;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 23px;
+  white-space: normal;
+  word-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+html:not(.desktop-shell) .search-result-card-title,
+html:not(.desktop-shell) .new-card-title,
+html:not(.desktop-shell) .library-card-title,
+html:not(.desktop-shell) .actor-work-title {
+  margin: 8px 0 3px;
+  padding: 0 4px;
+}
+html:not(.desktop-shell) .related-card strong {
+  margin: 7px 0 0;
+  padding: 0 9px;
+}
+html:not(.desktop-shell) .search-result-card-meta,
+html:not(.desktop-shell) .new-card-meta,
+html:not(.desktop-shell) .library-card-meta,
+html:not(.desktop-shell) .actor-work-meta,
+html:not(.desktop-shell) .ai-search-result-reason,
+html:not(.desktop-shell) .follow-card-copy > span:not(.follow-card-status),
+html:not(.desktop-shell) .related-card > span:not(.drama-poster),
+html:not(.desktop-shell) .end-recommendation-card small {
+  color: #c4c5d0;
+  font-size: 14px;
+}
+html:not(.desktop-shell) .new-card-episodes,
+html:not(.desktop-shell) .library-card-time { font-size: 13px; }
+html:not(.desktop-shell) .library-card-time { color: #aaacb8; }
+html:not(.desktop-shell) .library-progress { height: 4px; background: #50515e; }
+html:not(.desktop-shell) .library-progress > span { background: #ff7997; }
+
+/* The lower information block already includes the current episode, total
+   count, introduction and optional ranking badge. Keep that block and the
+   upper-right feed counter; remove only the duplicate upper-left copy in the
+   recommendation feed. Existing control-hidden/transition states stay in app.css. */
+html:not(.desktop-shell) .app-shell[data-mode="recommend"] .hero.is-feed .hero-top-copy {
+  display: none;
+}
+
+/* The filter dialog already supports group, board and detailed conditions.
+   The TV moves its single existing trigger into the results heading. */
+html:not(.desktop-shell) #rank-filter-panel { display: none; }
+html:not(.desktop-shell) .rank-list-heading { align-items: center; }
+html:not(.desktop-shell) .rank-list-heading strong { flex: 0 0 auto; }
+html:not(.desktop-shell) .rank-list-heading span {
+  min-width: 0;
+  overflow: hidden;
+  color: #abaeba;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:not(.desktop-shell) .rank-list-heading .rank-filter-open.is-inline {
+  flex: 0 1 auto;
+  min-width: 76px;
+  max-width: 50%;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:not(.desktop-shell) .rank-row-title { font-size: 20px; }
+html:not(.desktop-shell) .rank-row-meta { color: #c1c3ce; font-size: 14px; }
+html:not(.desktop-shell) .rank-row-intro { color: #aeb1bf; font-size: 14px; }
+
+html:not(.desktop-shell) .rank-filter-dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+html:not(.desktop-shell) .rank-filter-header,
+html:not(.desktop-shell) .rank-filter-actions { flex: 0 0 auto; }
+html:not(.desktop-shell) .rank-filter-options {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  margin: 12px -4px;
+  padding: 5px;
+}
+html.legacy-grid:not(.desktop-shell) .rank-filter-options { align-content: flex-start; }
+html:not(.desktop-shell) .rank-filter-option { line-height: 1.35; word-wrap: break-word; }
+
+html:not(.desktop-shell) .rank-filter-open.is-inline .action-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

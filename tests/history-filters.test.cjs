@@ -63,3 +63,14 @@ test('history status leaves actual resume behavior and saved episode progress in
   last.completed=true;assert.equal(c.resumeEpisode(last,last.drama),1);
   const middle=entry('b',4,5,true);assert.equal(c.libraryFinished(middle),false);assert.equal(c.resumeEpisode(middle,middle.drama),5);
 });
+
+test('history filter pills share the collection/likes base, selected, focus and legacy gap styles', () => {
+  const css = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.css'), 'utf8');
+  const compat = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/compat.css'), 'utf8');
+  assert.match(css, /\.library-type-filters, \.history-filters \{[^}]*gap: 10px;/);
+  assert.match(css, /\.library-type-filter, \.history-filter \{[^}]*min-height: 40px;[^}]*border: 1px solid #3d3e4c;[^}]*border-radius: 20px;/);
+  assert.match(css, /\.library-type-filter\.is-active, \.history-filter\.is-active \{\s*color: #fff; background: #f35d7b; border-color: #f35d7b;/);
+  assert.match(css, /\.library-type-filter\.is-focused, \.library-type-filter:focus:not\(\.pointer-focus-muted\),\s*\.history-filter\.is-focused, \.history-filter:focus:not\(\.pointer-focus-muted\) \{[^}]*box-shadow: 0 0 0 3px #fff;/);
+  assert.doesNotMatch(css, /\.history-filter\.is-active \{[^}]*rgba\(243,93,123,\.12\)/);
+  assert.match(compat, /\.legacy-flex-gap \.library-type-filters > \* \+ \*, \.legacy-flex-gap \.history-filters > \* \+ \* \{ margin-left: 10px; \}/);
+});

@@ -9,13 +9,13 @@ const ai = fs.readFileSync(require('node:path').join(root, 'ai-search.js'), 'utf
 const css = fs.readFileSync(require('node:path').join(root, 'app.css'), 'utf8');
 
  test('AI search stays secondary and calls the local core endpoint', () => {
-  assert.match(html, /id="search-ai"[^>]*data-action="search-ai-open"[^>]*data-i18n="search\.aiLabel"/);
+  assert.match(html, /id="search-ai"[^>]*data-action="search-ai-open"[^>]*>[^]*?class="action-button-label"[^>]*data-i18n="search\.aiLabel"/);
   assert.match(html, /id="ai-search-modal"[^>]*role="dialog"/);
   assert.match(html, /<textarea[^>]*id="ai-search-input"/);
   assert.match(html, /id="ai-search-modal-title"[^>]*data-i18n="search\.aiLabel"/);
   assert.match(html, /id="ai-search-input"[^>]*data-i18n-placeholder="search\.aiInputPlaceholder"[^>]*data-i18n-aria-label="search\.aiInputLabel"/);
-  assert.match(html, /id="ai-search-submit"[^>]*data-i18n="search\.aiSubmit"/);
-  assert.match(html, /id="ai-search-cancel"[^>]*data-i18n="common\.cancel"/);
+  assert.match(html, /id="ai-search-submit"[^>]*>[^]*?class="action-button-label"[^>]*data-i18n="search\.aiSubmit"/);
+  assert.match(html, /id="ai-search-cancel"[^>]*>[^]*?class="action-button-label"[^>]*data-i18n="common\.cancel"/);
   assert.match(html, /id="ai-search-status"[^>]*aria-live="polite"/);
   assert.match(html, /<script src="\/ai-search\.js"><\/script>/);
   assert.match(app, /window\.HongguoTVSearch\s*=\s*\{[\s\S]*?start:\s*function \(item, target\)/);

@@ -520,6 +520,11 @@
     'account.syncNow': '立即同步',
     'account.login': '登录红果账号',
     'settings.title': '设置',
+    'settings.categories': '设置分类',
+    'settings.categoryInterface': '界面与导航',
+    'settings.categoryPlayback': '播放',
+    'settings.categoryDanmaku': '弹幕',
+    'settings.categorySystem': '系统与诊断',
     'settings.sidebar': '侧边栏显示方式',
     'settings.sidebarDescription': '选择侧边栏是常驻展开，还是只显示图标。',
     'settings.sidebarExpanded': '展开显示',
@@ -1434,6 +1439,9 @@
     ,'ui.seasonNoEpisodes': '这季尚无可播放集数'
     ,'ui.switchedSeason': '已切换到 {season}。'
     ,'ui.switchSeasonFailed': '切换失败：{error}，保留原播放状态。'
+    ,'ui.locateCurrentEpisode': '定位当前'
+    ,'ui.episodeRanges': '集数分段'
+    ,'ui.episodeRangeLabel': '跳转到第{start}–{end}集'
     ,'ui.playEpisodeLabel': '播放第{episode}集'
     ,'ui.followLoginShort': '登录后查看关注内容'
     ,'ui.loginInAccount': '在我的账号中登录红果账号。'
