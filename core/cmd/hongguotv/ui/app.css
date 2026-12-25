@@ -1315,6 +1315,9 @@ html.native-playback .hero-video { display: none !important; }
 .settings-page.is-grouped .settings-card p { margin: 4px 0 8px; color: #bcbcc7; font-size: 15px; line-height: 1.45; }
 .settings-page.is-grouped .settings-card > p[role="status"] { margin: 2px 0 0; }
 .settings-page.is-grouped .settings-card > p[role="status"]:empty { display: none; }
+/* Leave breathing room above actions, even when the preceding status has
+   no bottom margin. Keep the focus outline clear of the text. */
+.settings-page.is-grouped .settings-card > p:not(:empty) + .app-update-actions { margin-top: 12px; }
 .settings-page.is-grouped .app-update-actions button { min-height: 42px; margin: 0 7px 6px 0; padding: 6px 12px; font-size: 16px; }
 .settings-page.is-grouped .danmaku-size-preview { min-height: 62px; margin: 8px 0; padding: 6px 12px; }
 .settings-page.is-grouped .repair-current { padding: 6px 0 10px; }
