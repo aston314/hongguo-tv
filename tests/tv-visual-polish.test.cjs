@@ -29,7 +29,11 @@ test('TV poster labels have two reserved lines without altering poster sizing or
   assert.match(titleBlock[1], /font-size: 17px;/);
   assert.match(titleBlock[1], /white-space: normal;/);
   assert.match(titleBlock[1], /-webkit-line-clamp: 2;/);
-  assert.doesNotMatch(css, /(?:aspect-ratio|grid-template-columns|\.side-item|\.sidebar\s*\{)/);
+  // Rank rows are list cards, not the poster grids governed by this test.
+  const nonRankRules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]+)\}/g)]
+    .filter(rule => !rule[1].includes('.rank-row'));
+  for (const rule of nonRankRules) assert.doesNotMatch(rule[2], /(?:aspect-ratio|grid-template-columns)/);
+  assert.doesNotMatch(css, /(?:\.side-item|\.sidebar\s*\{)/);
   assert.match(css, /\.library-progress \{ height: 4px; background: #50515e; \}/);
 });
 
@@ -192,4 +196,13 @@ test('TV rank filter D-pad has reachable close, grid and footer; desktop keeps s
   const desktop = fixture(true);
   desktop.context.openRankFilter();
   assert.equal(desktop.context.moveModalFrom(desktop.selected()[0], 'down'), 'desktop-sequential');
+});
+
+test('TV rank list reserves focus clearance, compact cards and stable secondary actions', () => {
+  assert.match(css, /html:not\(\.desktop-shell\) \.rank-list \{ padding-top: 12px; gap: 12px; \}/);
+  assert.match(css, /html:not\(\.desktop-shell\) \.rank-row \{[^}]*min-height: 138px;[^}]*background: #1d1e27;[^}]*scroll-margin: 12px;/);
+  assert.match(css, /html:not\(\.desktop-shell\) \.rank-row-side \.rank-row-detail,\s*html:not\(\.desktop-shell\) \.rank-row-side \.rank-row-actor \{[^}]*min-height: 42px;[^}]*border-radius: 21px;/);
+  assert.match(css, /html:not\(\.desktop-shell\) \.rank-row-detail\.is-focused,[\s\S]*?box-shadow: 0 0 0 3px #fff;\s*transform: none;/);
+  assert.match(css, /html\.legacy-flex-gap:not\(\.desktop-shell\) \.rank-row \+ \.rank-row \{ margin-top: 12px; \}/);
+  assert.match(css, /html\.legacy-grid:not\(\.desktop-shell\) \.rank-row \{ gap: 0; \}/);
 });
