@@ -1284,3 +1284,36 @@ html.native-playback .hero-video { display: none !important; }
 .repair-status { min-height:1.6em; margin:.4rem 0 1rem; }
 .repair-settings-card .app-update-actions { margin-top:.5rem; }
 .player-repair-action { min-height:3.2rem; padding:.65rem 1rem; }
+
+/* Fixed categories are enabled on TV and TV preview only. Desktop keeps its
+   regular scrollable settings cards (and their existing pointer behaviour). */
+.settings-categories { display: none; }
+.settings-page.is-grouped { display: flex; flex-direction: column; overflow: hidden; padding: 1.15rem 1.6rem 1rem; }
+.settings-page.is-grouped .settings-heading { flex: 0 0 auto; margin-bottom: .75rem; }
+.settings-page.is-grouped .settings-layout { display: flex; flex: 1 1 auto; min-height: 0; }
+.settings-page.is-grouped .settings-categories { display: flex; flex: 0 0 174px; flex-direction: column; align-items: stretch; margin-right: 12px; padding: 5px 5px 5px 3px; overflow-y: auto; }
+.settings-category { display: block; position: relative; flex: 0 0 auto; min-height: 48px; margin-bottom: 8px; padding: 8px 13px; color: #d5d5df; background: transparent; border: 2px solid transparent; border-radius: 12px; font-size: 18px; text-align: left; white-space: normal; }
+.settings-category.is-active { color: #f97893; background: rgba(243,93,123,.18); font-weight: 700; }
+.settings-category.is-focused, .settings-category:focus:not(.pointer-focus-muted) { color: #fff; background: #383842; border-color: #fff; box-shadow: none; }
+.settings-category-dot { display: inline-block; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #f35d7b; }
+.settings-page.is-grouped .settings-content { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 8px 12px 4px; }
+.settings-page.is-grouped[data-active-settings-group="interface"] .settings-card:not([data-settings-group="interface"]),
+.settings-page.is-grouped[data-active-settings-group="playback"] .settings-card:not([data-settings-group="playback"]),
+.settings-page.is-grouped[data-active-settings-group="danmaku"] .settings-card:not([data-settings-group="danmaku"]),
+.settings-page.is-grouped[data-active-settings-group="system"] .settings-card:not([data-settings-group="system"]) { display: none; }
+.settings-page.is-grouped .settings-card { display: block; max-width: none; min-width: 0; margin: 0 0 12px; padding: 14px 18px 12px; border-radius: 12px; }
+.settings-page.is-grouped .settings-card h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.3; }
+.settings-page.is-grouped .settings-card p { margin: 4px 0 8px; color: #bcbcc7; font-size: 15px; line-height: 1.45; }
+.settings-page.is-grouped .settings-card > p[role="status"] { margin: 2px 0 0; }
+.settings-page.is-grouped .settings-card > p[role="status"]:empty { display: none; }
+.settings-page.is-grouped .app-update-actions button { min-height: 42px; margin: 0 7px 6px 0; padding: 6px 12px; font-size: 16px; }
+.settings-page.is-grouped .danmaku-size-preview { min-height: 62px; margin: 8px 0; padding: 6px 12px; }
+.settings-page.is-grouped .repair-current { padding: 6px 0 10px; }
+.settings-page.is-grouped .repair-current-rule { margin: 4px 0; }
+.settings-page.is-grouped .repair-setting-row { padding: 8px 0; }
+@media (max-width: 1080px) {
+  .settings-page.is-grouped { padding: .9rem 1rem .7rem; }
+  .settings-page.is-grouped .settings-categories { flex-basis: 146px; margin-right: 8px; }
+  .settings-category { padding: 8px; font-size: 17px; }
+  .settings-page.is-grouped .settings-card { padding: 12px 14px 9px; }
+}

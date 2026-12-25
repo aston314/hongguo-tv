@@ -80,6 +80,8 @@
       if (!doc) return;
       var badge = doc.getElementById('announcement-sidebar-badge');
       if (badge) badge.classList.toggle('is-hidden', !value);
+      var categoryBadge = doc.getElementById('settings-announcement-badge');
+      if (categoryBadge) categoryBadge.classList.toggle('is-hidden', !value);
     }
     function visibleItems() {
       return items.filter(function (item) { return !storageGet(storage, PREFIX + item.id); });

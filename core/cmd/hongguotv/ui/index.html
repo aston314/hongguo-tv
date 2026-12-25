@@ -373,12 +373,20 @@
 
       <section class="settings-page page-workspace is-hidden" id="settings-page" aria-labelledby="settings-title">
         <div class="settings-heading"><h1 id="settings-title" data-i18n="settings.title">设置</h1></div>
-        <section class="settings-card app-update-card is-hidden" id="system-announcements-card" aria-live="polite">
+        <div class="settings-layout">
+          <nav class="settings-categories" aria-label="设置分类" data-i18n-aria-label="settings.categories">
+            <button type="button" class="settings-category" data-settings-category="interface" aria-controls="settings-content" aria-pressed="true" data-focus="settings-category-interface" data-i18n="settings.categoryInterface">界面与导航</button>
+            <button type="button" class="settings-category" data-settings-category="playback" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-playback" data-i18n="settings.categoryPlayback">播放</button>
+            <button type="button" class="settings-category" data-settings-category="danmaku" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-danmaku" data-i18n="settings.categoryDanmaku">弹幕</button>
+            <button type="button" class="settings-category" data-settings-category="system" aria-controls="settings-content" aria-pressed="false" data-focus="settings-category-system"><span data-i18n="settings.categorySystem">系统与诊断</span><span id="settings-announcement-badge" class="settings-category-dot is-hidden" aria-hidden="true"></span></button>
+          </nav>
+          <div class="settings-content" id="settings-content">
+        <section class="settings-card app-update-card is-hidden" id="system-announcements-card" data-settings-group="system" aria-live="polite">
           <h2 data-i18n="settings.announcementsTitle">系统公告</h2>
           <p data-i18n="settings.announcementsDescription">上游服务或应用的重要变化会显示在这里。</p>
           <div id="system-announcements"></div>
         </section>
-        <section class="settings-card app-update-card repair-settings-card is-hidden" id="playback-repair-settings" aria-labelledby="playback-repair-title">
+        <section class="settings-card app-update-card repair-settings-card is-hidden" id="playback-repair-settings" data-settings-group="system" aria-labelledby="playback-repair-title">
           <div class="repair-card-heading"><h2 id="playback-repair-title" data-i18n="repair.eyebrow">播放保障</h2><span class="repair-automatic" id="playback-repair-automatic" data-i18n="repair.automatic">启动时自动检查</span></div>
           <div class="repair-current"><span class="repair-current-label" data-i18n="repair.currentPriority">当前优先使用</span><div class="repair-current-rule"><strong id="playback-repair-current"></strong><span class="repair-badge is-hidden" id="playback-repair-badge"></span></div><span class="repair-current-version" id="playback-repair-version"></span></div>
           <div class="repair-setting-row"><div><strong data-i18n="repair.title">自动修复播放解析</strong><p data-i18n="repair.hint">开启后优先使用修复规则，失败自动回退默认规则。</p></div><button class="repair-action account-action repair-toggle" id="playback-repair-toggle" data-focus="playback-repair-toggle" data-i18n-aria-label="repair.title" aria-label="自动修复播放解析" role="switch" aria-checked="false"><span class="repair-toggle-label">关闭</span><span class="repair-switch-track" aria-hidden="true"><span></span></span></button></div>
@@ -386,60 +394,60 @@
           <p class="repair-status" id="playback-repair-status" role="status" aria-live="polite"></p>
           <div class="app-update-actions" id="playback-repair-actions"><button class="repair-action account-action" id="playback-repair-check" data-focus="playback-repair-check" data-i18n="repair.check">检查解析更新</button><button class="repair-action account-action is-hidden" id="playback-repair-restore" data-focus="playback-repair-restore" data-i18n="repair.restore">关闭自动修复</button></div>
         </section>
-        <div class="settings-card app-update-card" id="sidebar-display-settings">
+        <div class="settings-card app-update-card" id="sidebar-display-settings" data-settings-group="interface">
           <h2 data-i18n="settings.sidebar">侧边栏显示</h2>
           <p data-i18n="settings.sidebarDescription">选择导航栏的显示方式。默认显示菜单文字，也可以只显示图标以扩大内容区域。</p>
           <div class="app-update-actions"><button class="sidebar-display-action account-action" id="sidebar-display-expanded" data-mode="expanded" data-focus="sidebar-display-expanded" aria-pressed="false" data-i18n="settings.sidebarExpanded">展开显示</button><button class="sidebar-display-action account-action" id="sidebar-display-icons" data-mode="icons" data-focus="sidebar-display-icons" aria-pressed="false" data-i18n="settings.sidebarIcons">仅显示图标</button></div>
           <p id="sidebar-display-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="startup-page-settings">
+        <div class="settings-card app-update-card" id="startup-page-settings" data-settings-group="interface">
           <h2 data-i18n="settings.startupPage">启动页面</h2>
           <p data-i18n="settings.startupPageDescription">选择打开应用时显示的页面。返回前台时保持原页面。</p>
           <div class="app-update-actions"><button class="startup-page-action account-action" data-page="recommend" data-focus="startup-page-recommend" aria-pressed="false" data-i18n="nav.recommend">推荐</button><button class="startup-page-action account-action" data-page="rank" data-focus="startup-page-rank" aria-pressed="false" data-i18n="nav.rank">排行榜</button><button class="startup-page-action account-action" data-page="new" data-focus="startup-page-new" aria-pressed="false" data-i18n="nav.new">新剧</button><button class="startup-page-action account-action" data-page="history" data-focus="startup-page-history" aria-pressed="false" data-i18n="nav.history">历史</button><button class="startup-page-action account-action" data-page="favorites" data-focus="startup-page-favorites" aria-pressed="false" data-i18n="nav.favorites">收藏</button></div>
           <p id="startup-page-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="language-settings">
+        <div class="settings-card app-update-card" id="language-settings" data-settings-group="interface">
           <h2 data-i18n="settings.language">界面语言</h2>
           <p data-i18n="settings.languageDescription">选择应用界面语言。切换后会重新加载界面。</p>
           <div class="app-update-actions"><button class="locale-action account-action" id="locale-zh-CN" data-locale="zh-CN" data-focus="locale-zh-CN" aria-pressed="false" data-i18n="settings.languageChineseSimplified">简体中文</button><button class="locale-action account-action" id="locale-zh-TW" data-locale="zh-TW" data-focus="locale-zh-TW" aria-pressed="false" data-i18n="settings.languageChineseTraditional">繁體中文</button><button class="locale-action account-action" id="locale-ja-JP" data-locale="ja-JP" data-focus="locale-ja-JP" aria-pressed="false" data-i18n="settings.languageJapanese">日本語</button></div>
           <p id="language-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="recommendation-direction-settings">
+        <div class="settings-card app-update-card" id="recommendation-direction-settings" data-settings-group="playback">
           <h2 data-i18n="settings.recommendationDirection">推荐自动播放方向</h2>
           <p data-i18n="settings.recommendationDirectionDescription">只影响推荐页自动起播和自动接播。手动播放与历史续播不受影响；片源未提供画面尺寸时按原逻辑播放。</p>
           <div class="app-update-actions"><button class="recommendation-direction-action account-action" data-mode="all" data-focus="recommendation-direction-all" aria-pressed="false" data-i18n="settings.recommendationDirectionAll">全部剧</button><button class="recommendation-direction-action account-action" data-mode="landscape" data-focus="recommendation-direction-landscape" aria-pressed="false" data-i18n="settings.recommendationDirectionLandscape">仅横屏剧</button><button class="recommendation-direction-action account-action" data-mode="portrait" data-focus="recommendation-direction-portrait" aria-pressed="false" data-i18n="settings.recommendationDirectionPortrait">仅竖屏剧</button></div>
           <p id="recommendation-direction-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="auto-cinema-settings">
+        <div class="settings-card app-update-card is-hidden" id="auto-cinema-settings" data-settings-group="playback">
           <h2 data-i18n="settings.autoCinema">播放时隐藏侧边栏</h2>
           <p data-i18n="settings.autoCinemaDescription">从卡片进入单剧播放后隐藏左侧菜单。播放控件和自动清屏沿用现有逻辑，推荐页不受影响。</p>
           <div class="app-update-actions"><button class="auto-cinema-action account-action" id="auto-cinema-toggle" data-focus="auto-cinema-toggle" aria-pressed="true" data-i18n="settings.autoCinemaEnabled">已开启</button></div>
           <p id="auto-cinema-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="recommendation-auto-cinema-settings">
+        <div class="settings-card app-update-card is-hidden" id="recommendation-auto-cinema-settings" data-settings-group="playback">
           <h2 data-i18n="settings.recommendationAutoCinema">推荐页自动全屏</h2>
           <p data-i18n="settings.recommendationAutoCinemaDescription">开启后，推荐视频清屏时自动进入全屏，按返回键退出。</p>
           <div class="app-update-actions"><button class="recommendation-auto-cinema-action account-action" id="recommendation-auto-cinema-toggle" data-focus="recommendation-auto-cinema-toggle" aria-pressed="false" data-i18n="settings.autoCinemaDisabled">已关闭</button></div>
           <p id="recommendation-auto-cinema-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="webos-audio-settings">
+        <div class="settings-card app-update-card is-hidden" id="webos-audio-settings" data-settings-group="playback">
           <h2 data-i18n="settings.audibleSpeed">有声倍速（实验）</h2>
           <p data-i18n="settings.audibleSpeedDescription">仅用于 webOS，默认关闭。开启后，倍速播放会额外读取音频并占用内存；准备失败或设备处理跟不上时恢复有声 1 倍速。</p>
           <div class="app-update-actions"><button class="webos-audio-action account-action" id="webos-audio-toggle" data-focus="webos-audio-toggle" aria-pressed="false" data-i18n="settings.autoCinemaDisabled">已关闭</button></div>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="portrait-background-settings">
+        <div class="settings-card app-update-card is-hidden" id="portrait-background-settings" data-settings-group="playback">
           <h2 data-i18n="settings.portraitBackground">竖屏背景</h2>
           <p data-i18n="settings.portraitBackgroundDescription">黑色或当前画面的动态模糊延伸。动态背景增加少量处理开销；设备不支持或处理较慢时保留黑边。</p>
           <div class="app-update-actions"><button class="portrait-background-action account-action" data-mode="black" data-focus="portrait-background-black" aria-pressed="true" data-i18n="settings.portraitBackgroundBlack">黑色</button><button class="portrait-background-action account-action" data-mode="blur" data-focus="portrait-background-blur" aria-pressed="false" data-i18n="settings.portraitBackgroundBlur">动态模糊</button></div>
           <p id="portrait-background-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="danmaku-region-settings">
+        <div class="settings-card app-update-card" id="danmaku-region-settings" data-settings-group="danmaku">
           <h2 data-i18n="settings.danmakuRegion">弹幕显示区域</h2>
           <p data-i18n="settings.danmakuRegionDescription">选择弹幕显示在画面中的范围。默认保持现状；顶部区域可以减少对人物和画面主体的遮挡。</p>
           <div class="app-update-actions"><button class="danmaku-region-action account-action" data-mode="current" data-focus="danmaku-region-current" aria-pressed="true" data-i18n="settings.danmakuRegionDefault">当前区域（保持现状）</button><button class="danmaku-region-action account-action" data-mode="half" data-focus="danmaku-region-half" aria-pressed="false" data-i18n="settings.danmakuRegionHalf">顶部 1/2</button><button class="danmaku-region-action account-action" data-mode="quarter" data-focus="danmaku-region-quarter" aria-pressed="false" data-i18n="settings.danmakuRegionQuarter">顶部 1/4</button></div>
           <p id="danmaku-region-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="danmaku-size-settings">
+        <div class="settings-card app-update-card" id="danmaku-size-settings" data-settings-group="danmaku">
           <h2 data-i18n="settings.danmakuSize">弹幕字号</h2>
           <p data-i18n="settings.danmakuSizeDescription">默认保持原有大小，最大可放大至 200%。表情与点赞数同步放大。</p>
           <div class="danmaku-size-preview" id="danmaku-size-preview" role="img" data-i18n-aria-label="settings.danmakuSizePreview" aria-label="弹幕字号预览"></div>
@@ -452,54 +460,50 @@
           </div>
           <p id="danmaku-size-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="episode-prefetch-settings">
+        <div class="settings-card app-update-card is-hidden" id="episode-prefetch-settings" data-settings-group="playback">
           <h2 data-i18n="settings.episodePrefetch">下一集预取方式</h2>
           <p data-i18n="settings.episodePrefetchDescription">选择切集前的准备方式。边播边下占用较少；整集预下载切集更快，但会增加网络、存储和处理器占用。</p>
           <div class="app-update-actions"><button class="episode-prefetch-action account-action" id="episode-prefetch-range" data-mode="range" data-focus="episode-prefetch-range" aria-pressed="false" data-i18n="settings.episodePrefetchRange">边播边下</button><button class="episode-prefetch-action account-action" id="episode-prefetch-full" data-mode="full" data-focus="episode-prefetch-full" aria-pressed="false" data-i18n="settings.episodePrefetchFull">整集预下载</button></div>
           <p id="episode-prefetch-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="playback-route-settings">
+        <div class="settings-card app-update-card is-hidden" id="playback-route-settings" data-settings-group="playback">
           <h2 data-i18n="settings.playbackRoute">播放方式</h2>
           <p data-i18n="settings.playbackRouteDescription">自动优先使用 HTML5；播放不流畅时可尝试原生播放器（Media3）。失败后仍会尝试另一种方式，下次播放或切集时生效。</p>
           <div class="app-update-actions"><button class="playback-route-action account-action" data-mode="auto" data-focus="playback-route-auto" aria-pressed="true" data-i18n="settings.autoDecodeDefault">自动（默认）</button><button class="playback-route-action account-action" data-mode="media3" data-focus="playback-route-media3" aria-pressed="false" data-i18n="settings.nativePlaybackPriority">原生播放器优先</button></div>
           <p id="playback-route-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="hevc-playback-settings">
+        <div class="settings-card app-update-card is-hidden" id="hevc-playback-settings" data-settings-group="playback">
           <h2 data-i18n="settings.hevcDecode">HEVC 解码</h2>
           <p data-i18n="settings.hevcPlaybackDescription">仅影响原生播放器的 HEVC 解码。默认沿用兼容策略；卡顿时可尝试硬件优先，画面异常请切回自动。下次播放或切集时生效。</p>
           <div class="app-update-actions"><button class="hevc-hardware-action account-action" data-mode="standard" data-focus="hevc-decode-auto" aria-pressed="true" data-i18n="settings.autoDecodeDefault">自动（默认）</button><button class="hevc-hardware-action account-action" data-mode="hardware" data-focus="hevc-decode-hardware" aria-pressed="false" data-i18n="settings.hardwareDecodePriority">硬件解码优先</button></div>
           <p id="hevc-decode-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="mpv-playback-settings">
+        <div class="settings-card app-update-card is-hidden" id="mpv-playback-settings" data-settings-group="playback">
           <h2 data-i18n="settings.playback">播放解码</h2>
           <p data-i18n="settings.playbackDescription">自动解码优先尝试硬件加速；画面异常时可选软件解码。设置在下次播放或切集时生效。</p>
           <div class="app-update-actions"><button class="playback-mode-action account-action" id="mpv-decode-auto" data-mode="mpv_auto" data-focus="mpv-decode-auto" aria-pressed="false" data-i18n="settings.autoDecode">自动解码</button><button class="playback-mode-action account-action" id="mpv-decode-software" data-mode="mpv_software" data-focus="mpv-decode-software" aria-pressed="false" data-i18n="settings.softwareDecode">软件解码</button></div>
           <p id="mpv-decode-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="mpv-playback-settings">
-          <h2>播放解码</h2>
-          <p>自动解码优先尝试硬件加速；画面异常时可选软件解码。设置在下次播放或切集时生效。</p>
-          <div class="app-update-actions"><button class="playback-mode-action account-action" id="mpv-decode-auto" data-mode="mpv_auto" data-focus="mpv-decode-auto" aria-pressed="false">自动解码</button><button class="playback-mode-action account-action" id="mpv-decode-software" data-mode="mpv_software" data-focus="mpv-decode-software" aria-pressed="false">软件解码</button></div>
-          <p id="mpv-decode-state" role="status" aria-live="polite"></p>
-        </div>
-        <div class="settings-card app-update-card is-hidden" id="windows-playback-settings">
+        <div class="settings-card app-update-card is-hidden" id="windows-playback-settings" data-settings-group="playback">
           <h2 data-i18n="settings.playback">播放解码</h2>
           <p data-i18n="settings.windowsDecoderDescription">默认保持原有播放方式；无法播放 HEVC 时，可尝试 CPU 软解。下次播放或切集时生效，软解会增加处理器占用。</p>
           <div class="app-update-actions"><button class="windows-playback-action account-action" data-mode="default" data-focus="windows-decode-default" aria-pressed="true" data-i18n="settings.windowsDefault">默认播放</button><button class="windows-playback-action account-action" data-mode="wasm" data-focus="windows-decode-wasm" aria-pressed="false" data-i18n="settings.windowsWasm">CPU 软解（WASM）</button></div>
           <p id="windows-decode-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card is-hidden" id="desktop-mini-titlebar-settings">
+        <div class="settings-card app-update-card is-hidden" id="desktop-mini-titlebar-settings" data-settings-group="interface">
           <h2 data-i18n="mini.titlebarSetting">小窗隐藏系统标题栏</h2>
           <p data-i18n="mini.titlebarSettingDescription">隐藏标题栏，通过小窗顶部拖动窗口。可随时恢复系统标题栏。</p>
           <div class="app-update-actions"><button class="desktop-mini-titlebar-action account-action" id="desktop-mini-titlebar-toggle" data-focus="desktop-mini-titlebar-toggle" aria-pressed="false">已关闭</button></div>
           <p id="desktop-mini-titlebar-state" role="status" aria-live="polite"></p>
         </div>
-        <div class="settings-card app-update-card" id="app-update-card">
+        <div class="settings-card app-update-card" id="app-update-card" data-settings-group="system">
           <h2 data-i18n="settings.updates">版本更新</h2>
           <p><span data-i18n="settings.currentVersion">当前版本 </span><strong id="app-current-version" data-i18n="ui.readingVersion">读取中…</strong></p>
           <p id="app-update-state" role="status" aria-live="polite" data-i18n="ui.updateDefault">启动后每天自动检查一次，播放时不打扰。</p>
           <div class="app-update-actions"><button class="app-update-action account-action" id="app-check-update" data-focus="app-check-update" data-i18n="settings.checkUpdates">检查更新</button><button class="app-update-action account-action is-hidden" id="desktop-download-update" data-focus="desktop-download-update" data-i18n="ui.downloadZip">下载更新 ZIP</button><button class="app-update-action account-action is-hidden" id="desktop-open-update-folder" data-focus="desktop-open-update-folder" data-i18n="settings.openFolder">打开所在文件夹</button><button class="app-update-action account-action is-hidden" id="app-open-licenses" data-focus="app-open-licenses" data-i18n="settings.licenses">开源许可</button></div>
           <pre id="desktop-update-notes" class="desktop-update-notes is-hidden"></pre>
+        </div>
+          </div>
         </div>
       </section>
 
@@ -733,6 +737,7 @@
   <script src="/recommendation-auto-cinema.js"></script>
   <script src="/recommendation-direction.js"></script>
   <script src="/sidebar-settings.js"></script>
+  <script src="/settings-navigation.js"></script>
   <script src="/watching-return.js"></script>
   <script src="/startup-page.js"></script>
   <script src="/announcements.js"></script>

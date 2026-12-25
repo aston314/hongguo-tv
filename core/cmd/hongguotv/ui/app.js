@@ -62,6 +62,7 @@
     accountInputs: '.account-input',
     accountKeypad: '.account-keypad-key',
     accountActions: '.account-action',
+    settingsCategories: '.settings-category',
     appUpdates: '.app-update-action',
     repairSettings: '.repair-action',
     announcements: '.announcement-action',
@@ -386,6 +387,12 @@
   var libraryPage = document.getElementById('library-page');
   var accountPage = document.getElementById('account-page');
   var settingsPage = document.getElementById('settings-page');
+  var settingsNavigation = !desktopShell && window.HongguoSettingsNavigation ? window.HongguoSettingsNavigation.create({
+    page: settingsPage,
+    content: document.getElementById('settings-content'),
+    isFocusTarget: isFocusTarget,
+    focus: goFocus
+  }) : null;
   var recommendedAppsPage = document.getElementById('recommended-apps-page');
   var accountData = null;
   var accountStatusInitialized = false;
@@ -1367,6 +1374,7 @@
     if (element.classList.contains('account-input')) return 'accountInputs';
     if (element.classList.contains('announcement-action')) return 'announcements';
     if (element.classList.contains('repair-action')) return 'repairSettings';
+    if (element.classList.contains('settings-category')) return 'settingsCategories';
     if (element.classList.contains('app-update-action')) return 'appUpdates';
     if (element.classList.contains('desktop-mini-titlebar-action')) return 'miniPlayerSettings';
     if (element.classList.contains('windows-playback-action')) return 'windowsPlayback';
@@ -1410,6 +1418,7 @@
   }
 
   function goFocus(element) {
+    if (typeof settingsNavigation !== 'undefined' && settingsNavigation && pageMode() === 'settings') settingsNavigation.prepareFocus(element);
     if (!element || element.disabled || !element.getClientRects().length) return;
     if (window.getComputedStyle(element).visibility !== 'visible') return;
     if (coreConnectionModalOpen && !element.closest('#core-connection-modal')) return;
@@ -1464,6 +1473,7 @@
     if (pageMode() === 'rank') return firstRankView();
     if (['favorites', 'likes'].indexOf(pageMode()) >= 0) return firstVisible('.library-tab.is-active') || firstVisible('.library-tab');
     if (pageMode() === 'follows') return firstVisible('.follow-tab.is-active') || firstVisible('.follow-tab');
+    if (pageMode() === 'settings' && typeof settingsNavigation !== 'undefined' && settingsNavigation) return settingsNavigation.selected();
     var remembered = lastPageFocus[pageMode()];
     if (isFocusTarget(remembered)) return remembered;
     if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');
@@ -1772,6 +1782,7 @@
       return moveDiscussion(current, direction);
     }
     var zone = zoneOf(current);
+    if (typeof settingsNavigation !== 'undefined' && settingsNavigation && settingsNavigation.contains(current)) return settingsNavigation.move(current, direction, activeSidebar());
     if (zone === 'accountCountry') {
       if (direction === 'right' || direction === 'down') return document.getElementById('account-phone');
       return direction === 'left' || direction === 'up' ? activeSidebar() : null;
@@ -3722,6 +3733,7 @@
     }
     else if (isPlaybackPage() && zoneOf(current) !== 'sidebar' && !shell.classList.contains('is-controls-hidden')) hideControls();
     else if (pageMode() === 'player') leavePlayer();
+    else if (pageMode() === 'settings' && typeof settingsNavigation !== 'undefined' && settingsNavigation && settingsNavigation.backTarget(current)) goFocus(settingsNavigation.backTarget(current));
     else if (zoneOf(current) !== 'sidebar') goFocus(activeSidebar());
     else return false;
     return true;
@@ -10272,7 +10284,7 @@
     restoreFocus: function (id) {
       var targets = focusables('#system-announcements [data-focus]');
       var target = targets.filter(function (node) { return node.getAttribute('data-focus') === id; })[0];
-      goFocus(target || firstVisible('#playback-repair-toggle') || selectedSidebarDisplay() || activeSidebar());
+      goFocus(target || firstVisible('#playback-repair-toggle') || (settingsNavigation && settingsNavigation.selected()) || selectedSidebarDisplay() || activeSidebar());
     },
     repairStatus: function () { return playbackRepair.snapshot(); },
     repairPlayback: function () {
