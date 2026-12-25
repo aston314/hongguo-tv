@@ -26,7 +26,7 @@ function element(attrs = {}, classes = [], rect = { left: 0, top: 0, width: 80, 
   };
 }
 
-function makeFixture() {
+function makeFixture(desktop = false) {
   const page = element(), content = element(), sidebar = element();
   content.clientHeight = 300;
   content.scrollHeight = 480;
@@ -74,7 +74,7 @@ function makeFixture() {
   const focus = [];
   let navigation;
   navigation = create({
-    page, content,
+    page, content, desktop,
     isFocusTarget(node) {
       return !node.disabled && !node.parent.classList.contains('is-hidden') &&
         node.parent.getAttribute('data-settings-group') === page.getAttribute('data-active-settings-group');
@@ -120,6 +120,21 @@ test('right/OK enters the selected option, directional keys traverse wrapped row
   assert.equal(f.navigation.move(language, 'down', f.sidebar), null);
   assert.equal(f.navigation.backTarget(language), f.buttons[0]);
   assert.equal(f.navigation.backTarget(f.buttons[0]), null);
+});
+
+test('desktop category mouse click selects without jumping to an option; keyboard still enters it', () => {
+  const f = makeFixture(true);
+  f.content.scrollTop = 100;
+  f.buttons[1].events.focus();
+  f.buttons[1].events.click({ detail: 1 });
+  assert.equal(f.navigation.selected(), f.buttons[1]);
+  assert.equal(f.content.scrollTop, 0);
+  assert.deepEqual(f.focus, []);
+  f.content.scrollTop = 50;
+  f.buttons[1].events.click({ detail: 1 });
+  assert.equal(f.content.scrollTop, 50, 'clicking current category preserves scroll');
+  f.buttons[1].events.click({ detail: 0 });
+  assert.deepEqual(f.focus, [f.cards.direction.children[1]]);
 });
 
 test('first and last control rows reveal category edges, not just the focused button', () => {
@@ -189,7 +204,8 @@ test('all existing setting cards belong to exactly one category and all locales 
   assert.equal(new Set(cards.map(match => match[1])).size, cardCount);
   assert.deepEqual(new Set(cards.map(match => match[2])), new Set(ids));
   const app = fs.readFileSync(require.resolve(base + 'app.js'), 'utf8');
-  assert.match(app, /settingsNavigation = !desktopShell && window\.HongguoSettingsNavigation/);
+  assert.match(app, /settingsNavigation = window\.HongguoSettingsNavigation/);
+  assert.match(app, /settingsNavigation = [^\n]+\n\s+page: settingsPage,\n\s+desktop: desktopShell,/);
   for (const locale of ['zh-CN', 'zh-TW', 'ja-JP']) {
     const strings = fs.readFileSync(require.resolve(base + 'locales/' + locale + '.js'), 'utf8');
     for (const key of ['categories', 'categoryInterface', 'categoryPlayback', 'categoryDanmaku', 'categorySystem']) assert.ok(strings.includes('settings.' + key));

@@ -392,8 +392,9 @@
   var libraryPage = document.getElementById('library-page');
   var accountPage = document.getElementById('account-page');
   var settingsPage = document.getElementById('settings-page');
-  var settingsNavigation = !desktopShell && window.HongguoSettingsNavigation ? window.HongguoSettingsNavigation.create({
+  var settingsNavigation = window.HongguoSettingsNavigation ? window.HongguoSettingsNavigation.create({
     page: settingsPage,
+    desktop: desktopShell,
     content: document.getElementById('settings-content'),
     isFocusTarget: isFocusTarget,
     focus: goFocus

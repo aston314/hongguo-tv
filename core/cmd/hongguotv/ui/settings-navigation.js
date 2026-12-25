@@ -161,8 +161,12 @@
     select('interface');
     buttons.forEach(function (button) {
       button.addEventListener('focus', function () { prepareFocus(button); });
-      button.addEventListener('click', function () {
+      button.addEventListener('click', function (event) {
         prepareFocus(button);
+        // Desktop pointer clicks keep focus in the category rail and leave
+        // the right pane at its top for natural wheel/trackpad browsing.
+        // Synthetic/keyboard confirmation still enters the selected option.
+        if (options.desktop && event && event.detail > 0) return;
         // A focused category is a browsing location, not a setting change.
         // Right enters its options; confirmation on the category does too.
         var target = entryFocus();

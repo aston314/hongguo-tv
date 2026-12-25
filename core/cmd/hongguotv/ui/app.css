@@ -1294,8 +1294,8 @@ html.native-playback .hero-video { display: none !important; }
 .repair-settings-card .app-update-actions { margin-top:.5rem; }
 .player-repair-action { min-height:3.2rem; padding:.65rem 1rem; }
 
-/* Fixed categories are enabled on TV and TV preview only. Desktop keeps its
-   regular scrollable settings cards (and their existing pointer behaviour). */
+/* Shared category rail and independent settings scrollport on TV and desktop.
+   Desktop pointer browsing uses native wheel/trackpad scrolling. */
 .settings-categories { display: none; }
 .settings-page.is-grouped { display: flex; flex-direction: column; overflow: hidden; padding: 1.15rem 1.6rem 1rem; }
 .settings-page.is-grouped .settings-heading { flex: 0 0 auto; margin-bottom: .75rem; }
