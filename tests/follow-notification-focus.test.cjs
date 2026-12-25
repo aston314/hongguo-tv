@@ -57,10 +57,10 @@ function fixture(count = 3, options = {}) {
   const tabs = node('follow-tabs', '', heading);
   const notificationsTab = node('follow-tab-notifications', 'follow-tab', tabs, 300, 60, 'button');
   notificationsTab.dataset.followView = 'notifications'; notificationsTab.dataset.focus = notificationsTab.id;
-  const follow = node('follow-tab-follow', 'follow-tab is-active', tabs, 450, 60, 'button');
-  follow.dataset.followView = 'follow'; follow.dataset.focus = follow.id;
-  const reservations = node('follow-tab-reservations', 'follow-tab', tabs, 600, 60, 'button');
+  const reservations = node('follow-tab-reservations', 'follow-tab', tabs, 450, 60, 'button');
   reservations.dataset.followView = 'reservations'; reservations.dataset.focus = reservations.id;
+  const follow = node('follow-tab-follow', 'follow-tab is-active', tabs, 600, 60, 'button');
+  follow.dataset.followView = 'follow'; follow.dataset.focus = follow.id;
   const actions = node('follow-actions', '', heading);
   const refresh = node('follow-refresh', 'follow-action', actions, 740, 60, 'button');
   const list = node('follow-list-view', '', root);
@@ -133,7 +133,15 @@ function fixture(count = 3, options = {}) {
   return { c: context, root, notificationsTab, follow, reservations, refresh, actions, list, grid, view, readAll, notificationList, reservationsView, reservation, card, plays, sidebar, sidebarBadge, node, visible };
 }
 
-test('follow page exposes three sibling tabs and a sidebar notification indicator', () => {
+test('follow page exposes three sibling tabs in visible and remote navigation order', () => {
+  const tabOrder = Array.from(html.matchAll(/<button[^>]*\bid="(follow-tab-(?:notifications|follow|reservations))"/g), m => m[1]);
+  assert.deepEqual(tabOrder, ['follow-tab-notifications', 'follow-tab-reservations', 'follow-tab-follow']);
+  assert.match(html, /id="follow-tabs"[^>]*aria-label="更新提醒、预约与追更"/);
+  assert.match(html, /class="follow-tab is-active"[^>]*id="follow-tab-follow"/);
+  for (const [locale, label] of [['zh-CN', '更新提醒、预约与追更'], ['zh-TW', '更新提醒、預約與追更'], ['ja-JP', '更新通知、予約、フォロー']]) {
+    const localeSource = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/locales/' + locale + '.js'), 'utf8');
+    assert.ok(localeSource.includes(label), locale);
+  }
   for (const [id, panel] of [['follow-tab-notifications', 'follow-notification-view'], ['follow-tab-follow', 'follow-list-view'], ['follow-tab-reservations', 'reservations-view']]) {
     const tag = html.match(new RegExp('<button[^>]*\\bid="' + id + '"[^>]*>'))?.[0];
     assert.ok(tag, `${id} has a stable DOM id`);
@@ -169,9 +177,10 @@ test('all three follow tabs switch sibling panels and keep the selected tab sync
   const f = fixture();
   assert.equal(f.c.zoneOf(f.refresh), 'followActions');
   assert.equal(f.c.zoneOf(f.readAll), 'followNotifications');
-  assert.equal(f.c.moveFrom(f.notificationsTab, 'right'), f.follow);
-  assert.equal(f.c.moveFrom(f.follow, 'right'), f.reservations);
-  assert.equal(f.c.moveFrom(f.reservations, 'left'), f.follow);
+  assert.equal(f.c.moveFrom(f.notificationsTab, 'right'), f.reservations);
+  assert.equal(f.c.moveFrom(f.reservations, 'right'), f.follow);
+  assert.equal(f.c.moveFrom(f.follow, 'left'), f.reservations);
+  assert.equal(f.c.moveFrom(f.reservations, 'left'), f.notificationsTab);
 
   f.c.switchFollowView('notifications');
   assert.equal(f.c.followView, 'notifications');

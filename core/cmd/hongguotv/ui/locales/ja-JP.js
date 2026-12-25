@@ -418,7 +418,7 @@
   "reservation.status": "予約状態",
   "reservation.description": "予約作品の公開状況を確認。",
   "follow.description": "作品詳細の「フォロー」で追加。",
-  "follow.sections": "更新通知、フォロー、予約",
+  "follow.sections": "更新通知、予約、フォロー",
   "follow.notifications": "更新通知",
   "follow.notificationLogin": "紅果アカウントにログインすると更新通知を確認できます。",
   "follow.markAllRead": "すべて既読にする",

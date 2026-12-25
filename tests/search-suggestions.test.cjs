@@ -79,11 +79,12 @@ test('suggestion panel uses the input and scan control width without counting se
   assert.doesNotMatch(css, /@media\s*\(min-width:\s*1500px\)\s*\{[^}]*\.search-input-wrap\s*\{\s*position:\s*static/);
 });
 
-test('reservation status tabs retain their previous compact pill appearance', () => {
+test('reservation status tabs share regular pill appearance while retaining minimum width', () => {
   const css = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.css'), 'utf8');
   assert.match(css, /\.reservation-tabs\s*\{[^}]*gap:\s*12px/);
-  assert.match(css, /\.reservation-tab\s*\{[^}]*min-width:\s*94px;[^}]*min-height:\s*42px;[^}]*background:\s*#20212a;[^}]*border-radius:\s*22px/);
-  assert.match(css, /\.reservation-tab\.is-active\s*\{[^}]*background:\s*#f35d7b/);
+  assert.match(css, /\.reservation-tab\s*\{[^}]*min-width:\s*94px;/);
+  assert.match(css, /\.new-filter, \.reservation-tab, \.library-type-filter, \.history-filter\s*\{[^}]*min-height:\s*42px;[^}]*background:\s*#20212a;[^}]*border-radius:\s*21px/);
+  assert.match(css, /\.new-filter\.is-active, \.reservation-tab\.is-active, \.library-type-filter\.is-active, \.history-filter\.is-active\s*\{[^}]*background:\s*#f35d7b/);
 });
 
 test('search suggestion requests are debounced and stale responses are ignored', () => {

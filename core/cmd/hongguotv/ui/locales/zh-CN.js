@@ -421,7 +421,7 @@
     'reservation.status': '预约状态',
     'reservation.description': '查看已上线和待上线的预约。',
     'follow.description': '在详情页点“追更”，即可添加。',
-    'follow.sections': '更新提醒、追更与预约',
+    'follow.sections': '更新提醒、预约与追更',
     'follow.notifications': '更新提醒',
     'follow.notificationLogin': '登录红果账号后查看更新提醒。',
     'follow.markAllRead': '全部标为已读',

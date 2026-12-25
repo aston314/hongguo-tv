@@ -418,7 +418,7 @@
   "reservation.status": "預約狀態",
   "reservation.description": "查看已上線與待上線的預約。",
   "follow.description": "在詳情頁點「追更」，即可加入。",
-  "follow.sections": "更新提醒、追更與預約",
+  "follow.sections": "更新提醒、預約與追更",
   "follow.notifications": "更新提醒",
   "follow.notificationLogin": "登入紅果帳號後查看更新提醒。",
   "follow.markAllRead": "全部標為已讀",
