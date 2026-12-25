@@ -748,6 +748,12 @@ html.android-shell #playback-command-menu { display: none !important; }
 .action-button-content { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; vertical-align: middle; }
 .action-button-label { min-width: 0; }
 .action-button-content > svg { display: block; flex: 0 0 18px; width: 18px; height: 18px; margin-right: 6px; pointer-events: none; }
+/* Optical alignment for Android's CJK fallback: on the SHIELD WebView the
+   inline-flex row sits ~1 CSS px low, and its text another ~1 px below the SVG.
+   Correct only the inner row/label, never the button or its focus outline. */
+html.android-shell .action-button-content,
+html.android-shell .action-button-label { position: relative; top: -1px; }
+
 .library-toolbar-button:disabled { opacity: .4; }
 .library-toolbar-button.is-focused, .library-toolbar-button:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; background: #f35d7b; color: #fff; }
 .library-count { margin-bottom: 20px; }
@@ -1329,3 +1335,13 @@ html.native-playback .hero-video { display: none !important; }
   .settings-category { padding: 8px; font-size: 17px; }
   .settings-page.is-grouped .settings-card { padding: 12px 14px 9px; }
 }
+
+/* Plain text pills use a smaller optical correction. Preserve their existing
+   minimum heights and horizontal padding; desktop/webOS remain unchanged. */
+html.android-shell .reservation-tab,
+html.android-shell .library-type-filter,
+html.android-shell .history-filter,
+html.android-shell .search-filter,
+html.android-shell .radar-filter { padding-bottom: 2px; }
+html.android-shell .settings-page.is-grouped .app-update-actions button { padding-top: 5px; padding-bottom: 7px; }
+html.android-shell .settings-page.is-grouped .settings-category { padding-top: 7px; padding-bottom: 9px; }
