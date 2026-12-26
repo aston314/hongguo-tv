@@ -1278,11 +1278,37 @@ html.native-playback .hero-video { display: none !important; }
 .account-login-methods { display: flex; flex-wrap: wrap; margin: 0 0 1.5rem; }
 .account-login-methods .account-action { margin: 0 .8rem .5rem 0; }
 .account-login-methods .is-active { background: #b92f45; color: #fff; }
-.account-qr-panel > p { line-height: 1.6; }
-.account-login-qr-box { width: 17.5rem; height: 17.5rem; max-width: 100%; margin: 1rem auto; background: #fff; border-radius: .5rem; }
+/* QR must remain entirely within the TV viewport while focus moves.
+   The logged-out sync note is alongside the code instead of a second card.
+   Phone/MFA/profile layouts keep the original account-card rules. */
+.account-page.is-qr-login .account-layout { display: block; margin-top: 1rem; }
+.account-page.is-qr-login .account-card { padding: 1.5rem; }
+.account-page.is-qr-login .account-sync-card { display: none; }
+.account-page.is-qr-login .account-login-methods { margin-bottom: .85rem; }
+.account-qr-panel { display: flex; align-items: center; }
+.account-login-qr-box { flex: 0 0 auto; width: 17.5rem; height: 17.5rem; background: #fff; border-radius: .5rem; overflow: hidden; }
 .account-login-qr-box img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.account-qr-status { min-height: 1.6em; font-size: 1.15rem; text-align: center; }
-#account-login-qr-expiry { text-align: center; }
+.account-qr-copy { flex: 1 1 auto; min-width: 0; margin-left: 1.5rem; }
+.account-qr-copy > p { margin: .4rem 0; }
+.account-qr-copy .account-qr-hint { margin-top: 0; color: #f1f1f5; font-size: 1.15rem; }
+.account-qr-status { min-height: 1.6em; font-size: 1.15rem; font-weight: 600; }
+#account-login-qr-expiry { margin: .25rem 0 0; }
+#account-login-qr-expiry:empty { display: none; }
+.account-qr-copy .account-form-actions { margin-top: .8rem; }
+.account-qr-sync-note { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #30303a; }
+.account-qr-sync-note strong { color: #c5c5d0; font-size: .95rem; font-weight: 600; }
+.account-qr-sync-note p { margin: .25rem 0 0; font-size: .95rem; }
+@media (max-height: 620px) {
+  .account-page.is-qr-login { padding-top: 1rem; padding-bottom: 1rem; }
+  .account-page.is-qr-login .account-layout { margin-top: .75rem; }
+  .account-page.is-qr-login .account-card { padding: 1rem; }
+  .account-page.is-qr-login .account-login-methods { margin-bottom: .5rem; }
+  .account-page.is-qr-login .account-login-methods .account-action { margin-bottom: .25rem; }
+  .account-login-qr-box { width: 15rem; height: 15rem; }
+  .account-qr-copy { margin-left: 1rem; }
+  .account-qr-copy .account-form-actions { margin-top: .6rem; }
+  .account-qr-sync-note { margin-top: .75rem; padding-top: .55rem; }
+}
 
 /* Playback rule repair: stable TV focus targets, no layout-changing animation. */
 .repair-card-heading { display:flex; align-items:center; justify-content:space-between; }

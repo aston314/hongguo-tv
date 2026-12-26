@@ -4442,6 +4442,7 @@
     var visible = available && accountLoginMethod === 'qr';
     document.getElementById('account-login-methods').classList.toggle('is-hidden', !available);
     document.getElementById('account-qr-panel').classList.toggle('is-hidden', !visible);
+    document.getElementById('account-page').classList.toggle('is-qr-login', visible);
     if (visible) { document.getElementById('account-login-form').classList.add('is-hidden'); document.getElementById('account-mfa').classList.add('is-hidden'); }
     ['phone', 'qr'].forEach(function (method) {
       var node = document.getElementById('account-method-' + method), selected = method === 'qr' ? visible : !visible;

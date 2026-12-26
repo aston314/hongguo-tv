@@ -73,11 +73,11 @@ test('QR is first and default on every capable service, with a phone fallback fo
   vm.runInContext(source.slice(source.indexOf('  function renderAccountQR('),source.indexOf('  function cancelAccountQR(')),context);
   context.renderAccountQR();assert.ok(nodes['account-login-methods'].classes.has('is-hidden'));assert.ok(nodes['account-qr-panel'].classes.has('is-hidden'));assert.equal(nodes['account-login-qr-image'].attrs.src,undefined);
   context.accountData.qr_login_available=true;context.accountLoginMethod='phone';context.accountQR.snapshot=()=>({active:false});context.renderAccountQR();assert.ok(!nodes['account-login-methods'].classes.has('is-hidden'));assert.ok(nodes['account-qr-panel'].classes.has('is-hidden'));
-  context.accountLoginMethod='qr';context.accountQR.snapshot=()=>({active:true,state:'pending'});context.renderAccountQR();assert.ok(!nodes['account-qr-panel'].classes.has('is-hidden'));assert.ok(nodes['account-login-form'].classes.has('is-hidden'));
+  context.accountLoginMethod='qr';context.accountQR.snapshot=()=>({active:true,state:'pending'});context.renderAccountQR();assert.ok(!nodes['account-qr-panel'].classes.has('is-hidden'));assert.ok(nodes['account-login-form'].classes.has('is-hidden'));assert.ok(nodes['account-page'].classes.has('is-qr-login'));
   context.accountQR.snapshot=()=>({active:false,state:'idle'});context.renderAccountQR();
   context.pageMode=()=> 'account';context.renderAccountQR();
   context.accountQR.snapshot=()=>({active:false,state:'cancelled'});context.renderAccountQR();
-  context.accountLoginMethod='phone';context.accountQR.snapshot=()=>({active:false,state:'idle'});context.renderAccountQR();
+  context.accountLoginMethod='phone';context.accountQR.snapshot=()=>({active:false,state:'idle'});context.renderAccountQR();assert.ok(!nodes['account-page'].classes.has('is-qr-login'));
   // SMS stop and QR changes synchronously re-render the account page. Rendering
   // must not start QR recursively when those callbacks fire.
   let stopped=0, starts=0;

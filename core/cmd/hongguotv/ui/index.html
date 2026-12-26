@@ -360,12 +360,17 @@
               <button type="button" class="account-action" id="account-method-phone" data-focus="account-method-phone" aria-pressed="false" data-i18n="account.phoneLogin">手机号登录</button>
             </div>
             <div id="account-qr-panel" class="account-qr-panel is-hidden">
-              <h2 data-i18n="account.qrLogin">扫码登录</h2>
-              <p data-i18n="account.qrHint">打开手机红果短剧 App，扫描二维码并确认登录</p>
               <div class="account-login-qr-box"><img id="account-login-qr-image" class="is-hidden" width="280" height="280" alt="红果 App 登录二维码" data-i18n-alt="account.qrAlt"></div>
-              <p id="account-login-qr-status" class="account-qr-status" role="status" aria-live="polite"></p>
-              <p id="account-login-qr-expiry" class="account-footnote"></p>
-              <div class="account-form-actions"><button type="button" class="account-action account-primary" id="account-qr-refresh" data-focus="account-qr-refresh" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg><span class="action-button-label" data-i18n="account.qrRefresh">重新获取</span></span></button><button type="button" class="account-action" id="account-qr-cancel" data-focus="account-qr-cancel" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-close" xlink:href="#icon-close"></use></svg><span class="action-button-label" data-i18n="common.cancel">取消</span></span></button></div>
+              <div class="account-qr-copy">
+                <p class="account-qr-hint" data-i18n="account.qrHint">打开手机红果短剧 App，扫描二维码并确认登录</p>
+                <p id="account-login-qr-status" class="account-qr-status" role="status" aria-live="polite"></p>
+                <p id="account-login-qr-expiry" class="account-footnote"></p>
+                <div class="account-form-actions"><button type="button" class="account-action account-primary" id="account-qr-refresh" data-focus="account-qr-refresh" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg><span class="action-button-label" data-i18n="account.qrRefresh">重新获取</span></span></button><button type="button" class="account-action" id="account-qr-cancel" data-focus="account-qr-cancel" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-close" xlink:href="#icon-close"></use></svg><span class="action-button-label" data-i18n="common.cancel">取消</span></span></button></div>
+                <div class="account-qr-sync-note">
+                  <strong data-i18n="ui.notLoggedInLocal">未登录 · 记录保存在本机</strong>
+                  <p data-i18n="ui.loginSyncCopy">收藏、点赞、观看历史和播放进度会与红果账号同步。</p>
+                </div>
+              </div>
             </div>
             <div id="account-login-form">
               <h2 data-i18n="account.phoneLogin">手机号登录</h2>
