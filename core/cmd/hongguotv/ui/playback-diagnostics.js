@@ -158,6 +158,15 @@
     add(tr('diagnostic.systemArch'), device.sdk ? 'Android ' + text(device.android_version, 20) + ' / API ' + num(device.sdk) + ' · ' + bits + (arch ? ' / ' + arch : '') : (android ? tr('diagnostic.androidBitsUnknown') : tr('diagnostic.desktopBrowser')) + (arch ? ' / ' + arch : ''));
     rows = rows.concat(snapshot.environmentRows || []);
     add('WebView', webview);
+    function mib(bytes) { return (num(bytes) / 1048576).toFixed(1) + ' MiB'; }
+    if (typeof device.app_pss_kb === 'number') add(tr('diagnostic.appMemoryPss'), mib(device.app_pss_kb * 1024) + ' · Java ' + mib(device.java_heap_bytes) + ' / ' + mib(device.java_heap_max_bytes));
+    if (typeof device.webview_js_heap_bytes === 'number') add(tr('diagnostic.webviewJSHeap'), mib(device.webview_js_heap_bytes));
+    if (typeof core.core_heap_bytes === 'number') add(tr('diagnostic.coreMemory'), mib(core.core_heap_bytes) + ' / ' + mib(core.core_heap_in_use_bytes) + ' · ' + tr('diagnostic.coreGoroutines', {value:num(core.core_goroutines)}));
+    if (core.cache) {
+      add(tr('diagnostic.diskMediaCache'), mib(core.cache.disk_bytes) + ' · ' + tr('diagnostic.cacheEntries', {value:num(core.cache.full_entries)}));
+      add(tr('diagnostic.rangeMemoryCache'), mib(core.cache.range_bytes) + ' · ' + tr('diagnostic.cacheEntries', {value:num(core.cache.range_entries)}) + ' · ' + tr('diagnostic.cacheActivity', {readers:num(core.cache.active_readers), preparing:num(core.cache.preparing)}));
+    }
+
     var route = snapshot.playbackRoute;
     if (route) {
       var preferred = text(route.preferred_path, 16) || 'HTML5';

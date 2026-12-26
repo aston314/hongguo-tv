@@ -169,3 +169,33 @@ func TestPlaybackDiagnosticsExposeMediaPreparationDurations(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaybackDiagnosticsResourceBudgets(t *testing.T) {
+	root := isolatedMediaJobs(t)
+	ready := make(chan struct{})
+	close(ready)
+	token := "1234567890abcdef12345678"
+	path := root + "/fixture.mp4"
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	miniReelState.Lock()
+	miniReelState.jobs[token] = &miniReelMediaJob{Ready: ready, Path: path, Readers: 1}
+	miniReelState.jobs["abcdef1234567890abcdef12"] = &miniReelMediaJob{Ready: ready, Range: &miniReelRangeSource{Prefix: make([]byte, 1024)}}
+	miniReelState.Unlock()
+	w := httptest.NewRecorder()
+	(&server{}).playbackDiagnostics(w, httptest.NewRequest("GET", "/api/v1/player/diagnostics", nil))
+	var payload struct {
+		Data playbackDiagnosticResponse `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	c := payload.Data.Cache
+	if c.FullEntries != 1 || c.RangeEntries != 1 || c.ActiveReaders != 1 || c.DiskBytes != 7 || c.RangeBytes <= 1024 || payload.Data.CoreHeapBytes == 0 || payload.Data.CoreGoroutines == 0 {
+		t.Fatalf("unexpected aggregate snapshot %+v", payload.Data)
+	}
+	if strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), path) {
+		t.Fatal("private cache identity leaked")
+	}
+}

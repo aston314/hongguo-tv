@@ -51,7 +51,13 @@ const (
 	miniReelTTL                = 2 * time.Hour
 	miniReelRangeTTL           = 15 * time.Minute
 	miniReelMaxBytes           = 512 << 20
-	miniReelMaxCache           = 512 << 20
+	miniReelMaxCache           = 512 << 20 // completed files on disk
+	miniReelMaxRangeCache      = 32 << 20  // retained range metadata in RAM
+	miniReelMaxRangeSource     = 16 << 20
+	miniReelMaxFullEntries     = 24
+	miniReelMaxRangeEntries    = 12
+	miniReelMaxFailedEntries   = 8
+	miniReelFailedTTL          = time.Minute
 	miniReelVideoModelAttempts = 3
 	miniReelIdentityRefreshGap = 10 * time.Minute
 	miniReelIdentityCandidates = 4
@@ -96,6 +102,7 @@ type miniReelMediaJob struct {
 	Context     context.Context
 	Cancel      context.CancelFunc
 	Waiters     int
+	Readers     int // active HTTP media responses, protected by miniReelState
 	ResolveMS   int64
 	DownloadMS  int64
 	DecryptMS   int64
@@ -318,16 +325,12 @@ func handleMiniReelMedia(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSuffix(name, ".mp4")
 	w = &diagnosticMediaWriter{ResponseWriter: w, token: token}
 
-	miniReelState.Lock()
-	job := miniReelState.jobs[token]
-	if job != nil {
-		job.Accessed = time.Now()
-	}
-	miniReelState.Unlock()
-	if job == nil || !isMiniReelReady(job.Ready) {
+	job, release := acquireMiniReelMediaReader(token)
+	if job == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "media is not prepared"})
 		return
 	}
+	defer release()
 	if job.Range != nil {
 		serveMiniReelRangeMedia(w, r, job.Range)
 		return
@@ -352,6 +355,27 @@ func handleMiniReelMedia(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	miniReelApplyCORS(w.Header())
 	http.ServeContent(w, r, name, stat.ModTime(), file)
+}
+
+// A playback HTTP response is a real consumer too, not just the resolver's
+// waiter. Protect its file/index for the duration of the response, including
+// slow or cancelled readers; subsequent seeks refresh its LRU age.
+func acquireMiniReelMediaReader(token string) (*miniReelMediaJob, func()) {
+	miniReelState.Lock()
+	job := miniReelState.jobs[token]
+	if job == nil || job.Ready == nil || !isMiniReelReady(job.Ready) || job.Err != nil {
+		miniReelState.Unlock()
+		return nil, func() {}
+	}
+	job.Accessed = time.Now()
+	job.Readers++
+	miniReelState.Unlock()
+	return job, func() {
+		miniReelState.Lock()
+		job.Readers--
+		job.Accessed = time.Now()
+		miniReelState.Unlock()
+	}
 }
 
 func resolveMiniReelMedia(ctx context.Context, seriesID, vid string) (map[string]any, error) {
@@ -484,6 +508,8 @@ acquire:
 	if job.Err != nil {
 		return nil, job.Err
 	}
+	// Keep the returned source newest through the resolver-to-player handoff.
+	job.Accessed = time.Now()
 	return map[string]any{
 		"path":         "/minireel-proxy/media/" + token + ".mp4",
 		"quality":      job.Quality,
@@ -527,9 +553,12 @@ func prepareMiniReelMedia(ctx context.Context, job *miniReelMediaJob, token, ser
 		}
 		if len(option.Key) > 0 {
 			decryptStarted := time.Now()
-			err := decryptMiniReelMP4(path, option.Key)
+			err := decryptMiniReelMP4Context(ctx, path, option.Key)
 			job.DecryptMS += time.Since(decryptStarted).Milliseconds()
 			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				var pathError *os.PathError
 				if errors.As(err, &pathError) {
 					return playbackStorageError(err)
@@ -686,57 +715,72 @@ func miniReelCleanupLocked() {
 		cleanupMediaCacheRoots(base, miniReelState.root, filepath.Clean(base) != filepath.Clean(os.TempDir()))
 		miniReelState.lastRootCleanup = now
 	}
-	for token, job := range miniReelState.jobs {
-		ready := job.Ready != nil && isMiniReelReady(job.Ready)
-		ttl := miniReelTTL
-		if ready && job.Range != nil {
-			ttl = miniReelRangeTTL
-		}
-		if job.Waiters > 0 || now.Sub(job.Accessed) <= ttl || !ready {
-			continue
-		}
-		if miniReelState.root != "" {
-			_ = os.RemoveAll(filepath.Join(miniReelState.root, token))
-		}
-		delete(miniReelState.jobs, token)
-	}
-	if miniReelState.root == "" {
-		return
-	}
+	// Failed entries remain briefly available for cancellation diagnostics;
+	// successful disk files and RAM indexes are evicted independently.
 	type cacheEntry struct {
 		token    string
 		accessed time.Time
 		size     int64
 	}
-	entries := []cacheEntry{}
-	var total int64
+	type cachePool struct {
+		entries []cacheEntry
+		total   int64
+		count   int
+	}
+	var disk, memory, failed cachePool
+	remove := func(token string) bool {
+		if miniReelState.root != "" {
+			if err := os.RemoveAll(filepath.Join(miniReelState.root, token)); err != nil {
+				return false // retain accounting and retry on the next cleanup
+			}
+		}
+		delete(miniReelState.jobs, token)
+		return true
+	}
 	for token, job := range miniReelState.jobs {
 		if job.Ready == nil || !isMiniReelReady(job.Ready) {
 			continue
 		}
-		size := int64(0)
-		if job.Range != nil {
-			size = miniReelRangeMemorySize(job.Range)
-		} else if job.Path != "" {
-			size = miniReelDirectorySize(filepath.Dir(job.Path))
+		protected := job.Waiters > 0 || job.Readers > 0
+		pool, ttl, size := &disk, miniReelTTL, int64(0)
+		if job.Err != nil || (job.Range == nil && job.Path == "") {
+			pool, ttl = &failed, miniReelFailedTTL
+		} else if job.Range != nil {
+			pool, ttl, size = &memory, miniReelRangeTTL, miniReelRangeMemorySize(job.Range)
 		} else {
+			size = miniReelDirectorySize(filepath.Dir(job.Path))
+		}
+		if !protected && now.Sub(job.Accessed) > ttl && remove(token) {
 			continue
 		}
-		total += size
-		if job.Waiters > 0 {
-			continue
+		pool.total += size
+		pool.count++
+		if !protected {
+			pool.entries = append(pool.entries, cacheEntry{token, job.Accessed, size})
 		}
-		entries = append(entries, cacheEntry{token: token, accessed: job.Accessed, size: size})
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].accessed.Before(entries[j].accessed) })
-	for _, entry := range entries {
-		if total <= miniReelMaxCache {
-			break
+	evict := func(pool *cachePool, maxBytes int64, maxEntries int) {
+		sort.Slice(pool.entries, func(i, j int) bool { return pool.entries[i].accessed.Before(pool.entries[j].accessed) })
+		for i, entry := range pool.entries {
+			if pool.total <= maxBytes && pool.count <= maxEntries {
+				break
+			}
+			// If live readers alone exhaust a budget, keep the newest
+			// completed playable source available for the immediate handoff.
+			// The soft excess ends when the live reader retires and cleanup runs.
+			if maxBytes > 0 && i == len(pool.entries)-1 && pool.count > 1 {
+				break
+			}
+			if !remove(entry.token) {
+				continue
+			}
+			pool.total -= entry.size
+			pool.count--
 		}
-		_ = os.RemoveAll(filepath.Join(miniReelState.root, entry.token))
-		delete(miniReelState.jobs, entry.token)
-		total -= entry.size
 	}
+	evict(&disk, miniReelMaxCache, miniReelMaxFullEntries)
+	evict(&memory, miniReelMaxRangeCache, miniReelMaxRangeEntries)
+	evict(&failed, 0, miniReelMaxFailedEntries)
 }
 
 func miniReelDirectorySize(directory string) int64 {
@@ -2180,69 +2224,6 @@ type mp4Sample struct {
 	Offset int
 	Size   int
 	IV     []byte
-}
-
-func decryptMiniReelMP4(path string, key []byte) error {
-	if len(key) != 16 {
-		return errors.New("CENC key must be 16 bytes")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	rootBoxes, err := parseMP4Boxes(data, 0, len(data))
-	if err != nil {
-		return err
-	}
-	moov, ok := firstMP4Box(rootBoxes, "moov")
-	if !ok {
-		return errors.New("MP4 has no moov box")
-	}
-	trakBoxes, err := parseMP4Boxes(data, moov.Payload, moov.End)
-	if err != nil {
-		return err
-	}
-	decryptedTracks := 0
-	for _, trak := range trakBoxes {
-		if trak.Type != "trak" {
-			continue
-		}
-		stbl, ok := findMP4Path(data, trak, "mdia", "minf", "stbl")
-		if !ok {
-			continue
-		}
-		senc, hasSenc := findMP4Child(data, stbl, "senc")
-		if !hasSenc {
-			continue
-		}
-		samples, err := mp4TrackSamples(data, stbl, senc)
-		if err != nil {
-			return err
-		}
-		if len(samples) == 0 {
-			continue
-		}
-		block, err := aes.NewCipher(key)
-		if err != nil {
-			return err
-		}
-		for _, sample := range samples {
-			if sample.Offset < 0 || sample.Size < 0 || sample.Offset+sample.Size > len(data) {
-				return errors.New("MP4 sample is outside file")
-			}
-			if err := decryptMP4Sample(data[sample.Offset:sample.Offset+sample.Size], sample.IV, block); err != nil {
-				return err
-			}
-		}
-		decryptedTracks++
-		if err := renameEncryptedSampleEntry(data, stbl); err != nil {
-			return err
-		}
-	}
-	if decryptedTracks == 0 {
-		return errors.New("MP4 has no supported senc samples")
-	}
-	return os.WriteFile(path, data, 0600)
 }
 
 func firstMP4Box(boxes []mp4Box, typ string) (mp4Box, bool) {

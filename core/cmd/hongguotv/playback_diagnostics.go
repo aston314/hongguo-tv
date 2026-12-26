@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -66,19 +67,59 @@ func (w *diagnosticMediaWriter) Write(p []byte) (int, error) {
 }
 func (w *diagnosticMediaWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// These are estimates of the cache index and process heap, not total device
+// memory. Capture only on the explicit diagnostic endpoint, never per frame.
+type playbackCacheDiagnostic struct {
+	DiskBytes     int64 `json:"disk_bytes"`
+	RangeBytes    int64 `json:"range_bytes"`
+	FullEntries   int   `json:"full_entries"`
+	RangeEntries  int   `json:"range_entries"`
+	ActiveReaders int   `json:"active_readers"`
+	Preparing     int   `json:"preparing"`
+}
+
+func snapshotPlaybackCache() playbackCacheDiagnostic {
+	miniReelState.Lock()
+	defer miniReelState.Unlock()
+	var out playbackCacheDiagnostic
+	for _, job := range miniReelState.jobs {
+		out.ActiveReaders += job.Readers
+		if job.Ready == nil || !isMiniReelReady(job.Ready) {
+			out.Preparing++
+			continue
+		}
+		if job.Err != nil {
+			continue
+		}
+		if job.Range != nil {
+			out.RangeEntries++
+			out.RangeBytes += miniReelRangeMemorySize(job.Range)
+		}
+		if job.Path != "" {
+			out.FullEntries++
+			out.DiskBytes += miniReelDirectorySize(filepath.Dir(job.Path))
+		}
+	}
+	return out
+}
+
 type playbackDiagnosticResponse struct {
-	Version          string `json:"version"`
-	OS               string `json:"os"`
-	Arch             string `json:"arch"`
-	MediaPrepared    bool   `json:"media_prepared"`
-	MediaMode        string `json:"media_mode,omitempty"`
-	MediaBytes       int64  `json:"media_bytes"`
-	MediaHTTPStatus  int    `json:"media_http_status"`
-	MediaAgeSeconds  int    `json:"media_age_seconds"`
-	MediaResolveMS   int64  `json:"media_resolve_ms,omitempty"`
-	MediaDownloadMS  int64  `json:"media_download_ms,omitempty"`
-	MediaDecryptMS   int64  `json:"media_decrypt_ms,omitempty"`
-	MediaRangeInitMS int64  `json:"media_range_init_ms,omitempty"`
+	Version            string                  `json:"version"`
+	OS                 string                  `json:"os"`
+	Arch               string                  `json:"arch"`
+	MediaPrepared      bool                    `json:"media_prepared"`
+	MediaMode          string                  `json:"media_mode,omitempty"`
+	MediaBytes         int64                   `json:"media_bytes"`
+	MediaHTTPStatus    int                     `json:"media_http_status"`
+	MediaAgeSeconds    int                     `json:"media_age_seconds"`
+	MediaResolveMS     int64                   `json:"media_resolve_ms,omitempty"`
+	MediaDownloadMS    int64                   `json:"media_download_ms,omitempty"`
+	MediaDecryptMS     int64                   `json:"media_decrypt_ms,omitempty"`
+	MediaRangeInitMS   int64                   `json:"media_range_init_ms,omitempty"`
+	Cache              playbackCacheDiagnostic `json:"cache"`
+	CoreHeapBytes      uint64                  `json:"core_heap_bytes"`
+	CoreHeapInUseBytes uint64                  `json:"core_heap_in_use_bytes"`
+	CoreGoroutines     int                     `json:"core_goroutines"`
 }
 
 func (s *server) playbackDiagnostics(w http.ResponseWriter, r *http.Request) {
@@ -127,5 +168,10 @@ func (s *server) playbackDiagnostics(w http.ResponseWriter, r *http.Request) {
 			result.MediaAgeSeconds = int(time.Since(item.At).Seconds())
 		}
 	}
+	result.Cache = snapshotPlaybackCache()
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	result.CoreHeapBytes, result.CoreHeapInUseBytes = memory.HeapAlloc, memory.HeapInuse
+	result.CoreGoroutines = runtime.NumGoroutine()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": result})
 }

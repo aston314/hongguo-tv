@@ -175,6 +175,9 @@ func openMiniReelRangeSource(ctx context.Context, option miniReelOption, vid str
 		Samples: samples, Key: append([]byte(nil), option.Key...), VID: vid, Quality: option.Quality,
 		Codec: option.Codec, CodecMode: codecMode, ContentType: contentType,
 		Width: option.Width, Height: option.Height}
+	if miniReelRangeMemorySize(source) > miniReelMaxRangeSource {
+		return nil, errors.New("MP4 range index exceeds retained memory budget")
+	}
 	return source, nil
 }
 
@@ -342,9 +345,9 @@ func miniReelRangeMemorySize(source *miniReelRangeSource) int64 {
 	if source == nil {
 		return 0
 	}
-	size := int64(len(source.Prefix) + len(source.Key) + 128)
+	size := int64(cap(source.Prefix)) + int64(cap(source.Key)) + 256 + int64(cap(source.Samples))*64
 	for _, sample := range source.Samples {
-		size += 64 + int64(len(sample.IV))
+		size += int64(cap(sample.IV))
 	}
 	return size
 }

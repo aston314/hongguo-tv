@@ -135,6 +135,9 @@ public class MainActivity extends Activity {
             @JavascriptInterface public String readDevice() {
                 return pageReady && !destroyed ? diagnosticDeviceJSON : "{}";
             }
+            @JavascriptInterface public String readMemory() {
+                return pageReady && !destroyed ? DeviceDiagnostics.memorySnapshot() : "{}";
+            }
             @JavascriptInterface public boolean isTelevision() {
                 return DeviceDiagnostics.isTelevision(MainActivity.this);
             }

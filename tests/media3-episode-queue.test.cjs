@@ -15,7 +15,7 @@ function fixture(options={}){
     queueNext(data,callbacks){appends.push({data,callbacks});return true},
     cancelQueuedNext(){calls.push('cancel-queue')}
   };
-  const p={item:{series_id:'123',vid_list:['111','222','333','444','555'],content_type:'1004'},
+  const p={item:{series_id:'123',vid_list:Array.from({length:options.episodes||5},(_,i)=>String((i+1)*111)),content_type:'1004'},
     vid:'111',episode:1,generation:1,owner:2,started:true,completed:false,stableSince:1,presentation:{}};
   const c=vm.createContext({
     Promise,Number,Object,Math,Date,AbortController,androidShell:options.android!==false,
@@ -117,4 +117,28 @@ test('evicted, unfinished, Range, non-Android and automatic playback results kee
   f.c.episodePrefetch.cancel();
   head.resolve({ok:true});await tick();
   assert.equal(f.appends.length,0,'a late cache check cannot append after cancellation');
+});
+
+test('200 consecutive native queue handoffs retire the previous ownership without duplicate prefetch or recovery',async()=>{
+  const f=fixture({episodes:201});
+  for(let episode=1;episode<=200;episode++){
+    const old=f.c.activePlayback;
+    f.c.episodePrefetch.maybe(f.info());
+    await tick();await tick();
+    const next=f.appends.at(-1);
+    assert.ok(next.callbacks.accept(),String(episode));
+    next.callbacks.transition({position:59,duration:60});
+    assert.equal(old.completed,true);
+    assert.equal(f.c.activePlayback.episode,episode+1);
+    assert.equal(f.c.activePlayback.generation,episode+1);
+    assert.equal(f.c.media3EpisodeQueue,null);
+    assert.equal(next.callbacks.accept(),false);
+    assert.equal(f.c.activePlayback.started,false,'still requires the next frame');
+    f.c.activePlayback.started=true;
+    // The arrays are test logging only; production keeps one queued candidate.
+    if(episode>1) assert.equal(f.appends.at(-2).callbacks.accept(),false);
+  }
+  assert.equal(f.resolveCount(),200);
+  assert.equal(f.history.length,200);
+  assert.equal(f.calls.filter(x=>Array.isArray(x)&&x[0]==='HEAD').length,200);
 });

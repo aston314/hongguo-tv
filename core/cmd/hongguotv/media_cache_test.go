@@ -221,3 +221,104 @@ func TestMediaCacheEvictsOldFilesAt512MiBAndProtectsWaiters(t *testing.T) {
 		t.Fatal("expired cache survived TTL", count)
 	}
 }
+
+// Simulate 200 episode transitions without contacting upstream. Sparse files
+// represent completed downloads, real byte slices represent retained indexes.
+// Disk and RAM budgets must hold independently while an old response is live.
+func TestMediaCacheTwoHundredTransitions(t *testing.T) {
+	root := isolatedMediaJobs(t)
+	base := time.Now()
+	add := func(i int, rangeJob bool) string {
+		t.Helper()
+		token := fmt.Sprintf("%024x", i*2)
+		if rangeJob {
+			token = fmt.Sprintf("%024x", i*2+1)
+		}
+		ready := make(chan struct{})
+		close(ready)
+		job := &miniReelMediaJob{Ready: ready, Accessed: base.Add(time.Duration(i) * time.Millisecond)}
+		if rangeJob {
+			job.Range = &miniReelRangeSource{Prefix: make([]byte, 4<<20)}
+		} else {
+			dir := filepath.Join(root, token)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			job.Path = filepath.Join(dir, token+".mp4")
+			f, err := os.Create(job.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = f.Truncate(32 << 20); err != nil {
+				f.Close()
+				t.Fatal(err)
+			}
+			f.Close()
+		}
+		miniReelState.Lock()
+		miniReelState.jobs[token] = job
+		miniReelState.Unlock()
+		return token
+	}
+	firstDisk, firstRange := add(0, false), add(0, true)
+	diskReader, releaseDisk := acquireMiniReelMediaReader(firstDisk)
+	rangeReader, releaseRange := acquireMiniReelMediaReader(firstRange)
+	if diskReader == nil || rangeReader == nil {
+		t.Fatal("cannot acquire active media")
+	}
+	measure := func() (int64, int64, int, int, int) {
+		miniReelState.Lock()
+		defer miniReelState.Unlock()
+		var diskBytes, rangeBytes int64
+		var diskCount, rangeCount, failedCount int
+		for _, job := range miniReelState.jobs {
+			if job.Err != nil {
+				failedCount++
+				continue
+			}
+			if job.Range != nil {
+				rangeBytes += miniReelRangeMemorySize(job.Range)
+				rangeCount++
+			} else {
+				diskBytes += miniReelDirectorySize(filepath.Dir(job.Path))
+				diskCount++
+			}
+		}
+		return diskBytes, rangeBytes, diskCount, rangeCount, failedCount
+	}
+	for i := 1; i <= 200; i++ {
+		newDisk, newRange := add(i, false), add(i, true)
+		failedToken := fmt.Sprintf("%024x", 10000+i)
+		ready := make(chan struct{})
+		close(ready)
+		miniReelState.Lock()
+		miniReelState.jobs[failedToken] = &miniReelMediaJob{Ready: ready, Err: fmt.Errorf("fixture failure"), Accessed: base.Add(time.Duration(i) * time.Millisecond)}
+		miniReelCleanupLocked()
+		live := miniReelState.jobs[firstDisk] == diskReader && miniReelState.jobs[firstRange] == rangeReader
+		handoff := miniReelState.jobs[newDisk] != nil && miniReelState.jobs[newRange] != nil
+		miniReelState.Unlock()
+		if !live || !handoff {
+			t.Fatalf("transition %d lost active/next media", i)
+		}
+		db, rb, dc, rc, fc := measure()
+		if db > miniReelMaxCache || rb > miniReelMaxRangeCache || dc > miniReelMaxFullEntries || rc > miniReelMaxRangeEntries || fc > miniReelMaxFailedEntries {
+			t.Fatalf("transition %d exceeded budgets: %d/%d bytes, counts %d/%d/%d", i, db, rb, dc, rc, fc)
+		}
+	}
+	if _, err := os.Stat(diskReader.Path); err != nil {
+		t.Fatal("active file was removed", err)
+	}
+	releaseDisk()
+	releaseRange()
+	miniReelState.Lock()
+	diskReader.Accessed = base.Add(-3 * time.Hour)
+	rangeReader.Accessed = base.Add(-3 * time.Hour)
+	miniReelCleanupLocked()
+	remaining := miniReelState.jobs[firstDisk] != nil || miniReelState.jobs[firstRange] != nil
+	miniReelState.Unlock()
+	if remaining {
+		t.Fatal("retired readers did not become reclaimable")
+	}
+	db, rb, dc, rc, fc := measure()
+	t.Logf("200 transitions, final disk=%d MiB (%d entries), range=%d MiB (%d entries), failures=%d", db>>20, dc, rb>>20, rc, fc)
+}

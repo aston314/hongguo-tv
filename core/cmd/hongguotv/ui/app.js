@@ -3305,6 +3305,10 @@
     var contextGeneration = feedGeneration, contextOwner = accountEpoch, contextPlayback = activePlayback;
     var device = desktopShell ? { app_version: window.HongguoDesktop.version } : {};
     try { if (window.HongguoTVDiagnostics) device = JSON.parse(window.HongguoTVDiagnostics.readDevice()); } catch (ignored) {}
+    try { if (window.HongguoTVDiagnostics && window.HongguoTVDiagnostics.readMemory) device = Object.assign(device, JSON.parse(window.HongguoTVDiagnostics.readMemory())); } catch (ignoredMemory) {}
+    // Chromium's optional memory value measures JS heap only, not renderer PSS.
+    try { if (window.performance && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') device.webview_js_heap_bytes = performance.memory.usedJSHeapSize; } catch (ignoredJSHeap) {}
+
     var sampleRequested = false, adapter = window.HongguoNativePlaybackAdapter;
     try { if (adapter && adapter.requestDiagnosticSample) sampleRequested = adapter.requestDiagnosticSample(); } catch (ignoredSample) {}
     var playerDiagnostics = readCurrentPlaybackDiagnostics(video);

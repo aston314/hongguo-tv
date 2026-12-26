@@ -33,6 +33,19 @@ final class DeviceDiagnostics {
         }
     }
 
+    // Called only for a user-opened playback diagnostic. PSS covers this app
+    // process (including its native player), not isolated renderer/Go processes.
+    static String memorySnapshot() {
+        JSONObject facts = new JSONObject();
+        try {
+            Runtime runtime = Runtime.getRuntime();
+            facts.put("app_pss_kb", android.os.Debug.getPss());
+            facts.put("java_heap_bytes", runtime.totalMemory() - runtime.freeMemory());
+            facts.put("java_heap_max_bytes", runtime.maxMemory());
+        } catch (Exception ignored) { }
+        return facts.toString();
+    }
+
     static String snapshot(Context context) {
         JSONObject facts = new JSONObject();
         try {

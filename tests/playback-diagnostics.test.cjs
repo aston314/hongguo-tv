@@ -208,3 +208,18 @@ test('diagnostics show both preparation failures and a numeric business code wit
   assert.equal(rows['上游业务码'],'101000');
   assert.doesNotMatch(JSON.stringify(report),/private|secret|HTTP 502/);
 });
+
+test('resource diagnostics distinguish disk, estimated Range RAM, JS heap, app PSS and Go heap without exposing tokens',()=>{
+  const m=1048576;
+  const s=snapshot({device:{app_pss_kb:128*1024,java_heap_bytes:20*m,java_heap_max_bytes:128*m,webview_js_heap_bytes:12*m},
+    core:{core_heap_bytes:28*m,core_heap_in_use_bytes:40*m,core_goroutines:17,cache:{disk_bytes:256*m,range_bytes:12*m,full_entries:8,range_entries:4,active_readers:1,preparing:1,token:'private-url'}}});
+  const rows=Object.fromEntries(diagnostics.report(s).rows.map(x=>[x.label,x.value]));
+  assert.match(rows['应用主进程 PSS'],/128.0 MiB.*20.0 MiB/);
+  assert.match(rows['WebView JS 堆（非进程总内存）'],/12.0 MiB/);
+  assert.match(rows['Go 堆分配 / 使用中'],/28.0 MiB.*40.0 MiB.*17/);
+  assert.match(rows['磁盘视频缓存'],/256.0 MiB.*8/);
+  assert.match(rows['分段索引内存估计'],/12.0 MiB.*4.*读取 1.*准备 1/);
+  assert.doesNotMatch(JSON.stringify(rows),/private-url/);
+  const old=Object.fromEntries(diagnostics.report(snapshot()).rows.map(x=>[x.label,x.value]));
+  assert.equal(old['分段索引内存估计'],undefined);
+});
