@@ -768,6 +768,8 @@
     var bottom = discussionOpen ? document.getElementById('discussion-scroll').getBoundingClientRect().bottom : mainSurface.getBoundingClientRect().bottom;
     var page = pager.container.closest('.page-workspace');
     if (page) bottom = Math.min(bottom, page.getBoundingClientRect().bottom);
+    var rankPort = pager.container.closest('#rank-list-scroll');
+    if (rankPort && !desktopShell) bottom = Math.min(bottom, rankPort.getBoundingClientRect().bottom);
     if (last.getBoundingClientRect().bottom < bottom + 280) pager.load();
   }
   function listBoundary(pager, current, direction, focusAnchor) {
@@ -7243,6 +7245,25 @@
     container.appendChild(empty);
   }
 
+  function revealRankFocus(element, portID) {
+    if (desktopShell || !portID) {
+      try { element.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (ignore) {}
+      return;
+    }
+    var port = document.getElementById(portID);
+    if (!port || !port.clientHeight) return;
+    var bounds = port.getBoundingClientRect();
+    var rect = element.getBoundingClientRect();
+    var scale = bounds.height / (port.offsetHeight || bounds.height) || 1;
+    var top = bounds.top + (port.clientTop + 6) * scale;
+    var bottom = bounds.top + (port.clientTop + port.clientHeight - 6) * scale;
+    var next = port.scrollTop;
+    if (rect.top < top) next -= (top - rect.top) / scale;
+    else if (rect.bottom > bottom) next += (rect.bottom - bottom) / scale;
+    next = Math.max(0, Math.min(port.scrollHeight - port.clientHeight, next));
+    if (next !== port.scrollTop) port.scrollTop = next;
+  }
+
   function renderRankSelectors(data) {
     if (!data || !data.length) return;
     rankOptions = data;
@@ -7263,7 +7284,9 @@
       node.dataset.focus = cls + '-' + (option.id || 'all'); node.textContent = rankOptionLabel(option);
       node.setAttribute('aria-pressed', String(selected));
       node.addEventListener('click', handler);
-      node.addEventListener('focus', function () { node.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+      node.addEventListener('focus', function () {
+        revealRankFocus(node, cls === 'rank-subtab' ? 'rank-subnav' : cls === 'rank-panel' ? 'rank-panels' : '');
+      });
       target.appendChild(node); return node;
     }
     data.forEach(function (option) {
@@ -7771,12 +7794,15 @@
         else if (item.upcoming) openDetail(item, undefined, row);
         else startPlayer(item, row);
       });
-      row.addEventListener('focus', function () { try { row.scrollIntoView({ block: 'nearest' }); } catch (ignore) {} });
+      row.addEventListener('focus', function () { revealRankFocus(row, 'rank-list-scroll'); });
       rankList.appendChild(row);
     });
   }
 
-  function loadRank() { return rankPager.reset(Object.assign({}, rankSelection)); }
+  function loadRank() {
+    if (!desktopShell) document.getElementById('rank-list-scroll').scrollTop = 0;
+    return rankPager.reset(Object.assign({}, rankSelection));
+  }
 
   function renderNew(items, append) {
     if (!append) { newItems = []; newGrid.innerHTML = ''; }

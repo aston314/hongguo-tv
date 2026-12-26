@@ -233,3 +233,45 @@ test('TV rank list reserves focus clearance, compact cards and consistent low-co
   assert.match(css, /html\.legacy-flex-gap:not\(\.desktop-shell\) \.rank-row \+ \.rank-row \{ margin-top: 12px; \}/);
   assert.match(css, /html\.legacy-grid:not\(\.desktop-shell\) \.rank-row \{ gap: 0; \}/);
 });
+
+test('TV rank shell bounds its own scrollports without changing desktop document scrolling', () => {
+  assert.match(html, /id="rank-list-scroll">\s*<div class="rank-list"[^>]*>[\s\S]*?id="rank-pagination"/);
+  assert.match(css, /html:not\(\.desktop-shell\) #rank-page \{[^}]*flex-direction: column;[^}]*overflow: hidden;/);
+  for (const name of ['rank-subnav', 'rank-panels', 'rank-list-scroll']) {
+    assert.match(css, new RegExp('html:not\\(\\.desktop-shell\\) #rank-page \\.' + name + ' \\{[^}]*overflow-y: auto;'));
+  }
+  assert.match(css, /html:not\(\.desktop-shell\) #rank-page \.rank-filter-panel \{[^}]*max-height: 40%;/);
+  assert.match(fn('checkListTail'), /closest\('#rank-list-scroll'\)[\s\S]*?!desktopShell/);
+  assert.match(fn('loadRank'), /!desktopShell[^;]*rank-list-scroll[^;]*scrollTop = 0/);
+});
+
+test('rank focus reveals only the intended port with scaled coordinates and a safe edge', () => {
+  let elementTop = 220;
+  const port = {
+    getBoundingClientRect: () => ({ top: 100, height: 200 }),
+    offsetHeight: 100, clientHeight: 100, clientTop: 0,
+    scrollHeight: 400, scrollTop: 10
+  };
+  let nativeScroll = 0;
+  const element = {
+    getBoundingClientRect: () => ({ top: elementTop, bottom: elementTop + 100 }),
+    scrollIntoView: () => nativeScroll++
+  };
+  const context = vm.createContext({desktopShell: false, document: {getElementById: id => {
+    assert.equal(id, 'rank-list-scroll');
+    return port;
+  }}});
+  vm.runInContext(fn('revealRankFocus'), context);
+  context.revealRankFocus(element, 'rank-list-scroll');
+  assert.equal(port.scrollTop, 26); // 32 physical px at a 2x canvas scale.
+  elementTop = 130;
+  context.revealRankFocus(element, 'rank-list-scroll');
+  assert.equal(port.scrollTop, 26);
+  elementTop = 90;
+  context.revealRankFocus(element, 'rank-list-scroll');
+  assert.equal(port.scrollTop, 15);
+  assert.equal(nativeScroll, 0);
+  context.desktopShell = true;
+  context.revealRankFocus(element, 'rank-list-scroll');
+  assert.equal(nativeScroll, 1);
+});

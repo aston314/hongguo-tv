@@ -56,6 +56,10 @@ func TestListsBrowserFixture(t *testing.T) {
 			groups = append(groups, CategoryFilterRow{Type: name, Label: name, Options: options})
 		}
 		ranks[0].Children[0].Panels = groups
+		// A long category rail must scroll independently of the fixture results.
+		for i, label := range []string{"推荐榜", "臻果榜", "新剧榜", "热搜榜", "追更榜", "必看榜", "收藏榜", "点赞榜", "完结榜", "人气榜"} {
+			ranks[0].Children = append(ranks[0].Children, RankOption{ID: fmt.Sprintf("fixture_rank_%d", i), Label: label})
+		}
 	}
 	drama := func(i int) Drama {
 		vids := make([]string, 80)

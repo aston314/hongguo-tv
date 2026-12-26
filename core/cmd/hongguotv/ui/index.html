@@ -190,8 +190,10 @@
               <div class="rank-filter-heading"><span data-i18n="search.filter">筛选：</span><strong id="rank-filter-state" data-i18n="rank.hot">全部 · 热播榜</strong><button class="rank-filter-toggle" id="rank-filter-toggle" data-action="toggle-rank-filters" data-focus="rank-filter-toggle" aria-expanded="false" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-filter" xlink:href="#icon-filter"></use></svg><span class="action-button-label" data-i18n="search.expandFilter">展开筛选</span></span></button></div>
               <div id="rank-panels" class="rank-panels" data-focus-zone="rankPanels"></div>
             </div>
-            <div class="rank-list" id="rank-list" data-focus-zone="rankItems" aria-live="polite"></div>
-            <div id="rank-pagination" class="list-status" role="status"></div>
+            <div class="rank-list-scroll" id="rank-list-scroll">
+              <div class="rank-list" id="rank-list" data-focus-zone="rankItems" aria-live="polite"></div>
+              <div id="rank-pagination" class="list-status" role="status"></div>
+            </div>
           </div>
         </div>
           <section class="rank-radar-view is-hidden" id="rank-radar-view" aria-label="榜单雷达" data-i18n-aria-label="rank.radar">
