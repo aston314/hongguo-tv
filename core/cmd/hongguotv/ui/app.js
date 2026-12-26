@@ -3889,6 +3889,7 @@
     window.HongguoTV.miniPlayerChanged = function (enabled, cinema) {
       if (enabled) { cancelPendingAutoCinema(); closePlaybackMenuHint(); }
       else if (isPlaybackPage()) { setCinema(!!cinema); revealControls(); }
+      if (typeof refreshDesktopPlaybackAwake === 'function') refreshDesktopPlaybackAwake();
     };
   }
 
@@ -6555,6 +6556,7 @@
       playerReturnFocus = returnFocus || document.activeElement;
     }
     shell.dataset.mode = 'player';
+    if (typeof refreshDesktopPlaybackAwake === 'function') refreshDesktopPlaybackAwake();
     renderWatchingReturn();
     shell.classList.add('is-player');
     if (typeof syncNativePlaybackPageState === 'function') syncNativePlaybackPageState();
@@ -8173,6 +8175,7 @@
     if (!item) return;
     libraryEditing = false;
     shell.dataset.mode = kind;
+    if (typeof refreshDesktopPlaybackAwake === 'function') refreshDesktopPlaybackAwake();
     document.querySelectorAll('.side-item').forEach(function (node) { node.classList.toggle('is-active', node === item); });
     renderLibrary(false);
     goFocus(firstVisible('.library-tab[data-library-view="' + kind + '"]'));
@@ -9048,6 +9051,7 @@
     document.querySelectorAll('.side-item').forEach(function (node) { node.classList.toggle('is-active', node === item); });
     var label = item.querySelector('[data-i18n]');
     shell.dataset.mode = item.dataset.page || 'recommend';
+    if (typeof refreshDesktopPlaybackAwake === 'function') refreshDesktopPlaybackAwake();
     renderWatchingReturn();
     if (typeof syncNativePlaybackPageState === 'function') syncNativePlaybackPageState();
     document.getElementById('page-context').textContent = label ? label.textContent : uiText('ui.page', '页面');
@@ -9765,19 +9769,29 @@
   if (window.HongguoI18n && typeof window.HongguoI18n.onChange === 'function') window.HongguoI18n.onChange(function () { watchStatisticsView.render(); });
 
   var media = document.getElementById('hero-video');
-  var desktopPlaybackAwake = false;
-  function setDesktopPlaybackAwake(active) {
-    if (!desktopShell || !window.HongguoDesktop || String(window.HongguoDesktop.platform || '').indexOf('windows') !== 0 || desktopPlaybackAwake === !!active) return;
-    desktopPlaybackAwake = !!active;
-    try {
-      var app = window.go && window.go.main && window.go.main.desktopApp;
-      if (!app || typeof app.SetPlaybackAwake !== 'function') return;
-      var result = app.SetPlaybackAwake(desktopPlaybackAwake);
-      if (result && typeof result.catch === 'function') result.catch(function () {});
-    } catch (ignored) {}
+  var desktopPlaybackAwake = null;
+  if (desktopShell && window.HongguoDesktopPlaybackAwake && String(window.HongguoDesktop && window.HongguoDesktop.platform || '').indexOf('windows') === 0) {
+    desktopPlaybackAwake = window.HongguoDesktopPlaybackAwake.create({
+      window: window, document: document,
+      playbackActive: function () {
+        var miniActive = !!(window.HongguoDesktopMini && window.HongguoDesktopMini.isActive());
+        return !!activePlayback && (isPlaybackPage() || miniActive) &&
+          !media.paused && !media.ended && !media.error && !applicationInBackground;
+      },
+      report: function (active) {
+        var app = window.go && window.go.main && window.go.main.desktopApp;
+        if (!app || typeof app.SetPlaybackAwake !== 'function') return;
+        return app.SetPlaybackAwake(active);
+      }
+    });
   }
-  window.HongguoDesktopPlaybackAwake = setDesktopPlaybackAwake;
-  window.addEventListener('pagehide', function () { setDesktopPlaybackAwake(false); });
+  function refreshDesktopPlaybackAwake() {
+    if (desktopPlaybackAwake) desktopPlaybackAwake.sync();
+  }
+  window.HongguoDesktopPlaybackAwake = refreshDesktopPlaybackAwake;
+  ['play', 'playing', 'pause', 'ended', 'emptied', 'error'].forEach(function (event) {
+    media.addEventListener(event, refreshDesktopPlaybackAwake);
+  });
   watchStatisticsCollector.bind(media, window);
   media.addEventListener('loadedmetadata', function () {
     if (!activePlayback || activePlayback.generation !== feedGeneration) return;
@@ -9794,7 +9808,6 @@
     updatePlaybackControls();
   });
   media.addEventListener('playing', function () {
-    if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(true);
     document.getElementById('danmaku-layer').classList.remove('is-paused'); tickDanmaku();
     if (activePlayback) {
       activePlayback.pauseStartedAt = 0;
@@ -9803,7 +9816,6 @@
     }
     markPlaybackStarted(activePlayback);
   });
-  media.addEventListener('play', function () { if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(true); });
   media.addEventListener('nativeframe', function (event) {
     // Media3 can report a rendered frame before WebView's `playing` callback.
     // Reveal that real frame without treating the episode as started for
@@ -9852,7 +9864,6 @@
     saveProgress(false);
   });
   media.addEventListener('pause', function () {
-    if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(false);
     resetNextSeasonHint();
     if (typeof cancelFullEpisodePrefetchForPlayback === 'function') cancelFullEpisodePrefetchForPlayback(activePlayback);
     if (activePlayback) {
@@ -9928,7 +9939,6 @@
     if (media.paused) setPlayerStatus('');
   });
   media.addEventListener('error', function () {
-    if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(false);
     resetNextSeasonHint();
     if (!activePlayback || !media.getAttribute('src')) return;
     clearRangeStallTimer();
@@ -9947,7 +9957,6 @@
     setPlayerStatus(uiText('ui.playbackFailed', '这集未能正常播放'), true);
   });
   media.addEventListener('ended', function () {
-    if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(false);
     resetNextSeasonHint();
     clearRangeStallTimer();
     var playback = activePlayback;
