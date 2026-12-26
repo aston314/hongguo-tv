@@ -40,7 +40,7 @@ function fixture() {
     reservationCounts: {},
     reservationRankStateRequest: null,
     reservationRankStateGeneration: 0,
-    reservationRankStateKnown: false,
+    reservationRankStateKnown: false, clearSearchReservations() {},
     discussionDrafts: {},
     danmakuDrafts: {},
     heroClasses,

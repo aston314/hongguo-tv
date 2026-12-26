@@ -93,6 +93,12 @@ https.request = function (options) {
       responseHeaders['set-cookie'] = ['ttreq=fixture-ttreq; Path=/', 'store-region=cn-tj; Path=/', 'sessionid=private-account-cookie; Path=/'];
       if (deviceRegisterFailures > 0) { deviceRegisterFailures--; responseStatus = 403; }
     }
+    if (options.path.indexOf('/rank/subscribe-drama') === 0) {
+      var nextPage = options.path.indexOf('page=2') >= 0;
+      body = '<script>window._ROUTER_DATA={"loaderData":{"rank":{"content":{"isSuccess":true,"rankList":[{"title":"待上线剧","seriesId":1234567890123456789,"reservationOnly":true,"expectedPublishText":"预计上线","subscribeText":"100人预约","vid":"123"},{"title":"已上线","seriesId":"2222222222222222222","reservationOnly":false}],"pagination":{"pageNum":'+(nextPage?2:1)+',"totalPages":2}}}}}</script>';
+      assert.strictEqual(options.headers['User-Agent'],'Googlebot');
+      assert.strictEqual(options.headers.Cookie,undefined);
+    }
     if (options.path.indexOf('/reading/bookapi/video_tab/multi_video_model/v1/') >= 0) {
       var tabQuery = Object.fromEntries(new URL('https://fixture.test' + options.path).searchParams);
       videoTabRequests.push({ options: options, query: tabQuery });
@@ -291,6 +297,14 @@ async function run() {
     assert.deepStrictEqual(recommendation.items[0].tags, ['爱情','都市爱情'], 'recommendation genre names survive normalization without ranking badges or schemas');
     assert.strictEqual(recommendation.items[0].video_category_type, 'ai_video', 'statistics reuse recommendation content type');
 
+    var reserveRank = await provider.reservationRank({offset:0});
+    assert.strictEqual(reserveRank.items.length,1);
+    assert.strictEqual(reserveRank.items[0].reservation_id,seriesID);
+    assert.strictEqual(reserveRank.items[0].upcoming,true);
+    assert.strictEqual(reserveRank.items[0].vid,'');
+    assert.strictEqual(reserveRank.has_more,true);
+    assert.strictEqual(reserveRank.next_offset,20);
+    assert.strictEqual((await provider.reservationRank({offset:20})).has_more,false);
     var category = await provider.category('/category/real-drama', 0, {}, false);
     assert.strictEqual(category.items.length, 1);
     assert.strictEqual(category.items[0].title, '真实分类剧');

@@ -309,3 +309,6 @@ html.tv-shell .radar-filter { font-size: 15px; }
 html.tv-shell .radar-table-head { font-size: 14px; }
 html.tv-shell .radar-row { font-size: 16px; }
 html.tv-shell .radar-rank { font-size: 17px; }
+
+.legacy-flex-gap .search-reservation-row > * + * { margin-left: 14px; }
+.legacy-flex-gap #search-reservation-list > * + * { margin-top: 10px; }

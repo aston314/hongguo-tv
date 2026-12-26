@@ -116,7 +116,7 @@
       if (!error || Number(error.status) >= 500 || !error.status) console.error('[hongguo-webos] provider error:', error && error.stack || error);
       var details = { ok: false, error: String(error && error.code || 'UPSTREAM_ERROR'), message: String(error && error.message || error || '上游请求失败'), playback_verified: false };
       if (error && error.stage) details.stage = String(error.stage);
-      var upstreamStatus = error && error.videoModel ? error.upstreamStatus : error && error.status;
+      var upstreamStatus = error && (error.videoModel || error.code === 'RESERVATION_RANK_HTTP') ? error.upstreamStatus : error && error.status;
       if (Number(upstreamStatus)) details.upstream_status = Number(upstreamStatus);
       if (error && error.videoModel) details.video_model = error.videoModel;
       if (error && error.recoveryComplete === true) details.recovery_complete = true;
@@ -230,6 +230,10 @@
       }
       if (pathName === '/api/v1/lists/search' || pathName === '/api/v1/search' || pathName === '/api/v1/Search') {
         return provider.search(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
+      }
+      if (pathName === '/api/v1/lists/reservation-rank') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { var error = new Error('method not allowed'); error.status = 405; return failure(req, res, error); }
+        return provider.reservationRank(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
       }
       if (pathName === '/api/v1/lists/reservations') {
         if (req.method !== 'GET' && req.method !== 'HEAD') return failure(req, res, new Error('method not allowed'));

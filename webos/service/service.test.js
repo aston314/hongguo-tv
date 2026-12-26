@@ -25,6 +25,7 @@ var provider = {
   newSeries: function () { return Promise.resolve({ items: [], has_more: false }); },
   category: function () { return Promise.resolve({ items: [], has_more: false }); },
   rank: function () { return Promise.resolve({ items: [] }); },
+  reservationRank: function () { return Promise.resolve({ items: [{series_id:'1234567890123456789',reservation_id:'1234567890123456789',upcoming:true}],has_more:false,next_offset:20 }); },
   search: function () { return Promise.resolve({ items: [] }); },
   calendar: function () { return Promise.resolve({ items: [], calendar: {} }); },
   detail: function (seriesID) { return Promise.resolve({ series_id: seriesID, title: 'fixture' }); },
@@ -162,7 +163,7 @@ async function run() {
 
   var uiAPIPaths = [
     ['/api/v1/category', 'GET'], ['/api/v1/lists/new', 'GET'], ['/api/v1/lists/rank', 'GET'],
-    ['/api/v1/lists/search?q=x', 'GET'], ['/api/v1/lists/calendar', 'GET'],
+    ['/api/v1/lists/search?q=x', 'GET'], ['/api/v1/lists/calendar', 'GET'], ['/api/v1/lists/reservation-rank','GET'],
     ['/api/v1/series/detail?series_id=1', 'GET'], ['/api/v1/series/seasons?series_id=1', 'GET'],
     ['/api/v1/series/next-season?series_id=1', 'GET'], ['/api/v1/search/suggestions?q=x', 'GET'], ['/api/v1/search/discovery', 'GET'],
     ['/api/v1/actors/works?actor_id=1', 'GET'], ['/api/v1/radar', 'GET'],

@@ -1435,3 +1435,17 @@ html.android-shell .control-content > .control-label { position: relative; top: 
   /* Statistics choices use a 7px vertical padding on compact hosts. */
   html.android-shell .watch-stat-kinds button { padding-top: 6.5px; padding-bottom: 7.5px; }
 }
+
+/* Search reservations use the same compact list and action language as the
+   reservation chart; do not turn future titles into playable poster cards. */
+.search-reservation-section { margin-bottom: 8px; }
+.search-reservation-section .search-result-head { padding: 14px 0 10px; }
+.search-reservation-section .calendar-list { gap: 10px; }
+.search-reservation-row { min-height: 92px; padding: 8px 14px; gap: 14px; scroll-margin: 5px; cursor: pointer; }
+.search-reservation-row > img { flex: 0 0 48px; width: 48px; height: 72px; }
+.search-reservation-row .publication-copy > strong { font-size: 18px; line-height: 1.25; }
+.search-reservation-row .publication-copy > span { margin-top: 4px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-reservation-row { cursor: pointer; }
+.publication-unavailable, .search-reservation-status { color: #a9aab5; font-size: 15px; }
+.search-reservation-status:not(:empty) { padding: 8px 0; }
+.search-reservation-retry { margin-top: 6px; }

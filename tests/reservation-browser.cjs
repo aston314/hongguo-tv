@@ -7,8 +7,10 @@ const proc=spawn(chrome,['--headless=new','--disable-gpu','--disable-dev-shm-usa
 let chromeLog='';proc.stderr.on('data',chunk=>{chromeLog=(chromeLog+chunk).slice(-8000);});
 let ws;
 const http=require('node:http');const root=path.resolve(__dirname,'../core/cmd/hongguotv/ui');
-const id='7720663010133412888';let failRank=true, present=false,writes=0,reads=0;
+const id='7720663010133412888';let failRank=true, present=false,writes=0,reads=0,rankReads=0,searchReads=0,playReads=0;
 const item={series_id:id,reservation_id:id,title:'测试新剧',upcoming:true,rank:1,reserved:false};
+const other={series_id:'7720663010221493272',reservation_id:'7720663010221493272',title:'测试新剧第二季',upcoming:true,rank:21,reserved:false};
+const normal={series_id:'1234567890123456789',title:'测试已上线',episode_count:12,vid:'fixture'};
 const server=http.createServer((req,res)=>{
  const p=new URL(req.url,'http://localhost');let data={};
  if(p.pathname.startsWith('/api/')){
@@ -16,9 +18,12 @@ const server=http.createServer((req,res)=>{
   if(p.pathname==='/api/v1/library')data={owner_id:'1234567890123456789',entries:[]};
   if(p.pathname==='/api/v1/account')data={logged_in:true,profile:{uid:'1234567890123456789',name:'Fixture'},phase:'idle'};
   if(p.pathname==='/api/v1/lists/reservation-rank'){
+   rankReads++;
    if(failRank){failRank=false;res.writeHead(502);res.end(JSON.stringify({ok:false,error:'RESERVATION_RANK_HTTP',upstream_status:503}));return;}
-   data={items:[item],has_more:false,next_offset:20};
+   data=Number(p.searchParams.get('offset'))===20?{items:[other],has_more:false,next_offset:40}:{items:[item],has_more:true,next_offset:20};
   }
+  if(p.pathname==='/api/v1/lists/search'){searchReads++;data={items:[normal],has_more:false,next_offset:20,source:'app'};}
+  if(p.pathname.startsWith('/api/v1/playback')||p.pathname.startsWith('/api/v1/resolve'))playReads++;
   if(p.pathname==='/api/v1/lists/reservations'){reads++;data={items:present&&p.searchParams.get('mode')==='upcoming'?[{...item,reserved:true}]:[],has_more:false,offline_total_count:present?1:0,online_total_count:0};}
   if(p.pathname==='/api/v1/reservation'){writes++;data={accepted:true,confirmed:false};}
   res.end(JSON.stringify({ok:true,data}));return;
@@ -55,13 +60,35 @@ await ev("document.querySelector('#new-reservation-pagination button').click()")
 await waitFor("document.querySelector('.new-reservation-row .publication-action')");
 const click=()=>ev("document.querySelector('.new-reservation-row .publication-action').click()");
 const label=()=>ev("document.querySelector('.new-reservation-row .publication-action').innerText");
-await click();await waitFor("document.querySelector('.new-reservation-row .publication-action').innerText.includes('核對預約')");
+await ev("document.querySelector('.new-reservation-row').focus();window.HongguoTV.remoteKey(23,false)");await waitFor("document.querySelector('.new-reservation-row .publication-action').innerText.includes('核對預約')");assert.equal(await ev("document.querySelector('.app-shell').dataset.mode"),'new');
 assert.equal(writes,1);const readsA=reads;await click();await delay(250);assert.equal(writes,1);assert.equal(reads,readsA);
 present=true;await delay(5100);await click();await waitFor("document.querySelector('.new-reservation-row .publication-action').innerText.includes('取消預約')");assert.equal(writes,1);
 console.log('After read-only confirmation',await label(),{writes,reads});
 await click();await waitFor("document.querySelector('.new-reservation-row .publication-action').innerText.includes('核對預約')");assert.equal(writes,2);
 present=false;await delay(5100);await click();await waitFor("document.querySelector('.new-reservation-row .publication-action').innerText==='預約'");assert.equal(writes,2);
 console.log('After cancel read-only confirmation',await label(),{writes,reads});
+// Existing search remains independent, adds the exact future matches from
+// page one + page two without converting normal posters into reservation rows.
+await ev("document.querySelector('.side-item[data-page=search]').click();document.getElementById('search-input').value='测试新剧';document.querySelector('.search-submit').focus();document.querySelector('.search-submit').click()");
+await waitFor("document.querySelectorAll('.search-reservation-row').length===2&&document.querySelectorAll('.search-result-card').length===1");
+assert.equal(searchReads,1);assert.ok(rankReads<=3,'failed first page plus two shared chart pages');
+let before=rankReads, playBefore=playReads;
+await ev("document.querySelector('.search-reservation-row').focus();window.HongguoTV.remoteKey(20,false)");
+assert.equal(await ev("document.activeElement.dataset.reservationId"),other.reservation_id);
+await ev("window.HongguoTV.remoteKey(20,false)");
+assert.equal(await ev("document.activeElement.classList.contains('search-result-card')"),true);
+await ev("window.HongguoTV.remoteKey(19,false)");
+assert.equal(await ev("document.activeElement.dataset.reservationId"),other.reservation_id);
+await ev("window.HongguoTV.remoteKey(19,false)");
+assert.equal(await ev("document.activeElement.dataset.reservationId"),item.reservation_id);
+await ev("window.HongguoTV.remoteKey(23,false)");
+await waitFor("document.querySelector('.search-reservation-row .publication-action').innerText.includes('核對預約')");
+assert.equal(writes,3);assert.equal(playReads,playBefore,'reservation row never starts playback');assert.equal(await ev("document.querySelector('.app-shell').dataset.mode"),'search');
+await ev("document.getElementById('search-input').value='不存在的标题';document.querySelector('.search-submit').click()");
+await waitFor("document.getElementById('search-reservation-section').classList.contains('is-hidden')&&document.querySelector('.search-result-card')");
+assert.equal(rankReads,before,'second keyword reuses chart cache');assert.equal(searchReads,2);
+console.log('TV search match, focus, reserve and cache passed',{rankReads,searchReads,writes,playReads});
+
 failRank=true;
 await c('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'});
 await c('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
@@ -73,7 +100,12 @@ await waitFor("document.querySelector('#new-reservation-pagination button')");
 assert.match(await ev("document.getElementById('new-reservation-pagination').innerText"),/HTTP 503/);
 await ev("document.querySelector('#new-reservation-pagination button').click()");
 await waitFor("document.querySelector('.new-reservation-row .publication-action')");
-assert.equal(writes,2);console.log('Desktop chart retry passed');
+assert.equal(writes,3);console.log('Desktop chart retry passed');
+await ev("document.querySelector('.side-item[data-page=search]').click();document.getElementById('search-input').value='测试新剧第二季';document.querySelector('.search-submit').click()");
+await waitFor("document.querySelectorAll('.search-reservation-row').length===1&&document.querySelector('.search-result-card')");
+assert.equal(await ev("document.querySelector('.search-reservation-row').dataset.reservationId"),other.reservation_id);
+assert.equal(await ev("document.querySelector('.search-reservation-row').getBoundingClientRect().right<=document.querySelector('.main-surface').getBoundingClientRect().right+1"),true);
+console.log('Desktop search result passed');
 
 }finally{server.close();if(ws)ws.close();proc.kill();setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}},500)}
 })().catch(e=>{console.error(e);process.exitCode=1})

@@ -166,12 +166,12 @@ function publicationRowsFixture() {
   const calendarList = node('div'), newReservationList = node('div'), plays=[], writes=[], focusing=[];
   const c = vm.createContext({calendarList, newReservationList, reservationRankPager:{items:[]}, reservationMode:'upcoming',
     document:{createElement:node,getElementById:()=>node('div')},
-    applyReservationOverride:item=>({...item}), prepareReservationItems:items=>items, syncReservationRankStates(){},
+    reservationRankStates:{}, reservationRankStateComplete:false, applyReservationOverride:item=>({...item}), prepareReservationItems:items=>items, syncReservationRankStates(){},
     setCover(){}, setContentText:(node,text)=>{node.textContent=text;}, setContentLabel:(node,label)=>{node.label=label;},
     setActionButton:(node,text)=>{node.textContent=text;}, setReservationActionButton:(node,item)=>{node.textContent=item.reserved?'取消预约':'预约';}, dramaMeta:()=>'', uiText:(_,fallback)=>fallback,
     startPlayer:(item,row)=>plays.push([item,row]), changeReservation:(item,button)=>writes.push([item,button]), goFocus:node=>focusing.push(node),
     showNotice(){}, renderMessage(){}, Date, isNaN });
-  for(const [a,b] of [['renderPublications','syncReservationRankStates'],['renderReservationRank','genderParam']]) {
+  for(const [a,b] of [['renderPublications','syncReservationRankStates'],['applyRankReservationState','syncReservationRankStates'],['createReservationRankRow','clearSearchReservations']]) {
     vm.runInContext(source.slice(source.indexOf('  function '+a+'('),source.indexOf('  function '+b+'(')),c);
   }
   return {c,calendarList,newReservationList,plays,writes,focusing};
@@ -207,4 +207,21 @@ test('compact new-drama lists share poster and row dimensions, single-line intro
   assert.match(css, /\.publication-row\.calendar-row > img, \.publication-row\.new-reservation-row > img \{[^}]*width: 64px; height: 96px;/);
   assert.match(css, /\.publication-row\.calendar-row \.publication-copy > p, \.publication-row\.new-reservation-row \.publication-copy > p \{[^}]*white-space: nowrap; text-overflow: ellipsis;/);
   assert.match(compat, /\.legacy-flex-gap #calendar-list > \* \+ \*, \.legacy-flex-gap #new-reservation-list > \* \+ \* \{ margin-top: 10px; \}/);
+});
+
+test('upcoming chart and search rows directly reserve, never launch playback', () => {
+  const f=publicationRowsFixture();
+  const item={series_id:'12345',reservation_id:'12345',title:'待上线剧',upcoming:true,vid:'trailer'};
+  f.c.reservationRankPager.items=[item];f.c.renderReservationRank([item],false);
+  const rank=f.newReservationList.children[0], search=f.c.createReservationRankRow(item,'search-reservation-',0,false);
+  for(const row of [rank,search]) {
+    assert.equal(row.querySelector('button').textContent,'预约');
+    row.handlers.click({target:{closest:()=>null}});
+    assert.equal(f.writes[f.writes.length-1][0].reservation_id,item.reservation_id);
+  }
+  assert.equal(f.writes.length,2);assert.equal(f.plays.length,0);assert.equal(f.focusing.length,0);
+  const unavailable=f.c.createReservationRankRow({title:'未开放',series_id:'6789'},'search-reservation-',0,false);
+  assert.equal(unavailable.querySelector('button'),null);
+  unavailable.handlers.click({target:{closest:()=>null}});
+  assert.equal(f.writes.length,2);assert.equal(f.plays.length,0);
 });

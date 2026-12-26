@@ -1867,6 +1867,56 @@
     });
   }
 
+  // The public reservation board is distinct from the signed playable rank.
+  // Keep exact IDs and never reinterpret a trailer as a playable future title.
+  function reservationRank(query) {
+    query = query || {};
+    var offset = Number(query.offset) || 0;
+    if (offset < 0 || offset % 20 || offset > 1980) return Promise.reject(fail('预约榜分页参数无效', 400, 'RESERVATION_RANK_FORMAT'));
+    var page = offset / 20 + 1, target = WEB_BASE + '/rank/subscribe-drama' + (page > 1 ? '?page=' + page : '');
+    function formatError() { return fail('预约榜上游数据格式异常', 502, 'RESERVATION_RANK_FORMAT'); }
+    function parse(body) {
+      var content;
+      try { content = findObject(routerData(body), 'content'); } catch (_) { throw formatError(); }
+      if (!content || !Array.isArray(content.rankList) || content.isSuccess !== undefined && !bool(content.isSuccess)) throw formatError();
+      var items = [], seen = Object.create(null);
+      content.rankList.forEach(function (row) {
+        if (!row || !bool(row.reservationOnly)) return;
+        var drama = normalize(row);
+        if (!drama || !validID(drama.series_id) || drama.series_id === '0' || seen[drama.series_id]) return;
+        seen[drama.series_id] = true;
+        var id = first(row.item_id, row.itemId, row.seriesId, row.id, drama.series_id);
+        drama.reservation_id = validID(id) && id !== '0' ? id : '';
+        drama.upcoming = true; drama.vid = ''; drama.vid_list = [];
+        drama.publish_text = first(row.expectedPublishText, row.expected_publish_text, row.publishText);
+        drama.reservation_text = first(row.subscribeText, row.subscribe_text, row.reservationText);
+        if (Array.isArray(row.tags) && row.tags.length) drama.tags = row.tags;
+        items.push(drama);
+      });
+      var pages = Math.max(1, number(content.pagination && content.pagination.totalPages));
+      return { items: items, has_more: page < pages, next_offset: page * 20 };
+    }
+    var deadline = Date.now() + 12000;
+    function attempt(n) {
+      var cancel = audioCancel.create(), remaining = Math.max(1, Math.min(6000, deadline - Date.now()));
+      var timer = setTimeout(function () { cancel.abort(); }, remaining);
+      return requestBuffer(target, 'GET', {'User-Agent':'Googlebot',Accept:'text/html'}, null, 4*1024*1024, cancel.signal, remaining)
+        .then(function (response) {
+          clearTimeout(timer);
+          if (response.status !== 200) { var error = fail('预约榜上游 HTTP ' + response.status, 502, 'RESERVATION_RANK_HTTP'); error.upstreamStatus = response.status; throw error; }
+          return parse(response.body.toString('utf8'));
+        }, function (error) {
+          clearTimeout(timer);
+          throw fail(cancel.signal.aborted || error.code === 'UPSTREAM_TIMEOUT' ? '预约榜请求超时' : '无法连接红果官网预约榜', 502, cancel.signal.aborted || error.code === 'UPSTREAM_TIMEOUT' ? 'RESERVATION_RANK_TIMEOUT' : 'RESERVATION_RANK_NETWORK');
+        }).catch(function (error) {
+          var retry = error.code === 'RESERVATION_RANK_TIMEOUT' || error.code === 'RESERVATION_RANK_NETWORK' || error.code === 'RESERVATION_RANK_HTTP' && error.upstreamStatus >= 500;
+          if (n === 0 && retry && Date.now()+250 < deadline) return new Promise(function (resolve) { setTimeout(resolve,250); }).then(function () { return attempt(1); });
+          throw error;
+        });
+    }
+    return attempt(0);
+  }
+
   function newSeries(query) {
     query = query || {};
     var offset = Number(query.offset) || 0;
@@ -2494,7 +2544,7 @@
   module.exports = {
     prepare: prepare, prepareAudio: prepareAudio, serveMedia: serveMedia, category: category,
     recommend: recommend, newSeries: newSeries, calendar: calendar,
-    rank: rank, search: search, detail: detail, seasons: seriesSeasons, nextSeason: nextSeason,
+    rank: rank, reservationRank: reservationRank, search: search, detail: detail, seasons: seriesSeasons, nextSeason: nextSeason,
     suggestions: suggestions, searchDiscovery: searchDiscovery, actorWorks: actorWorks, engagement: engagement, discussion: discussion, replies: replies,
     radar: radar, library: library, changeLibrary: changeLibrary,
     dataDirectory: dataDirectory,

@@ -122,6 +122,7 @@ jobs:
           node --check core/cmd/hongguotv/ui/sms-verification.js
           node --check core/cmd/hongguotv/ui/account-scan.js
           node --check core/cmd/hongguotv/ui/reservation-confirmation.js
+          node --check core/cmd/hongguotv/ui/reservation-search.js
           node --check core/cmd/hongguotv/ui/numeric-keypad.js
           node --check core/cmd/hongguotv/ui/number-input.js
           node --check core/cmd/hongguotv/ui/phone-search.js
