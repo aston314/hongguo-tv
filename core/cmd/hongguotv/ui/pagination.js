@@ -4,6 +4,11 @@
     return root.HongguoI18n && root.HongguoI18n.t ? root.HongguoI18n.t(key, params, fallback) : fallback;
   }
   function errorText(error) {
+    var code = error && error.code;
+    if (code === 'RESERVATION_RANK_TIMEOUT') return text('ui.reservationRankTimeout', '预约榜请求超时，请重试');
+    if (code === 'RESERVATION_RANK_HTTP') return text('ui.reservationRankHTTP', '预约榜上游 HTTP {status}', { status: Number(error.upstreamStatus) || 0 });
+    if (code === 'RESERVATION_RANK_FORMAT') return text('ui.reservationRankFormat', '预约榜上游数据格式异常');
+    if (code === 'RESERVATION_RANK_NETWORK') return text('ui.reservationRankNetwork', '无法连接红果官网预约榜，请检查网络');
     var detail = error && typeof error === 'object' ? error.message : error;
     var i18n = root.HongguoI18n;
     if (detail && (!i18n || typeof i18n.locale !== 'function' || i18n.locale() === i18n.defaultLocale)) return String(detail);

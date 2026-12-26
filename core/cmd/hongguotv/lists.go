@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -659,12 +660,10 @@ func (s *server) lists(w http.ResponseWriter, r *http.Request) {
 	}
 	if kind == "reservation-rank" {
 		offset, _ := strconv.Atoi(firstNonEmpty(q.Get("offset"), "0"))
-		result, err := s.hongguo.Rank(r.Context(), RankRequest{
-			Path: "/rank/subscribe-drama",
-			Page: offset/20 + 1,
-		})
+		result, err := s.hongguo.reservationRank(r.Context(), offset/20+1)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err.Error())
+			code, upstream, _ := reservationRankFailure(err)
+			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": code, "upstream_status": upstream})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": ListResult{CategoryResult: result}})
@@ -699,6 +698,51 @@ func (s *server) lists(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "data": out})
 }
+
+// The public reservation chart is independent of account writes. One
+// transient retry within a 12s total deadline; never retry HTTP 4xx or
+// a changed data format. Return a stable safe code for all UI locales.
+func reservationRankFailure(err error) (code string, upstream int, retry bool) {
+	var status *hongguoHTTPStatusError
+	if errors.As(err, &status) {
+		return "RESERVATION_RANK_HTTP", status.Status, status.Status >= 500 && status.Status <= 599
+	}
+	var network net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network) && network.Timeout() {
+		return "RESERVATION_RANK_TIMEOUT", 0, true
+	}
+	if errors.Is(err, errReservationRankFormat) {
+		return "RESERVATION_RANK_FORMAT", 0, false
+	}
+	return "RESERVATION_RANK_NETWORK", 0, !errors.Is(err, context.Canceled)
+}
+func (c *hongguoClient) reservationRank(ctx context.Context, page int) (CategoryResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	var out CategoryResult
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		attemptCtx, stop := context.WithTimeout(ctx, 6*time.Second)
+		out, err = c.Rank(attemptCtx, RankRequest{Path: "/rank/subscribe-drama", Page: page})
+		stop()
+		if err == nil {
+			return out, nil
+		}
+		_, _, retry := reservationRankFailure(err)
+		if !retry || ctx.Err() != nil || attempt == 1 {
+			break
+		}
+		timer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return CategoryResult{}, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return out, err
+}
+
 func (s *server) reservation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, 405, "method not allowed")

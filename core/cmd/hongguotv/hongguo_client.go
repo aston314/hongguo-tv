@@ -471,8 +471,15 @@ func normalizeCategoryFilters(raw any) []CategoryFilterRow {
 	return result
 }
 
+var errReservationRankFormat = errors.New("reservation rank response format changed")
+
+type hongguoHTTPStatusError struct{ Status int }
+
+func (e *hongguoHTTPStatusError) Error() string { return fmt.Sprintf("上游 HTTP %d", e.Status) }
+
 func (c *hongguoClient) Rank(ctx context.Context, request RankRequest) (CategoryResult, error) {
 	path := normalizeRankPath(request.Path)
+	reservationBoard := path == "/rank/subscribe-drama"
 	page := request.Page
 	if page < 1 {
 		page = 1
@@ -490,13 +497,27 @@ func (c *hongguoClient) Rank(ctx context.Context, request RankRequest) (Category
 	}
 	router, err := extractRouterData(body)
 	if err != nil {
+		if reservationBoard {
+			return CategoryResult{}, errReservationRankFormat
+		}
 		return CategoryResult{}, err
 	}
 	content, ok := findObjectByKey(router, "content")
 	if !ok {
+		if reservationBoard {
+			return CategoryResult{}, errReservationRankFormat
+		}
 		return CategoryResult{Items: []Drama{}}, nil
 	}
-	rows, _ := content["rankList"].([]any)
+	rows, hasRows := content["rankList"].([]any)
+	if reservationBoard {
+		if !hasRows {
+			return CategoryResult{}, errReservationRankFormat
+		}
+		if success, exists := content["isSuccess"]; exists && !asBool(success) {
+			return CategoryResult{}, errReservationRankFormat
+		}
+	}
 	result := CategoryResult{Items: make([]Drama, 0, len(rows))}
 	if pagination, ok := asMap(content["pagination"]); ok {
 		page := asInt(pagination["pageNum"])
@@ -505,7 +526,6 @@ func (c *hongguoClient) Rank(ctx context.Context, request RankRequest) (Category
 		result.NextOffset = page + 1
 	}
 	seen := make(map[string]bool)
-	reservationBoard := path == "/rank/subscribe-drama"
 	for _, row := range rows {
 		rowObject, _ := asMap(row)
 		if reservationBoard && !asBool(rowObject["reservationOnly"]) {
@@ -1091,7 +1111,7 @@ func (c *hongguoClient) readResponse(request *http.Request, accept string) ([]by
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("上游 HTTP %d", response.StatusCode)
+		return nil, &hongguoHTTPStatusError{Status: response.StatusCode}
 	}
 	if contentType := response.Header.Get("Content-Type"); accept == "application/json" && contentType != "" && !strings.Contains(contentType, "json") {
 		// Some local playback bridges omit Content-Type; only reject an obvious

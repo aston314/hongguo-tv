@@ -121,6 +121,7 @@ jobs:
           node --check core/cmd/hongguotv/ui/engagement.js
           node --check core/cmd/hongguotv/ui/sms-verification.js
           node --check core/cmd/hongguotv/ui/account-scan.js
+          node --check core/cmd/hongguotv/ui/reservation-confirmation.js
           node --check core/cmd/hongguotv/ui/numeric-keypad.js
           node --check core/cmd/hongguotv/ui/number-input.js
           node --check core/cmd/hongguotv/ui/phone-search.js
@@ -134,6 +135,9 @@ jobs:
       - name: Verify QR login viewport and remote focus
         timeout-minutes: 2
         run: node tests/account-qr-layout-browser.cjs
+      - name: Verify reservation confirmation and localized rank retry
+        timeout-minutes: 2
+        run: node tests/reservation-browser.cjs
       - name: Verify webOS service bootstrap, media routing and staged app
         run: bash scripts/verify_webos.sh
       - name: Build Android native binaries

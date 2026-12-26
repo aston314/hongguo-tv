@@ -8,8 +8,8 @@ const source = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.js'
 test('reservation separates an accepted write from cloud list confirmation', () => {
   assert.equal(source.includes('hongguo-tv-reservation-mode'), false);
   assert.match(source, /function writeReservation\(item, reserved, signal\)/);
-  assert.match(source, /if \(!result\.accepted\) throw new Error/);
-  assert.match(source, /function reservationPendingMessage\(\)/);
+  assert.match(source, /if \(!result\.accepted\)/);
+  assert.match(source, /function reservationPendingMessage\(result\)/);
   assert.equal((source.match(/if \(!result\.confirmed\)/g) || []).length, 3);
   assert.match(source, /uiText\('ui\.reservationPending'/);
   assert.match(source, /showNotice\(uiText\('content\.reserved'/);
@@ -17,23 +17,22 @@ test('reservation separates an accepted write from cloud list confirmation', () 
   assert.match(source, /seriesMessage\(reserved \? uiText\('ui\.reservationSuccess'/);
 });
 
-test('an accepted but unconfirmed reservation remains pending', async () => {
-  const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
-    Promise,
-    fetchData: async () => ({ accepted: true, confirmed: false }),
-    uiText: (_, fallback) => fallback
+test('an accepted but unconfirmed reservation remains pending and does not resend', async () => {
+  const controller=require('../core/cmd/hongguotv/ui/reservation-confirmation');
+  const calls=[];
+  const context=vm.createContext({Promise,URLSearchParams,reservationConfirmation:null,
+    window:{HongguoReservationConfirmation:controller},document:{querySelectorAll:()=>[]},
+    fetchData:async url=>{calls.push(url);return url==='/api/v1/reservation'?{accepted:true,confirmed:false}:{items:[],has_more:false,offline_total_count:0,online_total_count:0};},
+    uiText:(_,fallback)=>fallback
   });
-  let calls = 0;
-  context.fetchData = async () => { calls++; return { accepted: true, confirmed: false }; };
-  const start = source.indexOf('  function writeReservation(');
-  const end = source.indexOf('  function applyReservationOverride(', start);
-  require('./helpers/app-text.cjs').installContentText(context);
-  vm.runInContext(source.slice(start, end), context);
-  const result = await context.writeReservation({ reservation_id: 'season-2' }, true);
-  assert.equal(result.accepted, true);
-  assert.equal(result.confirmed, false);
-  assert.equal(calls, 1, 'an accepted write must not trigger a list readback loop');
-  assert.match(context.reservationPendingMessage(), /尚未确认/);
+  const start=source.indexOf('  function writeReservation('),end=source.indexOf('  function applyReservationOverride(',start);
+  vm.runInContext(source.slice(start,end),context);
+  const result=await context.writeReservation({reservation_id:'season-2'},true);
+  assert.equal(result.accepted,true);assert.equal(result.confirmed,false);
+  assert.equal((await context.writeReservation({reservation_id:'season-2'},true)).confirmed,false);
+  assert.equal(calls.filter(x=>x==='/api/v1/reservation').length,1);
+  assert.equal(calls.length,3,'one bounded check of upcoming and online, no repeat write or polling');
+  assert.match(context.reservationPendingMessage(),/待云端确认/);
 });
 
 test('reservation confirmation bridges eventual consistency without becoming permanent', () => {
@@ -101,6 +100,7 @@ function reservationConfirmationFixture({ fail = false } = {}) {
     applyReservationOverride(item) { return item; },
     showNotice(message) { calls.push(['notice', message]); },
     reservationPendingMessage: () => '预约请求已提交，尚未确认',
+    reservationPendingFor: () => false,
     goFocus() {},
     writeReservation: async (target, reserved) => {
       calls.push(['request', '/api/v1/reservation', { item_id: target.reservation_id, reserved }]);
@@ -168,7 +168,7 @@ function publicationRowsFixture() {
     document:{createElement:node,getElementById:()=>node('div')},
     applyReservationOverride:item=>({...item}), prepareReservationItems:items=>items, syncReservationRankStates(){},
     setCover(){}, setContentText:(node,text)=>{node.textContent=text;}, setContentLabel:(node,label)=>{node.label=label;},
-    setActionButton:(node,text)=>{node.textContent=text;}, dramaMeta:()=>'', uiText:(_,fallback)=>fallback,
+    setActionButton:(node,text)=>{node.textContent=text;}, setReservationActionButton:(node,item)=>{node.textContent=item.reserved?'取消预约':'预约';}, dramaMeta:()=>'', uiText:(_,fallback)=>fallback,
     startPlayer:(item,row)=>plays.push([item,row]), changeReservation:(item,button)=>writes.push([item,button]), goFocus:node=>focusing.push(node),
     showNotice(){}, renderMessage(){}, Date, isNaN });
   for(const [a,b] of [['renderPublications','syncReservationRankStates'],['renderReservationRank','genderParam']]) {

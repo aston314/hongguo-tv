@@ -11,8 +11,8 @@
 | 新剧 | GET `/reading/bookapi/bookmall/cell/change/v1/` | `/api/v1/lists/new` | cell=7431550523368554558，服务器游标 |
 | 上新日历 | GET `/reading/user/subscribe/list/v1/` | `/api/v1/lists/calendar` | 官方日期、next_offset、subscribe_offset |
 | 新剧预约 | 官网 `/rank/subscribe-drama` | `/api/v1/lists/reservation-rank` | 仅保留 `reservationOnly=true`，展示排名、标签、预约人数和预计上线时间；登录后复用现有预约写入 |
-| 我的预约 | 同上，tab_type=2、subscribe_order_type=1、swipe_type=1 | `/api/v1/lists/reservations` | 对齐 Mac 客户端参数；已上线/待上线分别请求，要求登录 |
-| 预约/取消预约 | POST `/reading/bookapi/search/uncover_subscribe/v` | POST `/api/v1/reservation` | 预约 item_id，op_type=1/2；新增预约后用云端待上线列表按 item_id 回读确认 |
+| 我的预约 | 同上，tab_type=13、subscribe_order_type=0、swipe_type=0 | `/api/v1/lists/reservations` | 对齐 Mac 客户端参数；已上线/待上线分别请求，要求登录 |
+| 预约/取消预约 | POST `/reading/bookapi/search/uncover_subscribe/v` | POST `/api/v1/reservation` | 预约 item_id，op_type=1/2；提交后最多一次有界回读（两类预约、最多4页、5秒）；匹配准确item_id才确认。待确认按钮再次点击仅核对，不重复写入 |
 | 推荐四频道 | GET `/reading/bookapi/bookmall/tab/v` 与 `/reading/bookapi/bookmall/cell/change/v` | `/api/v1/lists/recommend` | 关注=45、漫剧=36、真人剧=39、推荐=16；tab→cell 阶段 |
 | 当前集评论 | GET `/novel/commentapi/comment/list/{vid}/v1/` | `/api/v1/comments` | 原样传递 JSON 字符串 cursor |
 | 当前集弹幕 | 同上 | `/api/v1/danmaku` | 当前时间的 30 秒窗口 |
@@ -54,3 +54,9 @@ Go 和 Node 测试覆盖字段、ID 精度、预约成功确认、账号隔离�
 - 实体 TV 遥控器、不同 WebView 和长时间播放按此前约定暂缓。
 
 证据来自 Mac v1.1.5 静态注册表、Go 类型与反汇编；二进制 SHA256 为 72d00b6af7bb69ea9cfb61344ce4592c9f5ba8c404fde5029aaf89a7713dd22d。原始响应与二进制保留在仓库外，不提交账号或设备身份信息。
+
+### #385 预约确认与榜单异常
+
+- 写入接口继续区分 accepted 和 confirmed。共享页面控制器以账号、精确 item_id 及原始操作为范围，最多保留48条待核对；不会轮询或自动重写。完整相反状态经过60秒后才开放再次显式提交。切换账号取消核对；同账号记录读取失败不丢失待确认状态。取消要求两类预约完整列表均无该项，缺计数、重复或停滞游标不当成功。
+- 上游预约榜官方网页单次6秒，总12秒，最多一次瞬时网络/5xx重试；不对限流、4xx和数据格式错误重复请求。所有语言保留 HTTP 状态或网络、超时、格式分类；点击原有重试保持分页逻辑。Mac 当前公开榜单可正常读取，不等于反馈者 Windows 网络已恢复。
+- 回归使用隔离 fixture，未实际提交用户账号预约或取消。

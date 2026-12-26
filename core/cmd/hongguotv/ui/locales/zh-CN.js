@@ -1444,7 +1444,14 @@
     ,'ui.seasonNotReservable': '这季尚未开放预约。'
     ,'ui.loginBeforeReserve': '请先关闭面板，在左侧“我的”登录账号后再预约。'
     ,'ui.reservationSuccess': '预约成功。'
-    ,'ui.reservationPending': '预约请求已提交，红果预约列表尚未确认。请稍后到“我的预约 → 待上线”刷新核对。'
+    ,"ui.reservationPending": "预约请求尚待云端确认。再次选择“核对预约”只查询状态，不会重复提交。"
+    ,"ui.reservationCheck": "核对预约"
+    ,"ui.reservationPendingLimit": "待核对预约过多，请先核对已有预约。"
+    ,"ui.reservationRetryAllowed": "云端尚未反映本次操作，可以重新提交。"
+    ,"ui.reservationRankTimeout": "预约榜请求超时，请重试"
+    ,"ui.reservationRankHTTP": "预约榜上游 HTTP {status}"
+    ,"ui.reservationRankFormat": "预约榜上游数据格式异常"
+    ,"ui.reservationRankNetwork": "无法连接红果官网预约榜，请检查网络"
     ,'ui.reservationCanceledPeriod': '已取消预约。'
     ,'ui.reservationFailed': '预约未确认成功：{error}'
     ,'ui.seasonUnavailable': '这季暂时不可播放。'

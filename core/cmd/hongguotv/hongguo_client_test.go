@@ -521,3 +521,50 @@ func TestPlayInfoUsesEmbeddedPlaybackOnly(t *testing.T) {
 		t.Fatalf("unexpected playback result: %#v", result)
 	}
 }
+
+func TestReservationRankBoundedTransientRetry(t *testing.T) {
+	calls := 0
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/rank/subscribe-drama" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		if calls == 1 {
+			w.WriteHeader(503)
+			return
+		}
+		_, _ = w.Write([]byte(`<script>_ROUTER_DATA = {"loaderData":{"content":{"isSuccess":true,"rankList":[{"seriesId":"7720663010133412888","title":"fixture","reservationOnly":true}]}}};</script>`))
+	}))
+	defer host.Close()
+	c := newHongguoClient()
+	c.webBase = host.URL
+	result, err := c.reservationRank(context.Background(), 1)
+	if err != nil || calls != 2 || len(result.Items) != 1 {
+		t.Fatalf("calls=%d rows=%d err=%v", calls, len(result.Items), err)
+	}
+}
+
+func TestReservationRankFailuresAreTypedAndDoNotRetryPermanentErrors(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, code string
+	}{{403, "forbidden", "RESERVATION_RANK_HTTP"}, {429, "limited", "RESERVATION_RANK_HTTP"}, {200, "<html>changed</html>", "RESERVATION_RANK_FORMAT"}, {200, `<script>_ROUTER_DATA={"loaderData":{"content":{"isSuccess":false}}};</script>`, "RESERVATION_RANK_FORMAT"}} {
+		calls := 0
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		c := newHongguoClient()
+		c.webBase = host.URL
+		_, err := c.reservationRank(context.Background(), 1)
+		host.Close()
+		code, upstream, retry := reservationRankFailure(err)
+		if err == nil || code != tc.code || retry || calls != 1 {
+			t.Fatalf("%d calls=%d code=%s retry=%v err=%v", tc.status, calls, code, retry, err)
+		}
+		if tc.status != 200 && upstream != tc.status {
+			t.Fatal("upstream status lost")
+		}
+	}
+}

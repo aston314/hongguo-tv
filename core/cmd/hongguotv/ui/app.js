@@ -308,6 +308,7 @@
   // than the mutation response. Keep a short, account-scoped confirmation so
   // the series selector and reservation page do not contradict each other.
   var reservationOverrides = Object.create(null);
+  var reservationConfirmation = null;
   var reservationOverrideTTL = 5 * 60 * 1000;
   var seasonControlID = '';
   var seasonControlState = '';
@@ -647,7 +648,7 @@
     if (pager.error) {
       var text = node.querySelector('span');
       if (!text) { node.innerHTML = ''; text = document.createElement('span'); node.appendChild(text); }
-      text.textContent = uiText('content.loadFailed', '加载失败：{error}', { error: localizedError(pager.error, 'common.networkFailed', '连接失败') });
+      text.textContent = uiText('content.loadFailed', '加载失败：{error}', { error: String(pager.error) });
       var retry = node.querySelector('button');
       if (!retry) {
         retry = document.createElement('button'); retry.className = 'list-retry'; setActionButton(retry, uiText('common.retry', '重试'), 'icon-retry', 'common.retry'); retry.dataset.focus = id + '-retry'; retry.__pager = pager;
@@ -4305,6 +4306,7 @@
       if (interruptedPlayback && pageMode() === 'player') { document.getElementById('hero-video').pause(); setPlayerStatus(uiText('ui.accountChangedRetry', '账号已切换，请重试播放'), true); }
       resetSeasonCatalog();
       reservationOverrides = Object.create(null);
+      if (typeof reservationConfirmation !== "undefined" && reservationConfirmation && (owner !== previousOwner || !owner)) reservationConfirmation.reset();
       reservationCounts = { online: null, upcoming: null }; updateReservationCounts({});
       reservationRankStateGeneration++;
       reservationRankStateRequest = null;
@@ -5368,7 +5370,7 @@
     document.getElementById('confirm-title').textContent = uiText('content.reserveNextTitle', '预约下一季？');
     document.getElementById('confirm-copy').textContent = uiText('content.reserveNextCopy', '本季已播放完，{title}尚未上线。确认后会在当前窗口提示预约结果。', { title: contentText(item.title) });
     var accept = document.getElementById('confirm-accept');
-    setActionButton(accept, uiText('content.reserve', '预约') + label, 'icon-reservation'); accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
+    setActionButton(accept, reservationPendingFor(item) ? uiText('ui.reservationCheck', '核对预约') : uiText('content.reserve', '预约') + label, reservationPendingFor(item) ? 'icon-retry' : 'icon-reservation'); accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
     setActionButton(document.getElementById('confirm-cancel'), uiText('content.later', '稍后'), 'icon-close', 'content.later');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
@@ -5382,12 +5384,14 @@
           document.getElementById('confirm-copy').textContent = uiText('content.reserveAccountChanged', '预约未确认成功：账号状态已变化，请重新打开预约提示后重试。');
           return false;
         }
-        if (!result.confirmed) { showNotice(reservationPendingMessage()); return true; }
+        if (!result.confirmed) { showNotice(reservationPendingMessage(result)); return true; }
+        if (result.reserved === false) { if (item.reserved && item.upcoming && reservationCounts.upcoming !== null) reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming - 1); item.reserved = false; updateReservationCounts({}); rememberReservationOverride(item, false); updateSeasonReservation(item.reservation_id, false); updateSeriesRows(); showNotice(uiText('ui.reservationCanceled', '已取消预约')); return true; }
+        var changed = !item.reserved;
         item.reserved = true; rememberReservationOverride(item, true); reservationPager.loaded = false; calendarPager.loaded = false;
         // Keep a known count stable while the upstream subscription list
         // catches up. If no count is known, the next response adds the one
         // still-pending local confirmation instead of showing a false drop.
-        if (reservationCounts.upcoming !== null && item.upcoming) reservationCounts.upcoming += 1;
+        if (changed && reservationCounts.upcoming !== null && item.upcoming) reservationCounts.upcoming += 1;
         updateReservationCounts({});
         updateSeasonReservation(item.reservation_id, true);
         updateSeriesRows();
@@ -7875,15 +7879,42 @@
     };
   }
   function writeReservation(item, reserved, signal) {
-    var options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: item.reservation_id, reserved: reserved }) };
-    if (signal) options.signal = signal;
-    return fetchData('/api/v1/reservation', options).then(function (result) {
-      if (!result.accepted) throw new Error(apiError(result, 200, 'common.operationFailed', '红果未接受预约请求'));
+    if (!reservationConfirmation) reservationConfirmation = window.HongguoReservationConfirmation.create({
+      write: function (id, value, requestSignal) {
+        var options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: id, reserved: value }) };
+        if (requestSignal) options.signal = requestSignal;
+        return fetchData('/api/v1/reservation', options).then(function (result) {
+          if (!result.accepted) { var error = new Error(uiText('common.operationFailed', '红果未接受预约请求')); error.status = 400; throw error; }
+          return result;
+        });
+      },
+      read: function (params, requestSignal) {
+        return fetchData('/api/v1/lists/reservations?' + new URLSearchParams(params).toString(), requestSignal ? { signal: requestSignal } : {});
+      }
+    });
+    return reservationConfirmation.submit(item.reservation_id, reserved, signal).then(function (result) {
+      refreshReservationButtons(item.reservation_id);
       return result;
     });
   }
-  function reservationPendingMessage() {
-    return uiText('ui.reservationPending', '预约请求已提交，但红果列表尚未确认。请稍后到“我的预约 → 待上线”刷新核对。');
+  function reservationPendingMessage(result) {
+    if (result && result.limit) return uiText('ui.reservationPendingLimit', '待核对预约过多，请先核对已有预约。');
+    return result && result.retryAllowed ? uiText('ui.reservationRetryAllowed', '云端尚未反映本次操作，可以重新提交。') : uiText('ui.reservationPending', '预约请求尚待云端确认。再次选择“核对预约”只查询状态，不会重复提交。');
+  }
+  function reservationPendingFor(item) {
+    return !!(item && typeof reservationConfirmation !== 'undefined' && reservationConfirmation && reservationConfirmation.pending(item.reservation_id));
+  }
+  function setReservationActionButton(button, item) {
+    if (reservationPendingFor(item)) setActionButton(button, uiText('ui.reservationCheck', '核对预约'), 'icon-retry');
+    else setActionButton(button, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+  }
+  function refreshReservationButtons(id) {
+    document.querySelectorAll('.publication-row').forEach(function (row) {
+      if (row.__item && row.__item.reservation_id === id) {
+        var button = row.querySelector('.publication-action');
+        if (button && !button.disabled) setReservationActionButton(button, row.__item);
+      }
+    });
   }
   function applyReservationOverride(item) {
     var id = item && item.reservation_id;
@@ -7966,11 +7997,13 @@
     writeReservation(item, reserve)
       .then(function (result) {
         if (epoch !== accountEpoch) return;
-        if (!result.confirmed) { showNotice(reservationPendingMessage()); return; }
+        if (!result.confirmed) { showNotice(reservationPendingMessage(result)); return; }
+        reserve = typeof result.reserved === "boolean" ? result.reserved : reserve;
+        var changed = item.reserved !== reserve;
         item.reserved = reserve;
         rememberReservationOverride(item, reserve);
-        if (reservationCounts.upcoming !== null && item.upcoming) { reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming + (reserve ? 1 : -1)); updateReservationCounts({}); }
-        document.querySelectorAll('.publication-row').forEach(function (row) { if (row.__item && row.__item.reservation_id === item.reservation_id) { row.__item.reserved = reserve; var b = row.querySelector('.publication-action'); if (b) setActionButton(b, reserve ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), reserve ? 'icon-close' : 'icon-reservation'); } });
+        if (changed && reservationCounts.upcoming !== null && item.upcoming) { reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming + (reserve ? 1 : -1)); updateReservationCounts({}); }
+        document.querySelectorAll('.publication-row').forEach(function (row) { if (row.__item && row.__item.reservation_id === item.reservation_id) { row.__item.reserved = reserve; var b = row.querySelector('.publication-action'); if (b) setReservationActionButton(b, row.__item); } });
         if (!reserve && originPage === 'follows' && pageMode() === 'follows' && followView === 'reservations' && reservationMode === 'upcoming' && document.contains(button)) {
           var row = button.closest('.publication-row'); var next = row.nextElementSibling || row.previousElementSibling;
           var focused = hadFocus && (document.activeElement === button || document.activeElement === document.body);
@@ -7983,7 +8016,7 @@
       }).catch(function (error) { if (epoch === accountEpoch) showNotice(localizedError(error, 'common.operationFailed', '操作未完成，请重试。')); })
       .then(function () {
         if (epoch !== accountEpoch) return;
-        button.disabled = false; setActionButton(button, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+        button.disabled = false; setReservationActionButton(button, item);
         if (hadFocus && pageMode() === originPage && document.contains(button) && document.activeElement === document.body) goFocus(button);
       });
   }
@@ -8034,7 +8067,7 @@
       if (item.upcoming && item.reservation_id) {
         var action = document.createElement('button'); action.className = 'publication-action';
         action.dataset.focus = row.dataset.focus + '-reserve';
-        setActionButton(action, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+        setReservationActionButton(action, item);
         action.addEventListener('click', function (event) { event.stopPropagation(); changeReservation(item, action); }); row.appendChild(action);
       } else if (!item.upcoming) {
         // The entire released title is the sole playback action.
@@ -8060,9 +8093,10 @@
         document.querySelectorAll('.new-reservation-row').forEach(function (row) {
           var item = row.__item;
           if (!item || !item.reservation_id) return;
-          item.reserved = !!states[String(item.reservation_id)] || !!(reservationOverrides[item.reservation_id] && reservationOverrides[item.reservation_id].reserved);
+          var confirmed = !!states[String(item.reservation_id)] || !!(reservationOverrides[item.reservation_id] && reservationOverrides[item.reservation_id].reserved);
+          if (confirmed || !data.has_more && typeof data.offline_total_count === "number" && data.offline_total_count <= Object.keys(states).length) item.reserved = confirmed;
           var button = row.querySelector('.publication-action');
-          if (button) setActionButton(button, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+          if (button) setReservationActionButton(button, item);
         });
         reservationRankStateKnown = true;
       })
@@ -8112,7 +8146,7 @@
         var action = document.createElement('button');
         action.className = 'publication-action';
         action.dataset.focus = row.dataset.focus + '-reserve';
-        setActionButton(action, item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), item.reserved ? 'icon-close' : 'icon-reservation');
+        setReservationActionButton(action, item);
         action.addEventListener('click', function (event) { event.stopPropagation(); changeReservation(item, action); });
         row.appendChild(action);
       }
@@ -8587,6 +8621,7 @@
       var status = uiText('ui.unavailable', '暂不可播放');
       if (item.upcoming) status = item.reservation_id ? item.reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约') : uiText('ui.upcoming', '待上线');
       else if (item.playable) status = playing ? uiText('common.playing', '播放中') : entry && entry.last_played_at ? uiText('ui.continuePlaying', '继续播放') : uiText('common.play', '播放');
+      if (item.upcoming && reservationPendingFor(item)) status = uiText('ui.reservationCheck', '核对预约');
       if (seasonSwitchID === item.series_id) status = uiText('ui.switching', '正在切换…');
       if (seriesReservationID === item.reservation_id && seriesReservationRequest) status = uiText('ui.submittingReservation', '正在提交…');
       row.querySelector('.series-status').textContent = status;
@@ -8689,14 +8724,16 @@
     updateSeriesRows(); seriesMessage('');
     writeReservation(item, reserved, request.signal).then(function (result) {
       if (epoch !== accountEpoch || generation !== seriesGeneration || !detailModalOpen) return;
-      if (!result.confirmed) { seriesMessage(reservationPendingMessage()); return; }
+      if (!result.confirmed) { seriesMessage(reservationPendingMessage(result)); return; }
+      reserved = typeof result.reserved === "boolean" ? result.reserved : reserved;
+      var changed = item.reserved !== reserved;
       item.reserved = reserved; rememberReservationOverride(item, reserved); updateSeasonReservation(item.reservation_id, reserved);
       reservationPager.loaded = false; calendarPager.loaded = false;
-      if (reservationCounts.upcoming !== null) { reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming + (reserved ? 1 : -1)); updateReservationCounts({}); }
+      if (changed && reservationCounts.upcoming !== null) { reservationCounts.upcoming = Math.max(0, reservationCounts.upcoming + (reserved ? 1 : -1)); updateReservationCounts({}); }
       document.querySelectorAll('.publication-row').forEach(function (row) {
         if (row.__item && row.__item.reservation_id === item.reservation_id) {
           row.__item.reserved = reserved;
-          var button = row.querySelector('.publication-action'); if (button) setActionButton(button, reserved ? uiText('ui.cancelReservation', '取消预约') : uiText('ui.reserve', '预约'), reserved ? 'icon-close' : 'icon-reservation');
+          var button = row.querySelector('.publication-action'); if (button) setReservationActionButton(button, row.__item);
         }
       });
       seriesMessage(reserved ? uiText('ui.reservationSuccess', '预约成功。') : uiText('ui.reservationCanceledPeriod', '已取消预约。'));
