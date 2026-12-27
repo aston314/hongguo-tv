@@ -1097,7 +1097,7 @@
       for (var i = 0; i < options.length; i++) if (options[i].quality === requested) return options[i];
       if (!fallback) throw fail('本集不提供 ' + requested);
     }
-    var candidates = options.filter(function (option) { return option.height > 0 && option.height <= 720; });
+    var candidates = options.filter(function (option) { return option.height > 0 && option.height <= 1080; });
     if (!candidates.length) candidates = options.slice();
     return candidates.sort(function (a, b) { return a.height - b.height; })[candidates.length - 1];
   }
@@ -1106,6 +1106,8 @@
     quality = String(quality || '').trim().toUpperCase();
     if (quality === 'AUTO') quality = '';
     var suffix = quality ? ':' + quality + ':' + String(!!fallback) : '';
+    // Changing AUTO selection must not reuse a complete-file cache from the old 720P policy.
+    if (!quality || fallback) suffix += ':auto1080';
     if (contentType && contentType !== '1004') suffix += ':content_type=' + contentType;
     var token = crypto.createHash('sha256').update(String(seriesID) + ':' + String(vid) + suffix).digest('hex').slice(0, 24);
     return mode === 'range' ? crypto.createHash('sha256').update(token + ':range').digest('hex').slice(0, 24) : token;

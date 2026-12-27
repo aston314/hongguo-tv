@@ -68,6 +68,7 @@ const (
 	miniReelPlaybackRaceDelay   = 150 * time.Millisecond
 	miniReelPlaybackRaceTimeout = 30 * time.Second
 	miniReelCacheKeyVersion     = "v3"
+	miniReelAutoQualityCeiling  = 1080
 	miniReelDefaultContentType  = "1004"
 )
 
@@ -875,7 +876,12 @@ func miniReelCacheTokenWithCodecAndContentType(seriesID, vid, quality string, fa
 	}
 	codecMode, _ = normalizeMiniReelCodecMode(codecMode)
 	contentType, _ = normalizeMiniReelContentType(contentType)
-	payload := strings.Join([]string{miniReelCacheKeyVersion, seriesID, vid, quality, strconv.FormatBool(fallback), mode, codecMode, contentType}, "\x00")
+	// Automatic selection changed; never reuse the old 720P AUTO/fallback namespace.
+	cacheVersion := miniReelCacheKeyVersion
+	if quality == "" || fallback {
+		cacheVersion += "-auto1080"
+	}
+	payload := strings.Join([]string{cacheVersion, seriesID, vid, quality, strconv.FormatBool(fallback), mode, codecMode, contentType}, "\x00")
 	digest := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(digest[:])[:24]
 }
@@ -2091,7 +2097,7 @@ func bitCount(value uint) int {
 func chooseMiniReelOption(options []miniReelOption) miniReelOption {
 	choices := make([]miniReelOption, 0, len(options))
 	for _, option := range options {
-		if option.Height > 0 && option.Height <= 720 {
+		if option.Height > 0 && option.Height <= miniReelAutoQualityCeiling {
 			choices = append(choices, option)
 		}
 	}

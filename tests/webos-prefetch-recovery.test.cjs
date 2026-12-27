@@ -1022,3 +1022,34 @@ test('cancelling the only download permits an immediate clean retry instead of j
     assert.equal((await retry).mode,'full');assert.equal(f.downloads,2);assert.equal(seen[1].aborted,false);
   }finally{f.close();}
 });
+
+test('AUTO selects highest compatible tier up to 1080P and keeps explicit choices', async () => {
+  const crypto = require('node:crypto');
+  const tiers = [480, 720, 1080, 2160];
+  const model = heights => ({data:{video_model_data:{'456':{video_model:{video_list:heights.map(height => ({
+    main_url:'https://media.example.test/' + height + '.mp4', codec_type:'h264',
+    video_meta:{vheight:height, definition:height + 'P'}, encrypt_info:{spade_a:spade()}
+  }))}}}}});
+  for (const scenario of [
+    {heights:tiers, requested:'', fallback:true, want:'1080P'},
+    {heights:[480,720,2160], requested:'', fallback:true, want:'720P'},
+    {heights:[480], requested:'', fallback:true, want:'480P'},
+    {heights:tiers, requested:'720P', fallback:false, want:'720P'},
+    {heights:tiers, requested:'2160P', fallback:false, want:'2160P'},
+    {heights:[480,720], requested:'1080P', fallback:true, want:'720P'},
+    {heights:[480,720], requested:'1080P', fallback:false, want:null},
+  ]) {
+    const f=fixture([],null,[],model(scenario.heights));
+    try {
+      const actual=await observe(f.provider.prepare('123','456',scenario.requested,scenario.fallback,'range',false));
+      if (!scenario.want) {assert(actual.error);assert.equal(f.rangeOpens,0);continue;}
+      assert.equal(actual.value.quality,scenario.want);
+      assert.equal(f.rangeOpens,1);
+      const suffix=scenario.requested ? ':'+scenario.requested+':'+String(scenario.fallback) : '';
+      const oldFull=crypto.createHash('sha256').update('123:456'+suffix).digest('hex').slice(0,24);
+      const oldRange=crypto.createHash('sha256').update(oldFull+':range').digest('hex').slice(0,24);
+      if (!scenario.requested || scenario.fallback) assert.notEqual(actual.value.path,'/minireel-proxy/media/'+oldRange+'.mp4');
+      else assert.equal(actual.value.path,'/minireel-proxy/media/'+oldRange+'.mp4');
+    } finally {f.close();}
+  }
+});
