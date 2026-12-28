@@ -30,8 +30,16 @@ func previousDesktopCacheBases(current string) []string {
 			continue
 		}
 		if filepath.Base(base) == "HongguoDesktop-media" {
+			info, err := os.Lstat(base)
+			if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			resolved, err := filepath.EvalSymlinks(base)
+			if err != nil || !strings.EqualFold(filepath.Clean(resolved), base) {
+				continue
+			}
 			marker := filepath.Join(base, ".hongguo-media-cache")
-			info, err := os.Lstat(marker)
+			info, err = os.Lstat(marker)
 			if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len("hongguo-desktop-media-v1\n")) {
 				continue
 			}

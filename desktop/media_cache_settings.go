@@ -33,7 +33,9 @@ func readDesktopMediaCachePreferences(dataDir string) desktopMediaCachePreferenc
 	var cfg desktopMediaCachePreferences
 	b, err := os.ReadFile(filepath.Join(dataDir, "media-cache-settings.json"))
 	if err == nil && len(b) <= 64*1024 {
-		_ = json.Unmarshal(b, &cfg)
+		if json.Unmarshal(b, &cfg) != nil {
+			cfg = desktopMediaCachePreferences{}
+		}
 	}
 	if !validDesktopCacheDirectory(cfg.Directory) {
 		cfg.Directory = ""
@@ -53,6 +55,26 @@ func validDesktopCacheDirectory(dir string) bool {
 		return false
 	}
 	return filepath.Base(dir) == desktopCacheChild || filepath.Base(dir) == "media" && filepath.Base(filepath.Dir(dir)) == "HongguoDesktop"
+}
+
+// Never silently recreate an unmounted volume or follow a replaced custom
+// cache directory. The preference remains saved for the next valid startup.
+func existingDesktopCustomCache(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(dir)) {
+		return false
+	}
+	marker := filepath.Join(dir, desktopCacheMarker)
+	info, err = os.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len("hongguo-desktop-media-v1\n")) {
+		return false
+	}
+	data, err := os.ReadFile(marker)
+	return err == nil && string(data) == "hongguo-desktop-media-v1\n"
 }
 
 func prepareDesktopCustomCache(parent string) (string, error) {

@@ -94,10 +94,10 @@ func (h *coreHost) run(done chan struct{}) {
 	cacheConfig := readDesktopMediaCachePreferences(dataDir)
 	desktopCacheSettingsMu.Unlock()
 	configured := cacheConfig.Directory
-	if configured == "" {
+	if configured == "" || !existingDesktopCustomCache(configured) {
 		configured = cacheDir
 	}
-	previous := append(append([]string{}, cacheConfig.Previous...), cacheDir, configured)
+	previous := append(append([]string{}, cacheConfig.Previous...), cacheDir, cacheConfig.Directory)
 	previousJSON, _ := json.Marshal(previous)
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {

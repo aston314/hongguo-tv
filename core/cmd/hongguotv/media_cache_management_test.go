@@ -62,7 +62,11 @@ func TestDesktopMediaCacheClearPreservesActiveWork(t *testing.T) {
 func TestDesktopMediaCachePreviousOnlyOwnedFolders(t *testing.T) {
 	t.Setenv("HONGGUO_DESKTOP_MEDIA_CACHE", "1")
 	current := filepath.Join(t.TempDir(), "HongguoDesktop-media")
-	custom := filepath.Join(t.TempDir(), "HongguoDesktop-media")
+	customParent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(customParent, "HongguoDesktop-media")
 	unknown := filepath.Join(t.TempDir(), "HongguoDesktop-media")
 	for _, dir := range []string{current, custom, unknown} {
 		if err := os.Mkdir(dir, 0700); err != nil {

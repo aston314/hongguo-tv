@@ -34,6 +34,29 @@ func TestDesktopCachePreferenceMigrationAndReset(t *testing.T) {
 	}
 }
 
+func TestDesktopCustomCacheRejectsMissingOrReplacedDirectory(t *testing.T) {
+	parent := t.TempDir()
+	dir, err := prepareDesktopCustomCache(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !existingDesktopCustomCache(dir) {
+		t.Fatal("valid marked directory rejected")
+	}
+	if err := os.Remove(filepath.Join(dir, desktopCacheMarker)); err != nil {
+		t.Fatal(err)
+	}
+	if existingDesktopCustomCache(dir) {
+		t.Fatal("unmarked directory accepted")
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if existingDesktopCustomCache(dir) {
+		t.Fatal("missing directory accepted")
+	}
+}
+
 func TestDesktopCacheDoesNotAdoptUserData(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, desktopCacheChild)
