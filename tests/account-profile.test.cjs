@@ -75,19 +75,26 @@ test('webOS failed, placeholder, mismatched and rejected replies keep enriched m
   }
 });
 
-test('webOS restored sessions refresh on service start; polling status never refetches', async t => {
-  let calls = 0;
+test('webOS restored sessions refresh and synchronize once on service start; polling status never refetches', async t => {
+  const calls = [];
   const { dir } = setup(t, async () => response({ code: 0, data: {} }));
-  const restored = createAccount({ dataDir: dir, requestBuffer: async () => {
-    calls++; return response({ code: 0, data: { user_name: '官方昵称', avatar_url: 'https://p3-reading.byteimg.com/a.jpg' } });
+  const restored = createAccount({ dataDir: dir, requestBuffer: async target => {
+    const route = new URL(target).pathname; calls.push(route);
+    if (route === '/reading/bookapi/read_history/list/v') return response({ code: 0, data: { data_list: [], has_more: false } });
+    if (route === '/reading/bookapi/bookshelf/video/list/v') return response({ code: 0, data: { video_shelf_info: [] } });
+    if (route === '/reading/ugc/action/mget/v') return response({ code: 0, data: { mixed_data_list: [], has_more: false } });
+    assert.equal(route, '/reading/user/info/v1/');
+    return response({ code: 0, data: { user_name: '官方昵称', avatar_url: 'https://p3-reading.byteimg.com/a.jpg' } });
   } });
   t.after(() => restored.close());
   assert.equal(restored.status().profile.name, '用户12345678');
-  restored.startProfileRefresh(); await restored.profilePromise;
+  restored.startProfileRefresh(); await Promise.all([restored.profilePromise, restored.syncPromise]);
   restored.startProfileRefresh();
   for (let i = 0; i < 20; i++) restored.status();
-  assert.equal(calls, 1);
+  assert.equal(calls.length, 4);
+  assert.equal(new Set(calls).size, 4);
   assert.equal(restored.status().profile.name, '官方昵称');
+  assert(restored.status().sync.last_sync > 0);
 });
 
 test('webOS late replies cannot modify a new login, even with the same UID', async t => {

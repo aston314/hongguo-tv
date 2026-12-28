@@ -394,6 +394,12 @@
               <div class="account-form-actions"><button class="account-action account-primary" id="account-verify" data-focus="account-verify" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-check" xlink:href="#icon-check"></use></svg><span class="action-button-label" data-i18n="account.sent">我已发送</span></span></button><button class="account-action" id="account-cancel" data-focus="account-cancel" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-close" xlink:href="#icon-close"></use></svg><span class="action-button-label" data-i18n="account.cancelVerification">取消验证</span></span></button></div>
             </div>
             <div id="account-profile" class="is-hidden"><div class="account-avatar"><img id="account-avatar-image" class="is-hidden" alt="" referrerpolicy="no-referrer"><svg id="account-avatar-fallback"><use href="#icon-user" xlink:href="#icon-user"></use></svg></div><h2 id="account-name"></h2><p id="account-phone-mask"></p><button class="account-action" id="account-logout" data-focus="account-logout" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-logout" xlink:href="#icon-logout"></use></svg><span class="action-button-label" data-i18n="account.logout">退出账号</span></span></button></div>
+            <section class="account-profiles is-hidden" id="account-profiles">
+              <h2 data-i18n="account.profilesTitle">账号管理</h2>
+              <div id="account-profile-list"></div>
+              <button class="account-action" type="button" id="account-add-profile" data-focus="account-add-profile" data-i18n="account.addProfile">添加账号 / 使用访客</button>
+              <p class="account-footnote" data-i18n="account.profilesHint">可直接切换已登录账号，各账号的记录独立保存。</p>
+            </section>
             <div id="account-feedback" class="is-hidden"><p id="account-message" class="account-message" role="status" aria-live="polite"></p><div id="account-app-code-help" class="account-app-code-help is-hidden" role="note"><strong id="account-app-code-title"></strong><ol><li id="account-app-code-step-1"></li><li id="account-app-code-step-2"></li><li id="account-app-code-step-3"></li></ol></div></div>
           </div>
           <div class="account-card account-sync-card"><h2 data-i18n="account.cloudSync">云同步</h2><p class="account-sync-state" id="account-sync-state" data-i18n="ui.notLoggedInLocal">未登录 · 记录保存在本机</p><p id="account-sync-detail" data-i18n="ui.loginSyncCopy">收藏、点赞、观看历史和播放进度会与红果账号同步。</p><button class="account-action account-primary" id="account-sync" data-focus="account-sync" disabled data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg><span class="action-button-label" data-i18n="account.syncNow">立即同步</span></span></button><div class="account-history-import"><button class="account-action" id="account-import-history" data-focus="account-import-history" disabled data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-history" xlink:href="#icon-history"></use></svg><span class="action-button-label" data-i18n="account.mergeHistory">合并登录前记录</span></span></button><p id="account-import-detail" role="status" aria-live="polite" data-i18n="ui.mergeLocalHistory">登录后可将本机观看历史合并到当前账号。</p></div></div>
@@ -494,6 +500,18 @@
           <p data-i18n="settings.episodePrefetchDescription">选择切集前的准备方式。边播边下占用较少；整集预下载切集更快，但会增加网络、存储和处理器占用。</p>
           <div class="app-update-actions"><button class="episode-prefetch-action account-action" id="episode-prefetch-range" data-mode="range" data-focus="episode-prefetch-range" aria-pressed="false" data-i18n="settings.episodePrefetchRange">边播边下</button><button class="episode-prefetch-action account-action" id="episode-prefetch-full" data-mode="full" data-focus="episode-prefetch-full" aria-pressed="false" data-i18n="settings.episodePrefetchFull">整集预下载</button></div>
           <p id="episode-prefetch-state" role="status" aria-live="polite"></p>
+        </div>
+        <div class="settings-card app-update-card is-hidden" id="webos-continuity-settings" data-settings-group="playback">
+          <h2 data-i18n="webos.continuity">连续播放与预下载</h2>
+          <p data-i18n="webos.continuityHint">仅 webOS：单播放器连续播放；不支持时自动使用原播放器。</p>
+          <div class="app-update-actions"><button class="account-action" id="webos-mse-toggle" data-focus="webos-mse-toggle">连续播放</button></div>
+          <p data-i18n="webos.prefetchCount">预下载集数</p>
+          <div class="app-update-actions"><button class="account-action webos-prefetch-count" data-count="0" data-focus="webos-prefetch-0" data-i18n="webos.optionOff">关闭</button><button class="account-action webos-prefetch-count" data-count="1" data-focus="webos-prefetch-1" data-i18n="webos.prefetch1">1 集</button><button class="account-action webos-prefetch-count" data-count="2" data-focus="webos-prefetch-2" data-i18n="webos.prefetch2">2 集</button><button class="account-action webos-prefetch-count" data-count="3" data-focus="webos-prefetch-3" data-i18n="webos.prefetch3">3 集</button></div>
+        </div>
+        <div class="settings-card app-update-card is-hidden" id="webos-badge-settings" data-settings-group="playback">
+          <h2 data-i18n="webos.badgeTitle">播放集数角标</h2><p data-i18n="webos.badgeHint">隐藏播放控制栏时显示，适合 OLED 屏幕。</p>
+          <div class="app-update-actions"><button class="account-action webos-badge-position" data-position="off" data-focus="webos-badge-off" data-i18n="webos.optionOff">关闭</button><button class="account-action webos-badge-position" data-position="top-left" data-focus="webos-badge-top-left" data-i18n="webos.topLeft">左上</button><button class="account-action webos-badge-position" data-position="top-right" data-focus="webos-badge-top-right" data-i18n="webos.topRight">右上</button><button class="account-action webos-badge-position" data-position="bottom-left" data-focus="webos-badge-bottom-left" data-i18n="webos.bottomLeft">左下</button><button class="account-action webos-badge-position" data-position="bottom-right" data-focus="webos-badge-bottom-right" data-i18n="webos.bottomRight">右下</button></div>
+          <div class="app-update-actions"><button class="account-action" id="webos-badge-background" data-focus="webos-badge-background">角标背景</button></div>
         </div>
         <div class="settings-card app-update-card is-hidden" id="playback-route-settings" data-settings-group="playback">
           <h2 data-i18n="settings.playbackRoute">播放方式</h2>
@@ -621,7 +639,7 @@
             <div class="catalog-track" id="catalog-track" data-focus-zone="catalog" aria-label="短剧列表" data-i18n-aria-label="hero.dramaList"></div>
           </div>
           <div class="hero-title"><div id="hero-rank-badge" class="hero-rank-badge is-hidden"><svg aria-hidden="true" focusable="false"><use href="#icon-rank" xlink:href="#icon-rank"></use></svg><span id="hero-rank-label"></span></div><span id="hero-series-title"></span></div>
-          <div class="hero-episode"></div>
+          <div class="hero-episode"></div><div id="webos-episode-badge" class="webos-episode-badge is-hidden" aria-hidden="true"></div>
           <div class="hero-summary"></div>
           <div id="next-season-hint" class="next-season-hint is-hidden" role="status" aria-live="polite" aria-hidden="true">
             <div class="next-season-poster"><img id="next-season-cover" alt=""></div>
@@ -766,6 +784,7 @@
   <script src="/danmaku-content.js"></script>
   <script src="/sms-verification.js"></script>
   <script src="/account-scan.js"></script>
+  <script src="/account-profiles.js"></script>
   <script src="/reservation-confirmation.js"></script>
   <script src="/reservation-search.js"></script>
   <script src="/phone-countries.js"></script>

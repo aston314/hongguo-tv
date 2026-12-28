@@ -1524,3 +1524,24 @@ html.android-shell .control-content > .control-label { position: relative; top: 
 }
 
 .desktop-cache-path{overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+/* webOS OLED episode badge, visible only when player controls are hidden. */
+.webos-episode-badge { display: none; position: absolute; z-index: 4; pointer-events: none; color: #fff; font-size: 16px; line-height: 1.4; padding: 5px 9px; border-radius: 6px; text-shadow: 0 1px 3px #000; }
+.app-shell.is-controls-hidden .webos-episode-badge:not(.is-hidden) { display: block; }
+.webos-episode-badge[data-background="true"] { background: rgba(0,0,0,.35); }
+.webos-episode-badge[data-position="top-left"] { top: 24px; left: 24px; }
+.webos-episode-badge[data-position="top-right"] { top: 24px; right: 24px; }
+.webos-episode-badge[data-position="bottom-left"] { bottom: 24px; left: 24px; }
+.webos-episode-badge[data-position="bottom-right"] { bottom: 24px; right: 24px; }
+.hero.is-preparing-video .webos-episode-badge, .hero.has-end-recommendations .webos-episode-badge { visibility: hidden; }
+
+/* Multi-account controls share the existing card and its single focus ring. */
+.account-profiles { margin-top: 1.2rem; padding-top: .9rem; border-top: 1px solid #30303a; }
+.account-profiles h2 { margin: 0 0 .7rem; }
+.account-profile-row { display: flex; align-items: stretch; gap: .55rem; margin: .55rem 0; }
+.account-profile-row .account-profile-switch { flex: 1 1 auto; min-width: 0; text-align: left; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: .6rem .85rem; }
+.account-profile-label, .account-profile-phone { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-profile-phone { color: #a9a9b5; font-size: .82em; }
+.account-profile-phone:empty { display: none; }
+.account-profile-row .account-profile-forget { flex: 0 0 auto; padding: .6rem .85rem; }
+.account-profiles #account-add-profile { margin-top: .45rem; }
+.account-profiles p.account-footnote { margin: .6rem 0 0; }

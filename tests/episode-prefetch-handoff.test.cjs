@@ -15,7 +15,7 @@ function fixture(prefetchMode) {
   let resolveSource;
   const fetchCalls = [];
   const context = vm.createContext({
-    feedGeneration: 7,
+    feedGeneration: 7, webosShell: false, window: {},
     fetch(path, options) { fetchCalls.push({path, options}); return Promise.resolve({ok: true}); },
     playbackDebug() {},
     setTimeout(callback, delay) {
@@ -86,4 +86,19 @@ test('Range handoffs do not add a media HEAD request', async () => {
   f.resolveSource({path: '/range.mp4'});
   assert.deepEqual(await result, {path: '/range.mp4'});
   assert.equal(f.fetchCalls.length, 0);
+});
+
+test('webOS skips HEAD only for a confirmed MSE handoff of the exact path', async () => {
+  const f = fixture('full');
+  f.context.webosShell = true;
+  f.context.window.HongguoWebOSMSE = { canHandoff: path => path === '/prepared.mp4' };
+  const result = f.context.waitForPlaybackPrefetch(f.handoff, 7, null);
+  f.resolveSource({path:'/prepared.mp4'});
+  assert.deepEqual(await result,{path:'/prepared.mp4'});
+  assert.equal(f.fetchCalls.length,0);
+  const other = fixture('full');
+  other.context.webosShell = true; other.context.window.HongguoWebOSMSE = f.context.window.HongguoWebOSMSE;
+  const pending = other.context.waitForPlaybackPrefetch(other.handoff, 7, null);
+  other.resolveSource({path:'/different.mp4'}); await pending;
+  assert.equal(other.fetchCalls.length,1);
 });

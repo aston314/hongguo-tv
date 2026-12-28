@@ -546,9 +546,11 @@
     fullMaxAgeMs: 110 * 60 * 1000,
     onReady: function (info, target, data, signal) {
       if (typeof queuePreparedMedia3Episode === 'function') queuePreparedMedia3Episode(info, target, data, signal);
+      if (webosShell && info.prefetch_mode === "full") warmWebOSLookahead(info, target, signal);
     },
     onInvalidate: function (info) {
       if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue(info);
+      if (typeof webosShell !== "undefined" && webosShell) cancelWebOSLookahead();
     },
     lookup: function (info, signal) {
       return getDetail(info.item, signal).then(function (detail) {
@@ -613,7 +615,7 @@
     // MPV now tries the same local Range/decrypt proxy as WebView/Media3.
     // The server still returns the established complete-file source when the
     // Range contract is not usable, so this remains a bounded preference.
-    return true;
+    return !(typeof webosShell !== "undefined" && webosShell && window.HongguoWebOSMSE && window.HongguoWebOSMSE.isEnabled() && playbackPreferences.webos_prefetch_count > 0 && effectiveEpisodePrefetchMode() === 'full');
   }
   var keyNames = {
     // WebView delivers DOM key codes, not Android KeyEvent constants.
@@ -1523,7 +1525,7 @@
     var remembered = lastPageFocus[pageMode()];
     if (isFocusTarget(remembered)) return remembered;
     if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');
-    if (pageMode() === 'account') return firstVisible('#account-method-qr[aria-pressed="true"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');
+    if (pageMode() === 'account') return firstVisible('#account-profiles .account-profile-switch') || firstVisible('#account-method-qr[aria-pressed="true"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');
     if (pageMode() === 'settings') return firstVisible('.announcement-action') || firstVisible('#playback-repair-toggle') || selectedSidebarDisplay() || selectedLocale() || firstVisible('.recommendation-direction-action[aria-pressed="true"]') || firstVisible('.recommendation-direction-action') || firstVisible('.auto-cinema-action') || firstVisible('.webos-audio-action') || firstVisible('.portrait-background-action[aria-pressed="true"]') || firstVisible('.portrait-background-action') || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action') || activeSidebar();
     if (pageMode() === 'support') return firstVisible('.support-card');
     if (pageMode() === 'apps') return firstVisible('.recommended-app-action') || activeSidebar();
@@ -2232,6 +2234,16 @@
       return null;
     }
     if (zone === 'accountInputs' || zone === 'accountActions') {
+      var profileSelector = '#account-profiles .account-action';
+      if (current.closest('#account-profiles')) {
+        var nextProfile = moveGrid(profileSelector, current, direction);
+        if (nextProfile) return nextProfile;
+        if (direction === 'up') return firstVisible('#account-logout') || firstVisible('#account-qr-cancel') || firstVisible('#account-login') || firstVisible('#account-send-code') || firstVisible('#account-verify') || firstVisible('#account-method-phone') || activeSidebar();
+        if (direction === 'right') return firstVisible('#account-sync') || firstVisible('#account-import-history');
+        return direction === 'left' ? activeSidebar() : null;
+      }
+      var firstProfileTarget = firstVisible(profileSelector);
+      if (direction === 'down' && current.id === 'account-logout' && firstProfileTarget) return firstProfileTarget;
       var qrSelected = accountLoginMethod === 'qr' && accountData && accountData.qr_login_available;
       if (current.id === 'account-method-phone' || current.id === 'account-method-qr') {
         if (direction === 'left') return current.id === 'account-method-phone' ? document.getElementById('account-method-qr') : activeSidebar();
@@ -2243,12 +2255,12 @@
         if (direction === 'up') return document.getElementById('account-method-qr');
         if (direction === 'left') return current.id === 'account-qr-cancel' ? document.getElementById('account-qr-refresh') : activeSidebar();
         if (direction === 'right') return current.id === 'account-qr-refresh' ? document.getElementById('account-qr-cancel') : firstVisible('#account-sync');
-        return null;
+        return direction === 'down' ? firstProfileTarget : null;
       }
       if (direction === 'up' && (current.id === 'account-phone' || current.id === 'account-country')) return firstVisible('#account-method-phone') || activeSidebar();
       if (current.id === 'account-sms-qr') return direction === 'down' ? firstVisible('#account-verify') || firstVisible('#account-cancel') : direction === 'left' || direction === 'up' ? activeSidebar() : null;
       if (accountData && accountData.phase === 'mfa' && direction === 'up' && (current.id === 'account-verify' || current.id === 'account-cancel')) return firstVisible('#account-sms-qr') || activeSidebar();
-      var leftSelector = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
+      var leftSelector = '#account-profiles .account-action, #account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
       if (current.id === 'account-sync' || current.id === 'account-import-history') {
         if (direction === 'left') return focusables(leftSelector).indexOf(accountLeftFocus) >= 0 ? accountLeftFocus : firstVisible(leftSelector) || activeSidebar();
         if (direction === 'down') return current.id === 'account-sync' ? firstVisible('#account-import-history') : null;
@@ -2502,6 +2514,7 @@
   }
 
   function normalizedKey(event) {
+    if (typeof webosShell !== "undefined" && webosShell && (event.keyCode || event.which) === 461) return "Escape";
     var key = event.key || event.keyIdentifier;
     var aliases = { Left: 'ArrowLeft', Up: 'ArrowUp', Right: 'ArrowRight', Down: 'ArrowDown',
       Return: 'Enter', Esc: 'Escape', Spacebar: ' ', GoBack: 'Escape', BrowserBack: 'Escape',
@@ -2617,7 +2630,7 @@
       return;
     }
     if (key === 'Escape' || key === 'Backspace') {
-      if (handleBack()) {
+      if (handleBack() || (webosShell && key === 'Escape' && window.HongguoWebOS.exitApp && (window.HongguoWebOS.exitApp(), true))) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -3028,7 +3041,7 @@
   }
   function beginPrefetchedEpisodeHint(item, episode, generation, startedAt, sourceGeneration) {
     clearPrefetchedEpisodeHint();
-    if (webosShell || !item || !(episode > 0) || typeof episodePrefetch.readyFor !== 'function' ||
+    if (!item || !(episode > 0) || typeof episodePrefetch.readyFor !== 'function' ||
         typeof effectiveEpisodePrefetchMode !== 'function' || effectiveEpisodePrefetchMode() !== 'full') return;
     var cached = episodePrefetch.peek();
     if (!cached || !cached.info || !cached.target || cached.info.generation !== sourceGeneration) return;
@@ -3038,8 +3051,11 @@
       mode: typeof rangePlaybackEnabled === 'function' && rangePlaybackEnabled() ? 'range' : '',
       codec_mode: typeof playbackCodecMode === 'function' ? playbackCodecMode() : 'default', content_type: typeof playbackContentType === 'function' ? playbackContentType(item) : '' };
     if (!episodePrefetch.readyFor(target)) return;
+    // C4 cached transitions: hide a transient spinner for the first 1.5s.
+    // Other platforms retain the existing 800ms text / 3s spinner policy.
+    var quietAfter = webosShell ? 1500 : 800, spinnerAfter = webosShell ? 1500 : 3000;
     var hint = { series_id: item.series_id, episode: episode, generation: generation, owner: accountEpoch,
-      started_at: startedAt, revealed: Date.now() - startedAt >= 800, timer: null };
+      started_at: startedAt, revealed: Date.now() - startedAt >= quietAfter, timer: null };
     prefetchedEpisodeHint = hint;
     var hero = document.getElementById('hero');
     function updateHint() {
@@ -3048,17 +3064,17 @@
         clearPrefetchedEpisodeHint(); return;
       }
       var elapsed = Math.max(0, Date.now() - hint.started_at);
-      hint.revealed = elapsed >= 800;
+      hint.revealed = elapsed >= quietAfter;
       hero.classList.toggle('is-prefetched-episode-quiet', !hint.revealed);
-      hero.classList.toggle('is-prefetched-episode-text-only', elapsed < 3000);
+      hero.classList.toggle('is-prefetched-episode-text-only', elapsed < spinnerAfter);
       if (hint.revealed) {
         // Keep the original switch deadline through natural continuation.
         // Show the target episode first, and a spinner only after 3 seconds.
         hero.classList.add('is-range-transition-loading');
         setPlayerStatus(episodeLoadingText(hint.episode));
       }
-      if (prefetchedEpisodeHint === hint && elapsed < 3000) {
-        hint.timer = setTimeout(updateHint, (hint.revealed ? 3000 : 800) - elapsed);
+      if (prefetchedEpisodeHint === hint && elapsed < spinnerAfter) {
+        hint.timer = setTimeout(updateHint, (hint.revealed ? spinnerAfter : quietAfter) - elapsed);
       }
     }
     updateHint();
@@ -3186,6 +3202,7 @@
     } catch (error) { showNotice(uiText('ui.playbackSettingsSaveFailed', '播放设置未保存')); return false; }
   }
   function restorePlaybackPreferences() {
+    if (typeof webosShell !== "undefined" && webosShell) { playbackPreferences.webos_prefetch_count = 2; playbackPreferences.webos_episode_badge = "bottom-left"; playbackPreferences.webos_badge_background = false; }
     try {
       var value = androidShell && window.HongguoTVPreferences ? window.HongguoTVPreferences.read() : localStorage.getItem('hongguo-tv-playback');
       var saved = JSON.parse(value || '{}');
@@ -3193,6 +3210,12 @@
       if (Number.isFinite(saved.volume) && saved.volume >= 0 && saved.volume <= 100) playbackPreferences.volume = saved.volume;
       if (/^[1-9][0-9]{2,3}P$/.test(saved.quality || '')) playbackPreferences.quality = saved.quality;
       playbackPreferences.prefetch_mode = HongguoEpisodePrefetchSettings.normalize(saved.prefetch_mode);
+      if (typeof webosShell !== "undefined" && webosShell) {
+        playbackPreferences.webos_prefetch_count = [0,1,2,3].indexOf(saved.webos_prefetch_count) >= 0 ? saved.webos_prefetch_count : 2;
+        if (saved.webos_prefetch_count == null) playbackPreferences.prefetch_mode = 'full';
+        playbackPreferences.webos_episode_badge = ['off','top-left','top-right','bottom-left','bottom-right'].indexOf(saved.webos_episode_badge) >= 0 ? saved.webos_episode_badge : 'bottom-left';
+        playbackPreferences.webos_badge_background = saved.webos_badge_background === true;
+      }
       playbackPreferences.portrait_background = saved.portrait_background === 'blur' ? 'blur' : 'black';
       playbackPreferences.danmaku_region = normalizeDanmakuRegion(saved.danmaku_region);
       playbackPreferences.danmaku_size = normalizeDanmakuSize(saved.danmaku_size);
@@ -4465,6 +4488,7 @@
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
     renderAccountProfile(data);
+    if (typeof accountProfiles !== 'undefined' && accountProfiles && accountProfiles.render(data, accountBusy) && pageMode() === 'account' && !confirmOpen && !accountBusy) goFocus(firstContentFocus());
     document.getElementById('account-sms-number').textContent = data.sms_number || '';
     document.getElementById('account-sms-content').textContent = data.sms_content || '';
     var smsImage = document.getElementById('account-sms-qr-image');
@@ -4647,6 +4671,37 @@
   function verifyAccountSMS() {
     if (accountBusy) return;
     if (smsVerification) smsVerification.start();
+  }
+  function switchSavedAccount(uid) {
+    if (accountBusy || !accountData || !accountData.profiles_supported) return;
+    if (smsVerification) smsVerification.stop();
+    if (accountQR) accountQR.cancel();
+    if (accountKeypadOpen()) numericKeypad.close('context');
+    // Desktop has direct text input; no phone scan is required to add an account.
+    if (!uid && desktopShell) accountLoginMethod = 'phone';
+    return accountRequest('switch', { uid: uid }).then(function (ok) {
+      if (!ok) return false;
+      document.querySelectorAll('.account-input').forEach(function (field) { field.value = ''; renderAccountNumber(field); });
+      if (pageMode() === 'account') {
+        if (uid) goFocus(firstVisible('#account-logout') || firstContentFocus());
+        else if (accountLoginMethod === 'qr' && accountData.qr_login_available) startAccountQR();
+        else goFocus(firstVisible('#account-method-phone') || firstVisible('#account-phone') || firstContentFocus());
+      }
+      return true;
+    });
+  }
+  function confirmForgetAccount(uid) {
+    if (accountBusy || !accountData || !accountData.profiles_supported) return;
+    ++confirmationGeneration;
+    confirmReturnFocus = document.activeElement;
+    confirmOperation = function () { return accountRequest('forget', { uid: uid }); };
+    confirmOpen = true;
+    document.getElementById('confirm-title').textContent = uiText('ui.accountForgetTitle', '移除此本机账号？');
+    document.getElementById('confirm-copy').textContent = uiText('ui.accountForgetCopy', '只移除本机保存的登录凭证。云端与本机观看记录不会删除，再次登录可继续使用。');
+    setActionButton(document.getElementById('confirm-accept'), uiText('account.forgetProfile', '移除'), 'icon-trash', 'account.forgetProfile');
+    document.getElementById('confirm-modal').classList.remove('is-hidden');
+    document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
+    goFocus(document.getElementById('confirm-cancel'));
   }
   function confirmAccountLogout() {
     ++confirmationGeneration;
@@ -5478,6 +5533,7 @@
 
   function cancelPlaybackPreparation() {
     if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue();
+    if (typeof webosShell !== "undefined" && webosShell) cancelWebOSLookahead();
     resetNextSeasonHint();
     if (portraitBackdrop) portraitBackdrop.reset();
     clearPrefetchedEpisodeHint();
@@ -5543,7 +5599,7 @@
       }, 1200);
       handoff.promise.then(function (data) {
         if (settled) return;
-        if (!data || !data.path || handoff.prefetchMode !== 'full') { finish(data); return; }
+        if (!data || !data.path || handoff.prefetchMode !== 'full' || (webosShell && window.HongguoWebOSMSE && window.HongguoWebOSMSE.canHandoff(data.path))) { finish(data); return; }
         fetch(data.path, { method: 'HEAD', signal: signal }).then(function (response) {
           finish(response && response.ok ? data : null);
         }, function () { finish(null); });
@@ -5723,7 +5779,7 @@
       orientationContext: old.orientationContext, orientationChecked: true,
       mode: data.mode, rangeFallback: data.range_fallback || '', rangeFallbackAttempted: false,
       videoWidth: Number(data.video_width) || 0, videoHeight: Number(data.video_height) || 0, recoveryAttempts: 0,
-      timing: { episode: target.episode, automatic_next: completed, native_queue: true, prefetch_mode: 'full',
+      timing: { episode: target.episode, automatic_next: completed, native_queue: !queued.webos, mse_queue: !!queued.webos, prefetch_mode: 'full',
         started_at: at, ready_at: at, prefetch_ms: handoff && handoff.timing ? handoff.timing.ready_at - handoff.timing.started_at : null,
         handoff_wait_ms: 0, foreground_resolve_ms: null, prepared_before_switch: true, reported: false } };
     playbackRequest = { index: feedIndex, episode: target.episode, position: 0, vid: target.vid,
@@ -5735,17 +5791,121 @@
     // No src/load/play calls, cover, audio hold, focus change or controls timer.
     // The ordinary native frame/playing callbacks confirm the new episode.
   }
+  var webosLookaheadAbort = null;
+  function cancelWebOSLookahead() { if (webosLookaheadAbort) webosLookaheadAbort.abort(); webosLookaheadAbort = null; }
+  function warmWebOSLookahead(info, target, signal) {
+    cancelWebOSLookahead();
+    var count = playbackPreferences.webos_prefetch_count, controller = new AbortController();
+    webosLookaheadAbort = controller;
+    if (signal) signal.addEventListener('abort', function () { controller.abort(); }, { once: true });
+    function current() { return !controller.signal.aborted && activePlayback && activePlayback.generation === info.generation && accountEpoch === info.owner && !applicationInBackground && !applicationHidden() && !document.getElementById('hero-video').paused; }
+    if (count < 2 || !current()) return;
+    getDetail(info.item, controller.signal).then(function (detail) {
+      function prepare(episode) {
+        if (!current() || episode >= info.episode + count) return;
+        var next = HongguoEpisodePrefetch.nextPrefetchEpisode(detail, episode);
+        if (!next) return;
+        var params = HongguoEpisodePrefetch.prepareParams(Object.assign({}, target, { vid: next.vid, episode: next.episode }));
+        return fetchData('/api/v1/play/info?' + new URLSearchParams(params), { signal: controller.signal }).then(function (data) { if (data && data.path) return prepare(next.episode); });
+      }
+      return prepare(target.episode);
+    }).catch(function () {});
+  }
+  function updateWebOSBadge(playback) {
+    if (!webosShell) return;
+    var badge = document.getElementById('webos-episode-badge');
+    if (!badge) return;
+    var position = playbackPreferences.webos_episode_badge;
+    badge.classList.toggle('is-hidden', !playback || !playback.started || position === 'off');
+    badge.setAttribute('data-position', position);
+    badge.setAttribute('data-background', playbackPreferences.webos_badge_background ? 'true' : 'false');
+    if (playback) {
+      var episode = Math.max(1, Number(playback.episode) || 1);
+      var total = Number(playback.item && playback.item.episode_count);
+      var text = Number.isFinite(total) && total >= episode
+        ? uiText('webos.badgeEpisodeTotal', '第 {episode} 集 / 共 {count} 集', { episode: episode, count: total })
+        : uiText('content.episodeNumber', '第{episode}集', { episode: episode });
+      if (badge.textContent !== text) badge.textContent = text;
+    }
+  }
+  function initWebOSExtras() {
+    if (!webosShell || !window.HongguoWebOSMSE) return;
+    var mse = window.HongguoWebOSMSE;
+    var continuity = document.getElementById('webos-continuity-settings'), badge = document.getElementById('webos-badge-settings');
+    if (!continuity || !badge) return;
+    continuity.classList.remove('is-hidden'); badge.classList.remove('is-hidden');
+    var toggle = document.getElementById('webos-mse-toggle'), background = document.getElementById('webos-badge-background');
+    function select(button, selected) { button.classList.toggle('account-primary', selected); button.setAttribute('aria-pressed', selected ? 'true' : 'false'); }
+    function render() {
+      select(toggle, mse.isEnabled()); toggle.textContent = mse.isEnabled() ? uiText('webos.continuityOn','连续播放已开启') : uiText('webos.continuityOff','连续播放已关闭');
+      select(background, playbackPreferences.webos_badge_background); background.textContent = playbackPreferences.webos_badge_background ? uiText('webos.badgeBackgroundOn','角标背景已开启') : uiText('webos.badgeBackgroundOff','角标背景已关闭');
+      document.querySelectorAll('.webos-prefetch-count').forEach(function (button) { select(button, Number(button.getAttribute('data-count')) === playbackPreferences.webos_prefetch_count); });
+      document.querySelectorAll('.webos-badge-position').forEach(function (button) { select(button, button.getAttribute('data-position') === playbackPreferences.webos_episode_badge); });
+      updateWebOSBadge(activePlayback);
+    }
+    if (window.HongguoI18n && window.HongguoI18n.onChange) window.HongguoI18n.onChange(render);
+    toggle.addEventListener('click', function () { mse.setEnabled(!mse.isEnabled()); episodePrefetch.cancel(); cancelWebOSLookahead(); render(); });
+    background.addEventListener('click', function () { playbackPreferences.webos_badge_background = !playbackPreferences.webos_badge_background; savePlaybackPreferences(); render(); });
+    document.querySelectorAll('.webos-prefetch-count').forEach(function (button) { button.addEventListener('click', function () { playbackPreferences.webos_prefetch_count = Number(button.getAttribute('data-count')); savePlaybackPreferences(); episodePrefetch.cancel(); cancelWebOSLookahead(); render(); }); });
+    document.querySelectorAll('.webos-badge-position').forEach(function (button) { button.addEventListener('click', function () { playbackPreferences.webos_episode_badge = button.getAttribute('data-position'); savePlaybackPreferences(); render(); }); });
+    render();
+  }
+  function initWebOSMSE() {
+    if (!webosShell || !window.HongguoWebOSMSE) return;
+    var mse = window.HongguoWebOSMSE;
+    function nextInfo() {
+      var playback = activePlayback, cached = episodePrefetch.peek();
+      if (!playback || !cached || !cached.target || cached.info.generation !== playback.generation || cached.info.owner !== accountEpoch || cached.target.series_id !== playback.item.series_id || cached.target.episode !== playback.episode + 1 || !episodePrefetch.readyFor(cached.target)) return null;
+      var data = episodePrefetch.readyDataFor(cached.target);
+      return data && data.mode === 'full' ? Object.assign({}, cached.target, { path: data.path }) : null;
+    }
+    mse.configure({
+      isFullCachedPath: function (path) { return !!(activePlayback && activePlayback.mode === 'full' && activePlayback.presentation && window.HongguoWebOS.sameMediaSource(path, activePlayback.presentation.source) && playbackPreferences.webos_prefetch_count > 0); },
+      getCurrentSeriesInfo: function () { return activePlayback ? { episode: activePlayback.episode, vid: activePlayback.vid, series_id: activePlayback.item.series_id } : null; },
+      getNextCachedInfo: nextInfo,
+      onBoundary: function (next, previous, advance) {
+        var info = nextInfo(), cached = episodePrefetch.peek(), old = activePlayback;
+        if (!info || !old || info.path !== next.path || old.completed || applicationInBackground || applicationHidden() || qualityPrevious || seasonSwitchRequest || !isPlaybackPage()) return false;
+        var data = episodePrefetch.readyDataFor(cached.target);
+        if (!data) return false;
+        cancelWebOSLookahead();
+        advance();
+        adoptQueuedMedia3Episode({ playback: old, target: cached.target, data: data, webos: true }, { completed: true, duration: previous.duration, position: previous.duration });
+        markPlaybackStarted(activePlayback);
+        return true;
+      }
+    });
+  }
   function maybePrefetchNextEpisode(video) {
     var playback = activePlayback;
     if (!playback) return;
     var mode = typeof effectiveEpisodePrefetchMode === 'function' ? effectiveEpisodePrefetchMode() : 'range';
+    if (webosShell) {
+      updateWebOSBadge(playback);
+      if (video.paused || applicationInBackground || applicationHidden()) cancelWebOSLookahead();
+      if (!playback.webosWarm && Number(video.duration) - Number(video.currentTime) <= 8 && playback.started && !video.paused) {
+        var warmEntry = episodePrefetch.peek();
+        var warmData = warmEntry && warmEntry.target && episodePrefetch.readyDataFor(warmEntry.target);
+        if (warmData && warmData.mode === 'full') {
+          playback.webosWarm = true;
+          fetch(warmData.path, { headers: { Range: 'bytes=0-262143' } }).then(function (response) {
+            if (response.status === 206) return response.arrayBuffer();
+            if (response.body && response.body.cancel) return response.body.cancel();
+          }).catch(function () {});
+        }
+      }
+      if (!playback.webosWake && Number(video.duration) - Number(video.currentTime) <= 1.8 && playback.started && !video.paused) {
+        playback.webosWake = true; window.HongguoWebOS.wakeService().catch(function () {});
+      }
+      if (playbackPreferences.webos_prefetch_count === 0) return;
+    }
     episodePrefetch.maybe({ item: playback.item, series_id: playback.item.series_id, vid: playback.vid,
       episode: playback.episode, quality: playbackPreferences.quality, generation: playback.generation, owner: accountEpoch,
       codec_mode: typeof playbackCodecMode === 'function' ? playbackCodecMode() : 'default',
       content_type: typeof playbackContentType === 'function' ? playbackContentType(playback.item) : '',
       mode: (typeof rangePlaybackEnabled === 'function' && rangePlaybackEnabled()) ? 'range' : '',
       prefetch_mode: mode,
-      prefetch_after_seconds: HongguoEpisodePrefetch.prefetchThreshold(mode, playbackEngineName()),
+      prefetch_after_seconds: webosShell && mode === "full" ? 1 : HongguoEpisodePrefetch.prefetchThreshold(mode, playbackEngineName()),
       duration: Number(video.duration), position: Number(video.currentTime), paused: video.paused, ended: video.ended,
       stable_seconds: playback.stableSince ? Math.max(0, Date.now() - playback.stableSince) / 1000 : 0,
       started: playback.started, active: playback.generation === feedGeneration && isPlaybackPage() && !applicationInBackground && !applicationHidden() && !qualityPrevious });
@@ -6220,6 +6380,7 @@
     clearRangeStallTimer();
     presentation.waiting = false;
     playback.started = true;
+    if (typeof webosShell !== "undefined" && webosShell) updateWebOSBadge(playback);
     playback.stableSince = Date.now();
     if (playback.autoRecommendation && !playback.autoRecommendationRecorded && playback.item && playback.item.series_id) {
       playback.autoRecommendationRecorded = true;
@@ -6241,7 +6402,7 @@
       timing.video_start_ms = Math.max(0, Date.now() - timing.ready_at);
       timing.total_ms = Math.max(0, Date.now() - timing.started_at);
       playbackTiming.push({ episode: timing.episode, automatic_next: timing.automatic_next, prefetch_mode: timing.prefetch_mode, prefetch_ms: timing.prefetch_ms,
-        native_queue: !!timing.native_queue,
+        native_queue: !!timing.native_queue, mse_queue: !!timing.mse_queue,
         handoff_wait_ms: timing.handoff_wait_ms, foreground_resolve_ms: timing.foreground_resolve_ms,
         prepared_before_switch: timing.prepared_before_switch,
         prepared_hold: timing.prepared_hold || '', prepared_hold_fallback: !!timing.prepared_hold_fallback,
@@ -9624,6 +9785,9 @@
   document.getElementById('account-verify').addEventListener('click', verifyAccountSMS);
   document.getElementById('account-cancel').addEventListener('click', cancelAccountVerification);
   document.getElementById('account-change-phone').addEventListener('click', cancelAccountVerification);
+  var accountProfiles = window.HongguoAccountProfiles ? window.HongguoAccountProfiles.create({
+    document: document, text: uiText, switchTo: switchSavedAccount, forget: confirmForgetAccount
+  }) : null;
   document.getElementById('account-logout').addEventListener('click', confirmAccountLogout);
   document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync'); });
   document.getElementById('account-import-history').addEventListener('click', function () {
@@ -11091,6 +11255,8 @@
   playbackMenuHintSeen = readPlaybackMenuHintSeen();
   restorePlaybackPreferences();
   initEpisodePrefetchSettings();
+  initWebOSMSE();
+  initWebOSExtras();
   initPortraitBackground();
   initDanmakuRegionSettings();
   initDanmakuSizeSettings();

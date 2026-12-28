@@ -14,13 +14,14 @@ function fixture(options = {}) {
   const video = { currentTime: 6, duration: 60, paused: false, ended: false };
   const c = vm.createContext({ Promise, AbortController, URLSearchParams, Date, Number, Math, Object,
     HongguoEpisodePrefetch: prefetch, webosShell: true,
-    window: { HongguoWebOS: {} }, applicationInBackground: false, qualityPrevious: null, accountEpoch: 1, feedGeneration: 1,
+    window: { HongguoWebOS: { wakeService:()=>Promise.resolve() } }, applicationInBackground: false, qualityPrevious: null, accountEpoch: 1, feedGeneration: 1,
     activePlayback: playback,
-    playbackPreferences: { quality: '' }, playbackEngineName: () => 'webos-html5', rangePlaybackEnabled: () => true,
+    playbackPreferences: { quality: '', webos_prefetch_count: 1, webos_episode_badge: 'off' }, engagement:null, playbackEngineName: () => 'webos-html5', rangePlaybackEnabled: () => true,
     getDetail: async () => detail, isPlaybackPage: () => true, applicationHidden: () => false,
-    document: { createElement() { throw Error('webOS must never create a speculative video'); } },
+    document: { getElementById: id => id === 'hero-video' ? video : null, createElement() { throw Error('webOS must never create a speculative video'); } },
     fetchData: async (url, options) => { calls.push({ url, signal: options.signal }); return { path: '/minireel-proxy/media/' + new URLSearchParams(url.split('?')[1]).get('vid') + '.mp4', mode: 'range' }; }
   });
+  vm.runInContext(app.slice(app.indexOf('  var webosLookaheadAbort'), app.indexOf('  function initWebOSExtras(')), c);
   vm.runInContext(app.slice(app.indexOf('  var episodePrefetch ='), app.indexOf('  var applicationInBackground =')), c);
   vm.runInContext(app.slice(app.indexOf('  function maybePrefetchNextEpisode('), app.indexOf('  function holdPlaybackAudio(')), c);
   return { c, calls, video };
@@ -83,6 +84,47 @@ test('leaving playback cancels the network prefetch and an old account cannot co
   f.c.episodePrefetch.cancel();
   assert.equal(f.calls[0].signal.aborted, true);
   assert.equal(f.c.episodePrefetch.consume({ series_id: '123', vid: '222', episode: 2, quality: '', owner: 2, mode: 'range' }), null);
+});
+
+test('webOS full strategy starts after one stable second and warms only the selected number of upcoming episodes', async () => {
+  for (const count of [0,1,2,3]) {
+    const f=fixture();
+    f.c.activePlayback.stableSince=Date.now()-1500;
+    f.c.effectiveEpisodePrefetchMode=()=> 'full';
+    f.c.rangePlaybackEnabled=()=>false;
+    f.c.playbackPreferences.webos_prefetch_count=count;
+    f.c.fetchData=async (url, options)=>{
+      const params=new URLSearchParams(url.split('?')[1]);
+      f.calls.push({url,signal:options.signal});
+      return {mode:'full',path:'/minireel-proxy/media/'+params.get('vid')+'.mp4'};
+    };
+    f.c.maybePrefetchNextEpisode(f.video); await tick(); await tick();
+    assert.equal(f.calls.length,count,'selected speculative count');
+    for (let n=0;n<count;n++) {
+      const params=new URLSearchParams(f.calls[n].url.split('?')[1]);
+      assert.equal(params.get('vid'),String((n+2)*111));
+      assert.equal(params.get('mode'),null,'complete-file request must not opt into Range mode');
+    }
+    assert.equal(f.video.paused,false);
+  }
+});
+test('webOS stops its additional full-file preparation after the current generation changes',async()=>{
+  const f=fixture();
+  f.c.activePlayback.stableSince=Date.now()-1500;
+  f.c.effectiveEpisodePrefetchMode=()=> 'full';f.c.rangePlaybackEnabled=()=>false;
+  f.c.playbackPreferences.webos_prefetch_count=3;
+  let finishSecond;
+  f.c.fetchData=(url,options)=>{
+    const id=new URLSearchParams(url.split('?')[1]).get('vid');
+    f.calls.push({url,signal:options.signal});
+    const data={mode:'full',path:'/minireel-proxy/media/'+id+'.mp4'};
+    return id==='333'?new Promise(resolve=>{finishSecond=()=>resolve(data);}):Promise.resolve(data);
+  };
+  f.c.maybePrefetchNextEpisode(f.video);await tick();
+  assert.equal(f.calls.length,2);
+  f.c.feedGeneration++; f.c.activePlayback={...f.c.activePlayback,generation:f.c.feedGeneration};
+  f.c.cancelWebOSLookahead(); assert.equal(f.calls[1].signal.aborted,true);
+  finishSecond();await tick();assert.equal(f.calls.length,2);
 });
 
 function recoveryFixture() {

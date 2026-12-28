@@ -182,6 +182,22 @@
         if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' }, req);
         return bodyJSON(req, 1024).then(function (body) { return provider.cacheSession(body); }).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
       }
+      if (pathName === '/api/v1/player/fmp4') {
+        if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' }, req);
+        var fmp4Abort = require('./audio-cancel').create();
+        var stopFmp4 = function () { fmp4Abort.abort(); };
+        var detachFmp4 = function () { req.removeListener('aborted', stopFmp4); res.removeListener('close', stopFmp4); };
+        req.once('aborted', stopFmp4); res.once('close', stopFmp4);
+        return provider.prepareFmp4(String(q.media || ''), fmp4Abort.signal).then(function (result) {
+          detachFmp4(); if (res.destroyed || fmp4Abort.signal.aborted) return;
+          res.statusCode = 200; cors(res, req.headers.origin);
+          res.setHeader('Content-Type', 'video/mp4'); res.setHeader('Content-Length', result.buffer.length); res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Access-Control-Expose-Headers', 'Content-Length, X-Hongguo-Mime, X-Hongguo-Duration, X-Hongguo-Width, X-Hongguo-Height, X-Hongguo-Codec-Key');
+          res.setHeader('X-Hongguo-Mime', result.info.mime); res.setHeader('X-Hongguo-Duration', String(result.info.duration));
+          res.setHeader('X-Hongguo-Width', String(result.info.width)); res.setHeader('X-Hongguo-Height', String(result.info.height));
+          res.setHeader('X-Hongguo-Codec-Key', result.info.codecKey); res.end(result.buffer);
+        }, function (error) { detachFmp4(); if (!res.destroyed && !fmp4Abort.signal.aborted) failure(req, res, error); });
+      }
       if (pathName === '/api/v1/player/audio') {
         if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' }, req);
         var audioAbort = require('./audio-cancel').create();
@@ -350,12 +366,22 @@
         if (req.method === 'GET' || req.method === 'HEAD') return data(req, res, account.status());
         if (req.method !== 'POST') return failure(req, res, new Error('method not allowed'));
         var accountAction = pathName.slice('/api/v1/account/'.length);
+        if (accountAction === 'switch' || accountAction === 'forget') {
+          var profileOrigin = req.headers.origin, profileHost = String(req.headers.host || ''), profilePeer = String(req.socket && req.socket.remoteAddress || '');
+          if (!/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(profilePeer) ||
+              ['127.0.0.1:' + port, 'localhost:' + port, '[::1]:' + port].indexOf(profileHost) < 0 ||
+              profileOrigin && profileOrigin !== 'null' && profileOrigin !== 'http://127.0.0.1:' + port ||
+              String(req.headers['content-type'] || '').split(';')[0].trim() !== 'application/json')
+            return json(res, 403, { ok: false, error: 'ACCOUNT_LOCAL_REQUEST_REQUIRED' }, req);
+        }
         return bodyJSON(req, 4096).then(function (body) {
           if (accountAction === 'send-code') return account.sendCode(String(body.country_code || '+86'), String(body.phone || ''));
           if (accountAction === 'login') return account.loginSMS(String(body.country_code || '+86'), String(body.phone || ''), String(body.code || ''));
           if (accountAction === 'verify') return account.verify();
           if (accountAction === 'cancel') return account.cancel();
           if (accountAction === 'logout') return account.logout();
+          if (accountAction === 'switch' && account.switchProfile) return account.switchProfile(String(body.uid || ''));
+          if (accountAction === 'forget' && account.forgetProfile) return account.forgetProfile(String(body.uid || ''));
           if (accountAction === 'sync') { if (account.refreshProfile) account.refreshProfile(); return account.sync(); }
           if (accountAction === 'import-history') return account.importHistory(body);
           var missing = new Error('账号操作不存在'); missing.status = 404; missing.code = 'ACCOUNT_ACTION'; throw missing;

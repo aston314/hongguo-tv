@@ -27,26 +27,29 @@ type accountDisk struct {
 	Session     accountSession  `json:"session"`
 	Profile     *accountProfile `json:"profile,omitempty"`
 	LoginMethod string          `json:"login_method,omitempty"`
+	Saved       []savedAccount  `json:"saved_accounts,omitempty"`
 }
 type accountStatus struct {
-	QRLoginAvailable bool               `json:"qr_login_available"`
-	QRLogin          *qrLoginStatus     `json:"qr_login,omitempty"`
-	LoginMethod      string             `json:"login_method,omitempty"`
-	LoggedIn         bool               `json:"logged_in"`
-	Profile          *accountProfile    `json:"profile,omitempty"`
-	Phase            string             `json:"phase"`
-	Phone            string             `json:"phone,omitempty"`
-	CountryCode      string             `json:"country_code,omitempty"`
-	RetryAfter       int                `json:"retry_after"`
-	SMSState         string             `json:"sms_state,omitempty"`
-	SMSNumber        string             `json:"sms_number,omitempty"`
-	SMSContent       string             `json:"sms_content,omitempty"`
-	SMSQRCode        string             `json:"sms_qr,omitempty"`
-	MFAExpires       int64              `json:"mfa_expires_at,omitempty"` // Local login-session safety deadline, not a server TTL.
-	Error            string             `json:"error,omitempty"`
-	AppCode          bool               `json:"app_code_available,omitempty"`
-	Sync             syncStatus         `json:"sync"`
-	GuestHistory     guestHistoryStatus `json:"guest_history"`
+	ProfilesSupported bool                    `json:"profiles_supported"`
+	Profiles          []accountProfileSummary `json:"profiles"`
+	QRLoginAvailable  bool                    `json:"qr_login_available"`
+	QRLogin           *qrLoginStatus          `json:"qr_login,omitempty"`
+	LoginMethod       string                  `json:"login_method,omitempty"`
+	LoggedIn          bool                    `json:"logged_in"`
+	Profile           *accountProfile         `json:"profile,omitempty"`
+	Phase             string                  `json:"phase"`
+	Phone             string                  `json:"phone,omitempty"`
+	CountryCode       string                  `json:"country_code,omitempty"`
+	RetryAfter        int                     `json:"retry_after"`
+	SMSState          string                  `json:"sms_state,omitempty"`
+	SMSNumber         string                  `json:"sms_number,omitempty"`
+	SMSContent        string                  `json:"sms_content,omitempty"`
+	SMSQRCode         string                  `json:"sms_qr,omitempty"`
+	MFAExpires        int64                   `json:"mfa_expires_at,omitempty"` // Local login-session safety deadline, not a server TTL.
+	Error             string                  `json:"error,omitempty"`
+	AppCode           bool                    `json:"app_code_available,omitempty"`
+	Sync              syncStatus              `json:"sync"`
+	GuestHistory      guestHistoryStatus      `json:"guest_history"`
 }
 type loginAttempt struct {
 	client        *passportClient
@@ -121,8 +124,11 @@ func newAccountManager(dir string, guest *libraryStore, details *hongguoClient) 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	if err := validateSavedAccounts(m.disk); err != nil {
+		return nil, err
+	}
 	if m.disk.Session.DeviceID == "" {
-		m.disk = accountDisk{Version: 1, Session: accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}}}
+		m.disk = accountDisk{Version: 1, Saved: m.disk.Saved, Session: accountSession{DeviceID: miniReelRandomID(), InstallID: miniReelRandomID(), Cookies: map[string]string{}}}
 		if err := m.saveDisk(m.disk); err != nil {
 			return nil, err
 		}
@@ -213,7 +219,7 @@ func (m *accountManager) status() accountStatus {
 }
 func (m *accountManager) statusLocked() accountStatus {
 	m.expireMFALocked()
-	s := accountStatus{LoggedIn: m.disk.Profile != nil, Phase: m.phase, Error: m.lastError, SMSState: m.smsState, Sync: syncStatus{State: "local"}, QRLoginAvailable: true}
+	s := accountStatus{ProfilesSupported: true, Profiles: m.profilesLocked(), LoggedIn: m.disk.Profile != nil, Phase: m.phase, Error: m.lastError, SMSState: m.smsState, Sync: syncStatus{State: "local"}, QRLoginAvailable: true}
 	if m.qrLogin != nil {
 		qr := m.qrLogin.status
 		s.QRLogin = &qr
@@ -577,7 +583,10 @@ func (m *accountManager) finishAccountSession(ctx context.Context, g uint64, ses
 	if g != m.generation || ctx.Err() != nil || m.disk.Profile != nil {
 		return errors.New("登录已取消")
 	}
-	disk := accountDisk{Version: 1, Session: cloneAccountSession(session), Profile: profile, LoginMethod: method}
+	disk := accountDisk{Version: 1, Session: cloneAccountSession(session), Profile: profile, LoginMethod: method, Saved: savedWithout(m.disk.Saved, profile.UID)}
+	if err = validateSavedAccounts(disk); err != nil {
+		return err
+	}
 	if err = m.saveDisk(disk); err != nil {
 		return err
 	}
@@ -602,34 +611,11 @@ func urlValues(k, v string) url.Values { return url.Values{k: {v}} }
 func (m *accountManager) logout() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	disk := accountDisk{Version: 1, Session: accountSession{DeviceID: m.disk.Session.DeviceID, InstallID: m.disk.Session.InstallID, Device: m.disk.Session.Device, Registered: m.disk.Session.Registered, Cookies: map[string]string{}}}
+	disk := accountDisk{Version: 1, Session: accountSession{DeviceID: m.disk.Session.DeviceID, InstallID: m.disk.Session.InstallID, Device: m.disk.Session.Device, Registered: m.disk.Session.Registered, Cookies: map[string]string{}}, Saved: m.disk.Saved}
 	if err := m.saveDisk(disk); err != nil {
 		return err
 	}
-	m.generation++
-	m.cancelQRLocked()
-	m.qrLogin = nil
-	if m.cancelSync != nil {
-		m.cancelSync()
-	}
-	if m.cancelProfile != nil {
-		m.cancelProfile()
-		m.cancelProfile = nil
-	}
-	if m.login != nil && m.login.cancelRequest != nil {
-		m.login.cancelRequest()
-	}
-	m.disk = disk
-	m.store = m.guest
-	m.login = nil
-	m.appCodeAllowed = false
-	m.busy = false
-	m.phase = "phone"
-	m.lastError = ""
-	m.syncing = false
-	m.syncQueued = false
-	m.syncError = ""
-	m.lastSync = 0
+	m.installSwitchedAccountLocked(disk, m.guest)
 	return nil
 }
 func (m *accountManager) cancelLogin() {
@@ -660,7 +646,7 @@ func (s *server) account(w http.ResponseWriter, r *http.Request) {
 		s.accountQR(w, r)
 		return
 	}
-	if r.URL.Path == "/api/v1/account" && r.Method == http.MethodGet {
+	if (r.URL.Path == "/api/v1/account" || r.URL.Path == "/api/v1/account/profiles") && r.Method == http.MethodGet {
 		writeJSON(w, 200, map[string]any{"ok": true, "data": s.accounts.status()})
 		return
 	}
@@ -673,9 +659,10 @@ func (s *server) account(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Phone       string `json:"phone"`
-		CountryCode string `json:"country_code"`
-		Code        string `json:"code"`
+		Phone       string  `json:"phone"`
+		CountryCode string  `json:"country_code"`
+		Code        string  `json:"code"`
+		UID         *string `json:"uid"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 	d.DisallowUnknownFields()
@@ -709,6 +696,18 @@ func (s *server) account(w http.ResponseWriter, r *http.Request) {
 		s.accounts.cancelLogin()
 	case "/api/v1/account/logout":
 		err = s.accounts.logout()
+	case "/api/v1/account/switch":
+		if input.UID == nil {
+			err = errors.New("账号请求无效")
+		} else {
+			err = s.accounts.switchAccount(*input.UID)
+		}
+	case "/api/v1/account/forget":
+		if input.UID == nil {
+			err = errors.New("账号请求无效")
+		} else {
+			err = s.accounts.forgetAccount(*input.UID)
+		}
 	case "/api/v1/account/sync":
 		err = s.accounts.requestSync()
 	default:
