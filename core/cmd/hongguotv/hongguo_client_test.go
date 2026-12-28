@@ -6,6 +6,7 @@ import (
 	stdhtml "html"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -353,6 +354,51 @@ func TestSeriesDetailParsesDeferredRecommendations(t *testing.T) {
 	result, err := client.SeriesDetail(context.Background(), "1234567890123456789")
 	if err != nil || len(result.Related) != 1 || result.Related[0].SeriesID != "2234567890123456789" || result.Related[0].Title != "延迟相关推荐" {
 		t.Fatalf("deferred recommendations were not normalized: %#v err=%v", result.Related, err)
+	}
+}
+
+func TestSeriesDetailParsesCurrentDeferredRelatedDramas(t *testing.T) {
+	// Sanitized website metadata shape captured 2026-12-29. The mixed
+	// relatedItems list contains non-drama content and is never consumed.
+	raw, err := os.ReadFile("testdata/deferred-related-dramas-20261229.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, success := range []bool{true, false} {
+		encoded := string(raw)
+		if !success {
+			encoded = strings.Replace(encoded, `"isSuccess": true`, `"isSuccess": false`, 1)
+		}
+		fnArgs, err := json.Marshal([]any{"detail_page", []any{map[string]any{
+			"key": "recommendations", "routerDataFnName": "p", "routerDataFnArgs": []string{encoded},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := `<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"9000000000000000001","series_name":"测试","episode_cnt":1,"vid_list":["9000000000000000011"]},"recommendations":{}}}};</script><script data-fn-name="mergeLoaderData" data-fn-args="` + stdhtml.EscapeString(string(fnArgs)) + `"></script>`
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(page))
+		}))
+		client := newHongguoClient()
+		client.webBase = server.URL
+		result, err := client.SeriesDetail(context.Background(), "9000000000000000001")
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !success {
+			if len(result.Related) != 0 || len(result.VidList) != 1 {
+				t.Fatalf("failed optional recommendations damaged the detail: %#v", result)
+			}
+			continue
+		}
+		if len(result.Related) != 2 || result.Related[0].SeriesID != "9000000000000000021" ||
+			result.Related[0].Title != "同类短剧 &quot; <续集>" || result.Related[0].EpisodeCount != 179 ||
+			result.Related[0].Vid != "" || result.Related[1].SeriesID != "9000000000000000022" ||
+			result.Related[1].EpisodeCount != 171 {
+			t.Fatalf("current related drama metadata was not preserved: %#v", result.Related)
+		}
 	}
 }
 

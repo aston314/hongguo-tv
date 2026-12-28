@@ -1,0 +1,21 @@
+{
+  "isSuccess": true,
+  "videoList": [],
+  "relatedDramas": [
+    {"series_id":"9000000000000000001","series_name":"本剧","episode_right_text":"共8集"},
+    {"series_id":"9000000000000000021","series_name":"同类短剧 &quot; <续集>","series_cover":"https://example.invalid/cover","tags":["奇幻"],"episode_right_text":"共179集"},
+    {"series_id":9000000000000000022,"series_name":"数字ID短剧","episode_right_text":"共171集"},
+    {"series_id":"9000000000000000021","series_name":"重复条目"},
+    {"series_id":"not-a-series","series_name":"无效ID"},
+    {"series_id":"000","series_name":"零ID"},
+    {"series_id":"9000000000000000023"},
+    {"series_id":"9000000000000000024","series_name":"待上线","content_type":1007},
+    {"series_id":"9000000000000000025","series_name":"不可播放","playable":false}
+  ],
+  "hasMoreRelatedDramas": true,
+  "relatedItems": [
+    {"content_type":1001,"content_id":"9000000000000000030","title":"关联讨论","author":{"name":"测试"}},
+    {"content_type":1003,"series_id":"9000000000000000031","title":"混合合集"}
+  ],
+  "relatedCursor": 4
+}

@@ -12,6 +12,8 @@ const directory=require('../webos/service/series-directory');
 const playerDirectory=require('../webos/service/series-directory-player');
 const sid='9000000000000000001';
 const raw=fs.readFileSync(path.join(__dirname,'../core/cmd/hongguotv/testdata/series-directory.json'),'utf8');
+const relatedRaw=fs.readFileSync(path.join(__dirname,'../core/cmd/hongguotv/testdata/deferred-related-dramas-20261229.json'),'utf8');
+function escapedAttribute(text){return text.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 const fixture=()=>JSON.parse(raw.replace(/("(?:vid|series_id)"\s*:\s*)(\d{16,})/g,'$1"$2"'));
 
 test('App directory retains exact IDs and rejects partial, duplicate, foreign and out-of-order rows',()=>{
@@ -130,9 +132,9 @@ function lab(t,options={}){
         res.end('<script>window._ROUTER_DATA='+JSON.stringify({loaderData:{detail_page:{
           seriesDetail:options.web==='missing'?null:{series_id:options.web==='wrong'?'9000000000000000002':sid,series_name:'网页片名',series_intro:'网页简介',score:'9.1',episode_cnt:options.web==='upcoming'?0:5,vid_list:options.web==='upcoming'?[]:vids,
             celebrities:[{celebrity_id:'7377326001203713305',nickname:'演员'}]},
-          related_list:[{series_id:'9000000000000000020',series_title:'相关推荐',episode_cnt:9}],
+          related_list:options.deferred?[]:[{series_id:'9000000000000000020',series_title:'相关推荐',episode_cnt:9}],
           reviews:[{review_id:'r1',user_name:'观众',content:'剧评'}]
-        }}})+';</script>');
+        }}})+';</script>'+(options.deferred?'<script data-fn-args="'+escapedAttribute(JSON.stringify(['detail_page',[{key:'recommendations',routerDataFnName:'p',routerDataFnArgs:[options.deferred==='failed'?relatedRaw.replace('"isSuccess": true','"isSuccess": false'):relatedRaw]}]]))+'" data-fn-name="mergeLoaderData"></script>':''));
       });return req;
     }};
   };
@@ -145,6 +147,16 @@ test('provider repairs the three opaque website IDs using a signed full director
   assert.equal(d.title,'网页片名');assert.equal(d.intro,'网页简介');assert.equal(d.score,'9.1');
   assert.equal(d.actors.length,1);assert.equal(d.reviews[0].content,'剧评');assert.equal(d.related.length,1);
   assert.equal(f.calls.length,2);assert.equal(d.episodes[4].locked,true);
+});
+test('current deferred website recommendations preserve exact drama IDs and ignore mixed, invalid and unavailable entries',async t=>{
+  const f=lab(t,{deferred:true}),d=await f.provider.detail(sid);
+  assert.deepEqual(d.related.map(item=>[item.series_id,item.title,item.episode_count,item.vid]),[
+    ['9000000000000000021','同类短剧 &quot; <续集>',179,''],
+    ['9000000000000000022','数字ID短剧',171,'']
+  ]);
+  assert.equal(d.vid_list.length,5);assert.equal(f.calls.length,2);
+  const failed=lab(t,{web:'complete',deferred:'failed'}),stillPlayable=await failed.provider.detail(sid);
+  assert.deepEqual(stillPlayable.related,[]);assert.equal(stillPlayable.vid_list.length,5);assert.equal(failed.calls.length,1);
 });
 test('complete numeric website avoids another request; website failure can use App metadata',async t=>{
   const good=lab(t,{web:'complete'}),d=await good.provider.detail(sid);
