@@ -2,6 +2,15 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "account.profilesTitle": "アカウント管理",
+    "account.addProfile": "アカウントを追加 / ゲストとして使用",
+    "account.profilesHint": "ログイン済みのアカウントを切り替えられます。履歴はアカウントごとに保存されます。",
+    "account.forgetProfile": "削除",
+    "ui.accountProfileUnnamed": "紅果アカウント",
+    "ui.accountSwitchTo": "{name} に切り替え",
+    "ui.accountForgetNamed": "{name} を削除",
+    "ui.accountForgetTitle": "この端末のアカウントを削除しますか？",
+    "ui.accountForgetCopy": "この端末に保存したログイン情報だけを削除します。クラウドとローカルの視聴履歴は保持され、再ログイン後に利用できます。",
     "repair.announcementUnsupported": "このプラットフォームではアプリを更新してください。",
     "repair.announcementPending": "対応するルールがまだありません。解析の更新をご確認ください。",
     "repair.announcementReady": "このお知らせに対応する再生ルールが利用できます。",

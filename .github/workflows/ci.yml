@@ -136,6 +136,9 @@ jobs:
       - name: Verify QR login viewport and remote focus
         timeout-minutes: 2
         run: node tests/account-qr-layout-browser.cjs
+      - name: Verify multi-account switch, guest and remote focus
+        timeout-minutes: 2
+        run: node tests/account-profiles-layout-browser.cjs
       - name: Verify reservation confirmation and localized rank retry
         timeout-minutes: 2
         run: node tests/reservation-browser.cjs

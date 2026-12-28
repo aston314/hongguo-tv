@@ -5,6 +5,15 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "account.profilesTitle": "账号管理",
+    "account.addProfile": "添加账号 / 使用访客",
+    "account.profilesHint": "可直接切换已登录账号，各账号的记录独立保存。",
+    "account.forgetProfile": "移除",
+    "ui.accountProfileUnnamed": "红果账号",
+    "ui.accountSwitchTo": "切换到 {name}",
+    "ui.accountForgetNamed": "移除 {name}",
+    "ui.accountForgetTitle": "移除此本机账号？",
+    "ui.accountForgetCopy": "只移除本机保存的登录凭证。云端与本机观看记录不会删除，再次登录可继续使用。",
     "repair.announcementUnsupported": "当前平台请通过应用版本更新获取播放修复。",
     "repair.announcementPending": "尚未取得本公告对应的规则，请检查解析更新。",
     "repair.announcementReady": "本公告对应的播放规则已就绪，可重试播放。",

@@ -1524,7 +1524,7 @@
     var remembered = lastPageFocus[pageMode()];
     if (isFocusTarget(remembered)) return remembered;
     if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');
-    if (pageMode() === 'account') return firstVisible('#account-method-qr[aria-pressed="true"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');
+    if (pageMode() === 'account') return firstVisible('#account-profiles .account-profile-switch') || firstVisible('#account-method-qr[aria-pressed="true"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');
     if (pageMode() === 'settings') return firstVisible('.announcement-action') || firstVisible('#playback-repair-toggle') || selectedSidebarDisplay() || selectedLocale() || firstVisible('.recommendation-direction-action[aria-pressed="true"]') || firstVisible('.recommendation-direction-action') || firstVisible('.auto-cinema-action') || firstVisible('.webos-audio-action') || firstVisible('.portrait-background-action[aria-pressed="true"]') || firstVisible('.portrait-background-action') || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action') || activeSidebar();
     if (pageMode() === 'support') return firstVisible('.support-card');
     if (pageMode() === 'apps') return firstVisible('.recommended-app-action') || activeSidebar();
@@ -2233,6 +2233,16 @@
       return null;
     }
     if (zone === 'accountInputs' || zone === 'accountActions') {
+      var profileSelector = '#account-profiles .account-action';
+      if (current.closest('#account-profiles')) {
+        var nextProfile = moveGrid(profileSelector, current, direction);
+        if (nextProfile) return nextProfile;
+        if (direction === 'up') return firstVisible('#account-logout') || firstVisible('#account-qr-cancel') || firstVisible('#account-login') || firstVisible('#account-send-code') || firstVisible('#account-verify') || firstVisible('#account-method-phone') || activeSidebar();
+        if (direction === 'right') return firstVisible('#account-sync') || firstVisible('#account-import-history');
+        return direction === 'left' ? activeSidebar() : null;
+      }
+      var firstProfileTarget = firstVisible(profileSelector);
+      if (direction === 'down' && current.id === 'account-logout' && firstProfileTarget) return firstProfileTarget;
       var qrSelected = accountLoginMethod === 'qr' && accountData && accountData.qr_login_available;
       if (current.id === 'account-method-phone' || current.id === 'account-method-qr') {
         if (direction === 'left') return current.id === 'account-method-phone' ? document.getElementById('account-method-qr') : activeSidebar();
@@ -2244,12 +2254,12 @@
         if (direction === 'up') return document.getElementById('account-method-qr');
         if (direction === 'left') return current.id === 'account-qr-cancel' ? document.getElementById('account-qr-refresh') : activeSidebar();
         if (direction === 'right') return current.id === 'account-qr-refresh' ? document.getElementById('account-qr-cancel') : firstVisible('#account-sync');
-        return null;
+        return direction === 'down' ? firstProfileTarget : null;
       }
       if (direction === 'up' && (current.id === 'account-phone' || current.id === 'account-country')) return firstVisible('#account-method-phone') || activeSidebar();
       if (current.id === 'account-sms-qr') return direction === 'down' ? firstVisible('#account-verify') || firstVisible('#account-cancel') : direction === 'left' || direction === 'up' ? activeSidebar() : null;
       if (accountData && accountData.phase === 'mfa' && direction === 'up' && (current.id === 'account-verify' || current.id === 'account-cancel')) return firstVisible('#account-sms-qr') || activeSidebar();
-      var leftSelector = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
+      var leftSelector = '#account-profiles .account-action, #account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
       if (current.id === 'account-sync' || current.id === 'account-import-history') {
         if (direction === 'left') return focusables(leftSelector).indexOf(accountLeftFocus) >= 0 ? accountLeftFocus : firstVisible(leftSelector) || activeSidebar();
         if (direction === 'down') return current.id === 'account-sync' ? firstVisible('#account-import-history') : null;
@@ -4473,6 +4483,7 @@
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
     renderAccountProfile(data);
+    if (typeof accountProfiles !== 'undefined' && accountProfiles && accountProfiles.render(data, accountBusy) && pageMode() === 'account' && !confirmOpen && !accountBusy) goFocus(firstContentFocus());
     document.getElementById('account-sms-number').textContent = data.sms_number || '';
     document.getElementById('account-sms-content').textContent = data.sms_content || '';
     var smsImage = document.getElementById('account-sms-qr-image');
@@ -4655,6 +4666,37 @@
   function verifyAccountSMS() {
     if (accountBusy) return;
     if (smsVerification) smsVerification.start();
+  }
+  function switchSavedAccount(uid) {
+    if (accountBusy || !accountData || !accountData.profiles_supported) return;
+    if (smsVerification) smsVerification.stop();
+    if (accountQR) accountQR.cancel();
+    if (accountKeypadOpen()) numericKeypad.close('context');
+    // Desktop has direct text input; no phone scan is required to add an account.
+    if (!uid && desktopShell) accountLoginMethod = 'phone';
+    return accountRequest('switch', { uid: uid }).then(function (ok) {
+      if (!ok) return false;
+      document.querySelectorAll('.account-input').forEach(function (field) { field.value = ''; renderAccountNumber(field); });
+      if (pageMode() === 'account') {
+        if (uid) goFocus(firstVisible('#account-logout') || firstContentFocus());
+        else if (accountLoginMethod === 'qr' && accountData.qr_login_available) startAccountQR();
+        else goFocus(firstVisible('#account-method-phone') || firstVisible('#account-phone') || firstContentFocus());
+      }
+      return true;
+    });
+  }
+  function confirmForgetAccount(uid) {
+    if (accountBusy || !accountData || !accountData.profiles_supported) return;
+    ++confirmationGeneration;
+    confirmReturnFocus = document.activeElement;
+    confirmOperation = function () { return accountRequest('forget', { uid: uid }); };
+    confirmOpen = true;
+    document.getElementById('confirm-title').textContent = uiText('ui.accountForgetTitle', '移除此本机账号？');
+    document.getElementById('confirm-copy').textContent = uiText('ui.accountForgetCopy', '只移除本机保存的登录凭证。云端与本机观看记录不会删除，再次登录可继续使用。');
+    setActionButton(document.getElementById('confirm-accept'), uiText('account.forgetProfile', '移除'), 'icon-trash', 'account.forgetProfile');
+    document.getElementById('confirm-modal').classList.remove('is-hidden');
+    document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
+    goFocus(document.getElementById('confirm-cancel'));
   }
   function confirmAccountLogout() {
     ++confirmationGeneration;
@@ -9726,6 +9768,9 @@
   document.getElementById('account-verify').addEventListener('click', verifyAccountSMS);
   document.getElementById('account-cancel').addEventListener('click', cancelAccountVerification);
   document.getElementById('account-change-phone').addEventListener('click', cancelAccountVerification);
+  var accountProfiles = window.HongguoAccountProfiles ? window.HongguoAccountProfiles.create({
+    document: document, text: uiText, switchTo: switchSavedAccount, forget: confirmForgetAccount
+  }) : null;
   document.getElementById('account-logout').addEventListener('click', confirmAccountLogout);
   document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync'); });
   document.getElementById('account-import-history').addEventListener('click', function () {

@@ -2,6 +2,15 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "account.profilesTitle": "帳號管理",
+    "account.addProfile": "新增帳號 / 使用訪客",
+    "account.profilesHint": "可直接切換已登入帳號，各帳號的記錄獨立儲存。",
+    "account.forgetProfile": "移除",
+    "ui.accountProfileUnnamed": "紅果帳號",
+    "ui.accountSwitchTo": "切換至 {name}",
+    "ui.accountForgetNamed": "移除 {name}",
+    "ui.accountForgetTitle": "移除此本機帳號？",
+    "ui.accountForgetCopy": "只移除本機儲存的登入憑證。雲端與本機觀看記錄不會刪除，再次登入可繼續使用。",
     "repair.announcementUnsupported": "目前平台請透過應用程式版本更新取得播放修復。",
     "repair.announcementPending": "尚未取得本公告對應的規則，請檢查解析更新。",
     "repair.announcementReady": "本公告對應的播放規則已就緒，可重試播放。",
