@@ -44,7 +44,8 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     private long stopFenceStartedAt;
     private long lastStopFenceMs;
     private volatile long generation;
-    private boolean destroyed, background, surfaceReady;
+    private boolean destroyed, background, surfaceReady, stopped;
+    private Runnable releaseStopped;
     private long surfaceEpoch, stopSurfaceEpoch = -1;
     private double volume = 1, speed = 1;
     private boolean muted = true;
@@ -313,6 +314,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             && target.generation == generation && !target.terminal;
     }
     private void start(Session target) {
+        if (background && stopped) return;
         if (!MpvStartPolicy.mayStart(current(target), target.player != null,
                 surface.getHolder().getSurface().isValid())) return;
         try {
@@ -1132,18 +1134,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             // the fence if this Surface generation is no longer reusable.
             return;
         }
-        if (action == MpvSurfaceLifecyclePolicy.Action.RECREATE_ACTIVE_SESSION) guarded(s, () -> {
-            Double position = s.player.getPropertyDouble("time-pos");
-            if (position != null && finite(position)) s.position = Math.max(0, Math.round(position * 1000));
-            // libmpv's Android VO captures ANativeWindow at initialization.
-            // Changing wid alone cannot rebind that VO to a recreated surface.
-            // Destroy before releasing its global reference, then restore the
-            // source/position when SurfaceView creates a new surface.
-            dispose(s); s.output.loaded = false; s.outputReady = false;
-            s.output.restarted = false; s.output.configured = false; s.output.vo = "";
-            s.output.surfaceWidth = 0; s.output.surfaceHeight = 0;
-            event(s, "buffering", null);
-        });
+        if (action == MpvSurfaceLifecyclePolicy.Action.RECREATE_ACTIVE_SESSION) suspendForSurfaceRecreation(s);
         else if (action == MpvSurfaceLifecyclePolicy.Action.RETIRE_ORPHAN) {
             MPVLib stale = s != null && s.player != null ? s.player : player;
             if (s != null && s.player == stale) {
@@ -1155,6 +1146,20 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             }
             retire(stale);
         }
+    }
+    private void suspendForSurfaceRecreation(Session target) {
+        guarded(target, () -> {
+            if (target.player == null) return;
+            Double position = target.player.getPropertyDouble("time-pos");
+            if (position != null && finite(position)) target.position = Math.max(0, Math.round(position * 1000));
+            if (target.outputReady) reportProgress(target);
+            // Reuse the existing Surface destruction recovery: retire the
+            // client and keep this exact source/position for a fresh client.
+            dispose(target); target.output.loaded = false; target.outputReady = false;
+            target.output.restarted = false; target.output.configured = false; target.output.vo = "";
+            target.output.surfaceWidth = 0; target.output.surfaceHeight = 0;
+            event(target, "buffering", null);
+        });
     }
     private void dispose(Session target) {
         cancelStartupProgress(target);
@@ -1262,9 +1267,43 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     @Override public void onPause() {
         background = true; inPlaceReplaceAvailable = false; greenFrameProbe.cancel(); Session s = session;
         cancelStartupProgress(s);
-        if (s != null) { if (s.timeout != null) handler.removeCallbacks(s.timeout); guarded(s, () -> { if (s.player != null) s.player.setPropertyBoolean("pause", true); }); }
+        if (s != null) { if (s.timeout != null) handler.removeCallbacks(s.timeout); guarded(s, () -> {
+            if (s.player != null) {
+                s.player.setPropertyBoolean("pause", true);
+                if (s.outputReady) reportProgress(s);
+            }
+        }); }
+    }
+    private void cancelStoppedRelease() {
+        if (releaseStopped != null) { handler.removeCallbacks(releaseStopped); releaseStopped = null; }
+    }
+    @Override public void onStop() {
+        stopped = true; cancelStoppedRelease();
+        final MPVLib captured = player;
+        final Session target = session;
+        if (captured == null) return;
+        releaseStopped = () -> {
+            releaseStopped = null;
+            if (!PlaybackMemoryPolicy.mayReleaseStopped(stopped && background, destroyed,
+                    player == captured && session == target, stopFence.isActive())) return;
+            if (target == null && playerQuiescent) retire(captured);
+            else if (current(target) && target.player == captured && target.outputReady &&
+                    !target.inPlaceReplacement && !target.completedEof) {
+                // Usually SurfaceView has already triggered the same teardown.
+                // When the Surface survives onStop, release after grace instead.
+                suspendForSurfaceRecreation(target);
+            }
+        };
+        handler.postDelayed(releaseStopped, PlaybackMemoryPolicy.BACKGROUND_GRACE_MS);
+    }
+    @Override public void onTrimMemory(int level) {
+        // The fenced stop/Surface lifecycle owns active media teardown. Never
+        // destroy a libmpv client held by a pending replacement.
+        if (PlaybackMemoryPolicy.trimSpeculation(level) && session == null &&
+                playerQuiescent && !stopFence.isActive() && player != null) retire(player);
     }
     @Override public void onResume() {
+        stopped = false; cancelStoppedRelease();
         background = false; Session s = session;
         refreshInPlaceReplaceAvailability();
         if (s != null) guarded(s, () -> {
@@ -1274,7 +1313,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         });
     }
     @Override public void destroy() {
-        portraitBackdrop.close();
+        cancelStoppedRelease(); portraitBackdrop.close();
         destroyed = true; inPlaceReplaceAvailable = false; handler.removeCallbacksAndMessages(null);
         Session active = session; session = null; transition.clear(); generation++;
         if (active != null) {

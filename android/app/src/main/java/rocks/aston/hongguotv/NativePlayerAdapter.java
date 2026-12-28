@@ -25,5 +25,7 @@ interface NativePlayerAdapter {
 
     void onPause();
     void onResume();
+    void onStop();
+    void onTrimMemory(int level);
     void destroy();
 }

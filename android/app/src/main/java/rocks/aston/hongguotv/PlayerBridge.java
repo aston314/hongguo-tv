@@ -1,6 +1,7 @@
 package rocks.aston.hongguotv;
 
 import android.graphics.Matrix;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -66,7 +67,10 @@ final class PlayerBridge implements NativePlayerAdapter {
     private Session queuedNext;
     private long queueTransitions;
     private long nextSessionGeneration;
-    private boolean destroyed, background;
+    private boolean destroyed, background, stopped;
+    private Runnable releaseStopped;
+    private Session suspendedSession;
+    private float requestedSpeed = 1f;
     private float requestedVolume = 1f;
     private boolean requestedMuted = true;
     private float left, top, width, height;
@@ -175,6 +179,7 @@ final class PlayerBridge implements NativePlayerAdapter {
             }
             handler.post(()->{
                 if(destroyed)return;
+                suspendedSession=null;
                 discardQueuedNext(false);
                 clearTimeout();
                 // Keep the native surface and ExoPlayer alive across ordinary source
@@ -213,6 +218,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         ExoPlayer active=ensurePlayer(target);
         if(active==null||session!=target)return;
         active.setVolume(requestedMuted ? 0 : requestedVolume);
+        active.setPlaybackParameters(new PlaybackParameters(requestedSpeed));
         active.pause();
         active.clearMediaItems();
         event(target,"buffering");
@@ -383,6 +389,16 @@ final class PlayerBridge implements NativePlayerAdapter {
             builder.setLoadControl(new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(3000,10000,750,1500)
                 .setBackBuffer(0,false).build());
+        }else{
+            ActivityManager memory=(ActivityManager)web.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            boolean lowRam=memory==null||memory.isLowRamDevice();
+            int heapMiB=memory==null?128:memory.getMemoryClass();
+            builder.setLoadControl(new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(PlaybackMemoryPolicy.MIN_BUFFER_MS,PlaybackMemoryPolicy.MAX_BUFFER_MS,
+                    PlaybackMemoryPolicy.START_BUFFER_MS,PlaybackMemoryPolicy.RESUME_BUFFER_MS)
+                .setBackBuffer(PlaybackMemoryPolicy.backBufferMs(lowRam,heapMiB),true)
+                .setTargetBufferBytes(PlaybackMemoryPolicy.targetBytes(lowRam,heapMiB))
+                .setPrioritizeTimeOverSizeThresholds(false).build());
         }
         ExoPlayer active=builder.build();
         player=active;playerCompatibility=target.compatibility;playerPcmAudio=target.pcmAudio;playerLive=target.live;playerForceSoftwareHevc=target.forceSoftwareHevc;playerHardwareHevc=target.hardwareHevc;playerHeaders=new HashMap<>(target.headers);
@@ -644,9 +660,10 @@ final class PlayerBridge implements NativePlayerAdapter {
             web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.event("+JSONObject.quote(target.id)+",\"error\","+detail.toString()+")",null);
         }catch(Exception ignored){event(target,"error");}
     }
-    @JavascriptInterface public void begin(String id){handler.post(()->{if(!destroyed){releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);}});}
+    @JavascriptInterface public void begin(String id){handler.post(()->{if(!destroyed){suspendedSession=null;releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);}});}
     @JavascriptInterface public void beginPreservingPlayer(String id){handler.post(()->{
         if(destroyed)return;
+        suspendedSession=null;
         discardQueuedNext(true);
         boolean primary=PlayerRendererPolicy.primaryPlayback()||
                 PlaybackRoutePreferencePolicy.primary(engine(),isAvailable(),playbackMode());
@@ -663,11 +680,11 @@ final class PlayerBridge implements NativePlayerAdapter {
             holder.setVisibility(View.GONE);
         }
     });}
-    @JavascriptInterface public void stop(){handler.post(()->{releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);});}
+    @JavascriptInterface public void stop(){handler.post(()->{suspendedSession=null;releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);});}
     @JavascriptInterface public void pause(){handler.post(()->{if(session!=null){session.clock.reset();session.wantsPlay=false;clearTimeout();if(player!=null)player.pause();if(session.firstFrame)event(session,"paused");}});}
     @JavascriptInterface public void setSpeed(double speed){
         if(Double.isNaN(speed)||Double.isInfinite(speed)||speed<=0||speed>4)return;
-        handler.post(()->{if(player!=null)player.setPlaybackParameters(new PlaybackParameters((float)speed));});
+        handler.post(()->{requestedSpeed=(float)speed;if(player!=null)player.setPlaybackParameters(new PlaybackParameters(requestedSpeed));});
     }
     @JavascriptInterface public void setVolume(double volume, boolean muted){
         if(Double.isNaN(volume)||Double.isInfinite(volume))return;
@@ -778,9 +795,60 @@ final class PlayerBridge implements NativePlayerAdapter {
     }
     private void clearTimeout(){if(timeout!=null){handler.removeCallbacks(timeout);timeout=null;}}
     private void releasePlayer(){discardQueuedNext(true);clearTimeout();ExoPlayer old=player;player=null;playerHeaders=Collections.emptyMap();playerCompatibility=false;playerPcmAudio=false;playerLive=false;playerForceSoftwareHevc=false;playerHardwareHevc=false;if(old!=null){old.setVolume(0);if(surface!=null)old.clearVideoSurfaceView(surface);else old.clearVideoTextureView(texture);old.release();}}
-    public void onPause(){background=true;discardQueuedNext(true);clearTimeout();if(session!=null)session.clock.reset();if(player!=null)player.pause();markInactive();}
-    public void onResume(){background=false;if(session!=null&&player!=null&&session.wantsPlay){
+    private void cancelStoppedRelease(){
+        if(releaseStopped!=null){handler.removeCallbacks(releaseStopped);releaseStopped=null;}
+    }
+    private void saveNativePosition(Session target,ExoPlayer active){
+        if(target==null||active==null||target.live||!target.firstFrame||!currentMediaMatches(target))return;
+        target.position=Math.max(0,active.getCurrentPosition());
+        // Send the final exact position before app.js saves its background checkpoint.
+        web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.progress("+JSONObject.quote(target.id)+","+target.position+","+Math.max(0,active.getDuration())+")",null);
+    }
+    public void onPause(){
+        background=true;discardQueuedNext(true);clearTimeout();
+        if(session!=null){session.clock.reset();saveNativePosition(session,player);}
+        if(player!=null)player.pause();markInactive();
+    }
+    public void onStop(){
+        stopped=true;cancelStoppedRelease();
+        final Session target=session;final ExoPlayer active=player;
+        if(active==null)return;
+        if(target==null){releasePlayer();holder.setVisibility(View.GONE);return;}
+        releaseStopped=()->{
+            releaseStopped=null;
+            if(!PlaybackMemoryPolicy.mayReleaseStopped(stopped&&background,destroyed,session==target&&player==active,queuedNext!=null))return;
+            // Keep the existing end/transition policy intact. Only stable,
+            // already presented VOD has a trustworthy position to rehydrate.
+            if(target.live||!target.firstFrame||active.getPlaybackState()==Player.STATE_ENDED||
+                    active.getPlaybackState()==Player.STATE_IDLE||!currentMediaMatches(target))return;
+            saveNativePosition(target,active);
+            requestedSpeed=active.getPlaybackParameters().speed;
+            suspendedSession=target;
+            releasePlayer();markInactive();
+        };
+        handler.postDelayed(releaseStopped,PlaybackMemoryPolicy.BACKGROUND_GRACE_MS);
+    }
+    public void onTrimMemory(int level){
+        if(!PlaybackMemoryPolicy.trimSpeculation(level))return;
+        // A requested or already crossed boundary belongs to the foreground
+        // user, not speculative cache. discardQueuedNext fences races itself.
+        if(queuedNext!=null&&!queuedNext.manualQueueAdvance)discardQueuedNext(true);
+        if(session==null&&player!=null){releasePlayer();holder.setVisibility(View.GONE);}
+    }
+    public void onResume(){
+        stopped=false;cancelStoppedRelease();background=false;
+        Session suspended=suspendedSession;suspendedSession=null;
+        if(suspended!=null&&session==suspended&&player==null){
+            // Recreate the same JS load identity and seek checkpoint. A
+            // background pause is not permission to start playing again.
+            if(!preferences.edit().putBoolean("playback_active",Build.VERSION.SDK_INT<=23&&!suspended.live).commit()){fail(suspended,"settings",0);return;}
+            holder.setVisibility(View.VISIBLE);
+            startCandidate(suspended);
+            if(!suspended.wantsPlay)markInactive();
+            return;
+        }
+        if(session!=null&&player!=null&&session.wantsPlay){
         if(!preferences.edit().putBoolean("playback_active",Build.VERSION.SDK_INT<=23&&!session.live).commit()){fail(session,"settings",0);return;}
         player.play();if(!session.firstFrame){Session target=session;ExoPlayer active=player;timeout=()->{if(session==target&&player==active&&!target.firstFrame)retry(target,"first_frame_timeout",0);};handler.postDelayed(timeout,25000);}}}
-    public void destroy(){destroyed=true;portraitBackdrop.close();handler.removeCallbacksAndMessages(null);releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);}
+    public void destroy(){destroyed=true;cancelStoppedRelease();suspendedSession=null;portraitBackdrop.close();handler.removeCallbacksAndMessages(null);releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);}
 }
