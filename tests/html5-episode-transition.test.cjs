@@ -75,7 +75,7 @@ function fixture({ webos = false } = {}) {
     nativePlaybackActive() { return false; },
     isNativeMedia3PlaybackActive() { return false; },
   });
-  vm.runInContext(between('  function clearEpisodeCover(', '  function layoutLastPlaybackFrame'), context);
+  vm.runInContext(between('  function clearPreparedTransitionHold(', '  function layoutLastPlaybackFrame'), context);
   vm.runInContext(between('  function finishPlaybackPreparation(', '  function markPlaybackStarted'), context);
   return { context, hero, cover, canvas, imageInstances, playback, timers };
 }

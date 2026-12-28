@@ -34,6 +34,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     private boolean enhancedScaling;
     private boolean hardwareInPlaceDisabled;
     private volatile boolean inPlaceReplaceAvailable;
+    private volatile boolean preparedHardwarePreviewAvailable;
     private boolean playerSurfaceAttached;
     private boolean playerQuiescent = true;
     private final MpvTransitionState<Session> transition = new MpvTransitionState<>();
@@ -108,6 +109,20 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
 
     @JavascriptInterface public boolean isAvailable() { return true; }
     @JavascriptInterface public boolean canReplaceInPlace() { return inPlaceReplaceAvailable; }
+    // A read-only, identity-bound snapshot. The main-thread requestPlay gate
+    // still makes the authoritative decision immediately before replacement.
+    @JavascriptInterface public boolean canPreviewPreparedHardwareReplace(String diagnosticId, String codec, int width, int height) {
+        if (!preparedHardwarePreviewAvailable || diagnosticId == null || diagnosticId.isEmpty()) return false;
+        try {
+            JSONObject snapshot = new JSONObject(diagnostic);
+            return diagnosticId.equals(snapshot.optString("diagnostic_id"))
+                && snapshot.optBoolean("output_ready") && snapshot.optBoolean("surface_attached")
+                && MpvSourceTransitionPolicy.experimentalHardwareEligible(BuildConfig.DEBUG, android.os.Build.VERSION.SDK_INT,
+                    android.os.Build.MANUFACTURER, android.os.Build.MODEL, snapshot.optBoolean("hardware_replace_disabled"),
+                    snapshot.optBoolean("software_fallback"), true, snapshot.optString("hwdec_current"),
+                    snapshot.optString("video_decoder"), codec, snapshot.optInt("width"), snapshot.optInt("height"), width, height);
+        } catch (Exception ignored) { return false; }
+    }
     @JavascriptInterface public String engine() { return "mpv"; }
     @JavascriptInterface public boolean portraitBackdropSupported() { return PortraitBackdropCapture.supported(); }
     @JavascriptInterface public void capturePortraitBackdrop(String id, String ticket) {
@@ -147,7 +162,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 .remove(MpvDecodeMemory.STORAGE_KEY).apply();
             handler.post(() -> {
                 decodeMemory.clear();
-                inPlaceReplaceAvailable = false;
+                inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false;
             });
         }
     }
@@ -187,10 +202,12 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
 
     private void requestPlay(String id, String source, JSONObject data) {
         if (stopFence.isActive()) {
+            if (data.optBoolean("prepared_episode")) send(id, "prepared-transition-fallback", null);
             transition.queue(new Session(generation, id, source, data, MpvDecodeMode.stored(decoderMode())));
             return;
         }
         if (session == null && (player == null || playerQuiescent)) {
+            if (data.optBoolean("prepared_episode")) send(id, "prepared-transition-fallback", null);
             generation++;
             installSession(new Session(generation, id, source, data, MpvDecodeMode.stored(decoderMode())));
             return;
@@ -199,6 +216,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         MpvDecodeMode nextMode = MpvDecodeMode.stored(decoderMode());
         if (MediaUrlPolicy.valid(source) && old != null && !old.source.equals(source)
                 && mayReplaceInPlace(old, nextMode)) {
+            if (data.optBoolean("prepared_episode")) send(id, "prepared-transition-fallback", null);
             generation++;
             replaceInPlace(old, new Session(generation, id, source, data, nextMode));
             return;
@@ -211,6 +229,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             replaceInPlace(old,next);
             return;
         }
+        if (data.optBoolean("prepared_episode")) send(id, "prepared-transition-fallback", null);
         requestStop(id, source, data);
     }
 
@@ -249,7 +268,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         session = target;
         target.player = player;
         target.inPlaceReplacement = true;
-        inPlaceReplaceAvailable = false;
+        inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false;
         lastStopFenceMs = 0;
         target.sourceSwitch.inheritRetiredEntries(old.sourceSwitch);
         target.sourceSwitch.begin(old.fileEntryId);
@@ -752,6 +771,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         } catch (Exception ignored) { return; }
         JSONObject detail = new JSONObject();
         try { detail.put("reason", reason); } catch (Exception ignored) {}
+        if (target.experimentalHardwareReplace) send(target.id, "prepared-transition-fallback", null);
         event(target, "buffering", detail);
         requestStop(target.id, target.source, payload, true, reason);
     }
@@ -800,6 +820,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 payload.put("start_position",target.position/1000.0).put("paused",!target.wantsPlay)
                     .put("prepared_episode",false);
                 android.util.Log.i("HongguoTV-MPV","Debug hardware transition fallback: "+kind);
+                send(target.id, "prepared-transition-fallback", null);
                 requestStop(target.id,target.source,payload,false,"hardware_replace_retry");
                 return;
             }catch(Exception ignored){}
@@ -1162,7 +1183,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if (target.timeout != null) handler.removeCallbacks(target.timeout);
         target.inPlaceReplacement = false;
         target.sourceSwitch.clear();
-        inPlaceReplaceAvailable = false;
+        inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false;
         MPVLib old = target.player; target.player = null;
         if (old != null) {
             try {
@@ -1177,7 +1198,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     }
     private void requestStop(String id, String source, JSONObject data,
                              boolean softwareFallback, String fallbackReason) {
-        inPlaceReplaceAvailable = false;
+        inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false;
         greenFrameProbe.cancel();
         if (stopFence.isActive()) {
             if (id == null) { generation++; transition.clear(); }
@@ -1258,9 +1279,12 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         Session target = session;
         inPlaceReplaceAvailable = target != null && !destroyed && !background
             && mayReplaceInPlace(target, MpvDecodeMode.stored(decoderMode()));
+        preparedHardwarePreviewAvailable = BuildConfig.DEBUG && target != null && target.mode == MpvDecodeMode.AUTOMATIC
+            && !hardwareInPlaceDisabled && !target.softwareFallback
+            && mayReplaceInPlace(target, MpvDecodeMode.stored(decoderMode()), true);
     }
     @Override public void onPause() {
-        background = true; inPlaceReplaceAvailable = false; greenFrameProbe.cancel(); Session s = session;
+        background = true; inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false; greenFrameProbe.cancel(); Session s = session;
         cancelStartupProgress(s);
         if (s != null) { if (s.timeout != null) handler.removeCallbacks(s.timeout); guarded(s, () -> { if (s.player != null) s.player.setPropertyBoolean("pause", true); }); }
     }
@@ -1275,7 +1299,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     }
     @Override public void destroy() {
         portraitBackdrop.close();
-        destroyed = true; inPlaceReplaceAvailable = false; handler.removeCallbacksAndMessages(null);
+        destroyed = true; inPlaceReplaceAvailable = false; preparedHardwarePreviewAvailable = false; handler.removeCallbacksAndMessages(null);
         Session active = session; session = null; transition.clear(); generation++;
         if (active != null) {
             active.terminal = true;

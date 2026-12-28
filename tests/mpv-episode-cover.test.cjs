@@ -28,7 +28,7 @@ function fixture(engine='mpv',imageDecode){
    clearRangeStallTimer(){},clearRangeTransitionHint(){},clearLastPlaybackFrame(){},
    playbackVideoReady(){return true;},waitForPlaybackPaint(){return paint.promise;},releasePresentedAudio(){},finishAutoCinema(){},setPlayerStatus(){},
    media:video,window:{}});
- vm.runInContext(between('  function clearEpisodeCover(', '  function layoutLastPlaybackFrame'),context);
+ vm.runInContext(between('  function clearPreparedTransitionHold(', '  function layoutLastPlaybackFrame'),context);
  return {context,hero,cover,canvas,video,images,paint,playback,timers};
 }
 const target={series_id:'series-1',vid:'vid-2'};

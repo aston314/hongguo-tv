@@ -5771,8 +5771,51 @@
     // Release the pixel buffer and reset any origin-tainted canvas state.
     canvas.width = 0; canvas.height = 0;
   }
+  // Defer the target artwork only for the exact prepared next episode.
+  // HTML5 owns a readable last-frame canvas; MPV uses the debug-device
+  // native eligibility snapshot and leaves its old Surface visible.
+  function clearPreparedTransitionHold(fallback) {
+    var hero = document.getElementById('hero');
+    if (!hero) return;
+    var hold = hero.__preparedTransitionHold;
+    if (hold) {
+      clearTimeout(hold.timer);
+      if (fallback && hold.generation === feedGeneration) {
+        if (playbackRequest && playbackRequest.generation === hold.generation) playbackRequest.preparedHoldFallback = true;
+        if (activePlayback && activePlayback.generation === hold.generation && activePlayback.timing) activePlayback.timing.prepared_hold_fallback = true;
+      }
+    }
+    hero.__preparedTransitionHold = null;
+    hero.classList.remove('is-prepared-transition-hold', 'is-prepared-mpv-hold');
+  }
+  function beginPreparedTransitionHold(item, episode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame, adapter) {
+    if (typeof androidShell === 'undefined' || !androidShell || webosShell || !prefetchedEpisodeHint || !episodePrefetch.readyDataFor ||
+        prefetchedEpisodeHint.generation !== generation || prefetchedEpisodeHint.owner !== accountEpoch) return;
+    var cached = episodePrefetch.peek();
+    if (!cached || !cached.target || !cached.info || cached.info.generation !== sourceGeneration ||
+        cached.info.owner !== accountEpoch || cached.target.series_id !== item.series_id || cached.target.episode !== episode ||
+        cached.target.vid !== playbackRequest.vid || cached.target.prefetch_mode !== 'full') return;
+    var data = episodePrefetch.readyDataFor(cached.target);
+    if (!data || !data.path || data.mode !== 'full') return;
+    var mpv = nativeAtSwitch && playbackEngineName() === 'mpv' && adapter &&
+        adapter.canPreviewPreparedHardwareReplace && adapter.canPreviewPreparedHardwareReplace(data);
+    if (!mpv && (nativeAtSwitch || !capturedLastFrame)) return;
+    var hero = document.getElementById('hero');
+    var hold = { generation: generation, path: data.path, mpv: !!mpv, timer: null };
+    hero.__preparedTransitionHold = hold;
+    playbackRequest.preparedHold = mpv ? 'mpv' : 'html5';
+    hero.classList.add('is-prepared-transition-hold');
+    hero.classList.toggle('is-prepared-mpv-hold', !!mpv);
+    // Slow/failed transitions immediately return to the normal decoded
+    // artwork; neither route ever adds another player or another download.
+    hold.timer = setTimeout(function () {
+      if (hero.__preparedTransitionHold !== hold || generation !== feedGeneration) return;
+      if (!activePlayback || !playbackVideoReady(activePlayback, activePlayback.presentation, document.getElementById('hero-video'))) clearPreparedTransitionHold(true);
+    }, mpv ? 500 : 800);
+  }
   function clearEpisodeCover(playback) {
     if (playback && activePlayback && playback !== activePlayback) return;
+    clearPreparedTransitionHold();
     var hero = document.getElementById('hero');
     var cover = document.getElementById('hero-episode-cover');
     var current = playback || activePlayback;
@@ -6177,6 +6220,7 @@
         native_queue: !!timing.native_queue,
         handoff_wait_ms: timing.handoff_wait_ms, foreground_resolve_ms: timing.foreground_resolve_ms,
         prepared_before_switch: timing.prepared_before_switch,
+        prepared_hold: timing.prepared_hold || '', prepared_hold_fallback: !!timing.prepared_hold_fallback,
         source_ready_ms: Math.max(0, timing.ready_at - timing.started_at),
         native_frame_ms: presentation && presentation.frame_at ? Math.max(0, presentation.frame_at - timing.ready_at) : null,
         native_stop_fence_ms: nativeStopFenceMs,
@@ -6358,7 +6402,10 @@
         prewarmedEpisodeCover.series_id === item.series_id && prewarmedEpisodeCover.episode === incomingEpisode) incomingVid = prewarmedEpisodeCover.vid;
     playbackRequest.vid = incomingVid || '';
     if (sameDrama && incomingVid) reusePrewarmedEpisodeCover({ series_id: item.series_id, vid: incomingVid });
-    if (sameSeries && !(recovery && recovery.recoveryAttempts)) beginPrefetchedEpisodeHint(item, incomingEpisode, generation, hintStartedAt, sourceGeneration);
+    if (sameSeries && !(recovery && recovery.recoveryAttempts)) {
+      beginPrefetchedEpisodeHint(item, incomingEpisode, generation, hintStartedAt, sourceGeneration);
+      if (keepRangeFrame) beginPreparedTransitionHold(item, incomingEpisode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame, nativeAdapter);
+    }
     setFeatured(Object.assign({}, item, { start_episode: incomingEpisode }), !incomingEpisode, transitionKind);
     updateSeriesRows();
     setPlayerStatus(episodeLoadingText(incomingEpisode));
@@ -6376,6 +6423,7 @@
     // the same paint. Other transitions still paint the reset cover separately.
     var sourceResetCover = keepRangeFrame ? prefetchedEpisodeResetCover(generation) : null;
     var paintedSourceResetCover = null;
+    var deferredCoverAtReset = !!hero.__preparedTransitionHold;
     var prefetchedSourceReset = false;
     if (sourceResetCover) hero.classList.add('is-range-source-reset');
     var coveredReset = waitForPlaybackPaint(generation, request.signal).then(function (painted) {
@@ -6442,7 +6490,8 @@
           timing: { episode: episode, automatic_next: fastContinuation || !!(recovery && recovery.automaticNext), prefetch_mode: prefetchMode, started_at: switchStartedAt, ready_at: 0,
             prefetch_started_at: 0, prefetch_ready_at: 0, prefetch_ms: null, handoff_wait_ms: null,
             foreground_resolve_started_at: 0, foreground_resolve_ms: null,
-            prepared_before_switch: false, reported: false } };
+            prepared_before_switch: false, prepared_hold: playbackRequest.preparedHold || '',
+            prepared_hold_fallback: !!playbackRequest.preparedHoldFallback, reported: false } };
         if (autoCinemaCandidate && generation === autoCinemaGeneration) autoCinemaSession = activePlayback;
         // Artwork readiness is independent of the media prefetch mode and its
         // quiet-loading deadline. Pending image decode can finish here too.
@@ -6529,11 +6578,14 @@
           if (!applicationHidden() && !applicationInBackground) playMedia(video).catch(function () { setPlayerStatus(''); revealControls(); showNotice(uiText('content.videoReadyConfirm', '视频已准备好，请按确认键开始播放')); });
           else { setPlayerStatus(''); revealControls(); }
         }
+        var heldTransition = hero.__preparedTransitionHold;
+        if (heldTransition && (!prefetchedSourceReset || heldTransition.path !== data.path)) clearPreparedTransitionHold(true);
         if (!keepRangeFrame) { attachPreparedSource(); return; }
         // Cover the source replacement before it reaches Android's video
         // compositor, and keep the cover until a frame from this source is ready.
         hero.classList.add('is-range-source-reset');
-        if (prefetchedSourceReset && paintedSourceResetCover && prefetchedEpisodeResetCover(generation) === paintedSourceResetCover) {
+        if (prefetchedSourceReset && paintedSourceResetCover && (!deferredCoverAtReset || hero.__preparedTransitionHold) &&
+            prefetchedEpisodeResetCover(generation) === paintedSourceResetCover) {
           attachPreparedSource(); return;
         }
         return waitForPlaybackPaint(generation, request.signal).then(function (painted) {
@@ -9962,6 +10014,7 @@
     markPlaybackStarted(activePlayback);
   });
   media.addEventListener('play', function () { if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(true); });
+  media.addEventListener('nativepreparedtransitionfallback', function () { clearPreparedTransitionHold(true); });
   media.addEventListener('nativeframe', function (event) {
     // Media3 can report a rendered frame before WebView's `playing` callback.
     // Reveal that real frame without treating the episode as started for

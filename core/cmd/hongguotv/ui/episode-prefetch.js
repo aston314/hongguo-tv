@@ -77,6 +77,7 @@
       candidate.state = 'pending';
       candidate.attempts++;
       candidate.target = null;
+      candidate.readyData = null;
       candidate.timing.ready_at = 0;
       candidate.promise = Promise.resolve().then(function () {
         if (!current(candidate)) return null;
@@ -94,6 +95,7 @@
         candidate.state = data && data.path ? 'ready' : 'unavailable';
         if (candidate.state === 'ready') {
           candidate.timing.ready_at = now();
+          candidate.readyData = data;
           if (options.onReady && entry === candidate && !candidate.claimed)
             try { options.onReady(candidate.info, candidate.target, data, candidate.request && candidate.request.signal); } catch (ignoredReady) {}
         }
@@ -131,6 +133,7 @@
     // A read-only hint uses the same identity/expiry checks as the handoff.
     // Pending downloads must never qualify just because full mode is selected.
     function readyFor(target) { return !!(entry && entry.state === 'ready' && current(entry) && matches(entry, target)); }
+    function readyDataFor(target) { return readyFor(target) ? entry.readyData : null; }
     function consume(target) {
       var previous = entry;
       if (!matches(previous, target)) { cancel(); return null; }
@@ -145,7 +148,7 @@
       if (!entry || entry.cancelled || !entry.target) return null;
       return { info: entry.info, target: entry.target, state: entry.state };
     }
-    return { maybe: maybe, cancel: cancel, cancelPending: cancelPending, keepFor: keepFor, consume: consume, peek: peek, readyFor: readyFor };
+    return { maybe: maybe, cancel: cancel, cancelPending: cancelPending, keepFor: keepFor, consume: consume, peek: peek, readyFor: readyFor, readyDataFor: readyDataFor };
   }
   function retryableError(error, allowRecoveredTransient5xx) {
     if (!error) return false;

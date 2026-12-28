@@ -23,6 +23,7 @@ function fixture({failWrite=false,ready=true,engine='standard',sourceGate=null,d
     setTimeout(fn,delay){timers.push({fn,delay});return timers.length},
     requestAnimationFrame(fn){frames.set(++frameID,fn);return frameID},cancelAnimationFrame(id){frames.delete(id)},
     desktopShell:['linux','windows','darwin','preview'].includes(platform),
+    androidShell:platform==='android',
     window:{HongguoDesktop:{platform,background:false}},
     engine,video,calls,resolverURLs,writes,notices,gate,detailGate,document,uiText,webosShell:webos,shell:{classList:classes()},
     apiError(payload,status,key,fallback){return payload&&(payload.error||payload.message)||fallback||('HTTP '+status)},
@@ -1152,4 +1153,56 @@ test('creator albums use per-upload IDs and type 1001 for first play, manual swi
     }
     assert.equal(details,4,'even a first-episode preview must load the complete album directory');
   }
+});
+
+test('Android HTML5 exact full successor holds readable old frame, never the target cover, until deadline',async()=>{
+  const f=fixture({engine:'range',platform:'android'});f.gate.resolve();await readyFullEpisode(f);readyPreview(f);
+  f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
+  assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),true);
+  assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
+  assert.equal(f.canvas.classList.contains('is-visible'),true);
+  assert.equal(f.hero.classList.contains('is-episode-cover'),true); // still decoded for fallback
+  await settlePlayback(f);
+  f.timers[f.hero.__preparedTransitionHold.timer-1].fn();
+  assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
+  assert.equal(f.hero.classList.contains('is-episode-cover'),true);
+});
+test('HTML5 pending target, unreadable frame and webOS never defer cover',async()=>{
+  for(const options of [{pending:true},{captureFailure:true},{webos:true}]){
+    const f=fixture({engine:'range',platform:'android',...options});f.gate.resolve();
+    await readyFullEpisode(f,{pending:!!options.pending});readyPreview(f);
+    f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
+    assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
+  }
+});
+test('MPV preview only defers the artwork after exact prepared target and native eligibility; refusal restores immediately',async()=>{
+  for(const allowed of [true,false]){
+    const f=fixture({engine:'mpv',native:true,inPlace:false,platform:'android'});f.gate.resolve();
+    await readyFullEpisode(f);readyPreview(f);
+    f.c.window.HongguoNativePlaybackAdapter={canPreviewPreparedHardwareReplace(data){
+      assert.equal(data.path,'/media/complete.mp4');return allowed;
+    }};
+    f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
+    assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),allowed);
+    assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),allowed);
+    assert.equal(f.hero.classList.contains('is-episode-cover'),true);
+    if(allowed){
+      f.handlers.nativepreparedtransitionfallback();
+      assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
+      assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
+      assert.equal(f.hero.classList.contains('is-episode-cover'),true);
+    }
+  }
+});
+test('MPV prepared cover watchdog and superseded generation restore normal protection',async()=>{
+  const f=fixture({engine:'mpv',native:true,inPlace:false,platform:'android'});f.gate.resolve();
+  await readyFullEpisode(f);readyPreview(f);
+  f.c.window.HongguoNativePlaybackAdapter={canPreviewPreparedHardwareReplace:()=>true};
+  f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
+  assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),true);
+  f.timers.find(x=>x.delay===500).fn();
+  assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
+  assert.equal(f.hero.classList.contains('is-episode-cover'),true);
+  f.c.clearEpisodeCover();
+  assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
 });

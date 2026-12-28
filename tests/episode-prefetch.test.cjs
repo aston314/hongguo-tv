@@ -308,3 +308,20 @@ test('cancel discards a failed retry candidate and a claimed lookup even without
     media.resolve({path:'/cancelled.mp4'});assert.equal(await claimed.promise,null);
   } finally {global.AbortController=original;}
 });
+
+test('readyDataFor exposes only the exact fresh fully prepared result, never pending or expired',async()=>{
+  let now=100;const gate=deferred();
+  const selected=target({prefetch_mode:'full'});
+  const p=create({now:()=>now,fullMaxAgeMs:500,lookup:async()=>selected,prepare:()=>gate.promise});
+  p.maybe(info({prefetch_mode:'full',stable_seconds:20}));
+  await tick();
+  assert.equal(p.readyDataFor(selected),null);
+  const data={path:'/media/next.mp4',mode:'full',video_codec:'hevc',video_width:1924,video_height:1080};
+  gate.resolve(data);await tick();
+  assert.equal(p.readyDataFor(selected),data);
+  assert.equal(p.readyDataFor({...selected,vid:'333'}),null);
+  assert.equal(p.readyDataFor({...selected,owner:3}),null);
+  assert.equal(p.readyDataFor({...selected,quality:'1080P'}),null);
+  now=601;assert.equal(p.readyDataFor(selected),null);
+  p.cancel();assert.equal(p.readyDataFor(selected),null);
+});
