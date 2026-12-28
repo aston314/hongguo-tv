@@ -256,8 +256,8 @@ test('clearing a ready hint restores ordinary buffering and its spinner immediat
   assert.equal(f.spinner.classList.contains('is-hidden'),false);
 });
 
-test('webOS, range strategy, pending or stale prefetches retain normal episode loading',()=>{
-  for(const invalidate of [c=>c.webosShell=true,c=>c.effectiveEpisodePrefetchMode=()=> 'range',c=>c.episodePrefetch.readyFor=()=>false,c=>c.episodePrefetch.peek=()=>({info:{generation:3},target:{vid:'222'}})]) {
+test('range strategy, pending or stale prefetches retain normal episode loading',()=>{
+  for(const invalidate of [c=>c.effectiveEpisodePrefetchMode=()=> 'range',c=>c.episodePrefetch.readyFor=()=>false,c=>c.episodePrefetch.peek=()=>({info:{generation:3},target:{vid:'222'}})]) {
     const f=fixture();beginReadySwitch(f);f.c.clearPrefetchedEpisodeHint();invalidate(f.c);
     f.c.beginPrefetchedEpisodeHint(f.c.activePlayback.item,2,4,1000,4);
     f.c.setPlayerStatus(f.c.episodeLoadingText(2));
@@ -266,4 +266,16 @@ test('webOS, range strategy, pending or stale prefetches retain normal episode l
     assert.equal(f.hero.classList.contains('is-prefetched-episode-text-only'),false);
     assert.equal(f.text.textContent,'第2集');
   }
+});
+
+
+test('webOS ready full-cache handoff hides transient spinner for 1.5 seconds',()=>{
+ const f=fixture();f.c.webosShell=true;beginReadySwitch(f);
+ assert.equal(f.hero.classList.contains('is-prefetched-episode-quiet'),true);
+ assert.equal(f.timers[0].delay,1500);
+ f.advance(1499);assert.equal(f.hero.classList.contains('is-prefetched-episode-quiet'),true);
+ f.advance(1);f.timers[0].fn();
+ assert.equal(f.hero.classList.contains('is-prefetched-episode-quiet'),false);
+ assert.equal(f.hero.classList.contains('is-prefetched-episode-text-only'),false);
+ assert.equal(f.panel.classList.contains('is-loading'),true);
 });

@@ -1524,7 +1524,7 @@ html.android-shell .control-content > .control-label { position: relative; top: 
 }
 
 /* webOS OLED episode badge, visible only when player controls are hidden. */
-.webos-episode-badge { display: none; position: absolute; z-index: 4; pointer-events: none; color: rgba(255,255,255,.66); font-size: 16px; line-height: 1.4; padding: 5px 9px; border-radius: 6px; text-shadow: 0 1px 3px #000; }
+.webos-episode-badge { display: none; position: absolute; z-index: 4; pointer-events: none; color: #fff; font-size: 16px; line-height: 1.4; padding: 5px 9px; border-radius: 6px; text-shadow: 0 1px 3px #000; }
 .app-shell.is-controls-hidden .webos-episode-badge:not(.is-hidden) { display: block; }
 .webos-episode-badge[data-background="true"] { background: rgba(0,0,0,.35); }
 .webos-episode-badge[data-position="top-left"] { top: 24px; left: 24px; }

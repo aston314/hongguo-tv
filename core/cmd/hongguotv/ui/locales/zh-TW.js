@@ -2,6 +2,7 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "webos.badgeEpisodeTotal": "第 {episode} 集 / 共 {count} 集",
     "webos.continuity": "連續播放與預下載",
     "webos.continuityHint": "僅 webOS：單一播放器連續播放；不支援時自動使用原播放器。",
     "webos.prefetchCount": "預下載集數",

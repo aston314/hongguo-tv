@@ -3040,7 +3040,7 @@
   }
   function beginPrefetchedEpisodeHint(item, episode, generation, startedAt, sourceGeneration) {
     clearPrefetchedEpisodeHint();
-    if (webosShell || !item || !(episode > 0) || typeof episodePrefetch.readyFor !== 'function' ||
+    if (!item || !(episode > 0) || typeof episodePrefetch.readyFor !== 'function' ||
         typeof effectiveEpisodePrefetchMode !== 'function' || effectiveEpisodePrefetchMode() !== 'full') return;
     var cached = episodePrefetch.peek();
     if (!cached || !cached.info || !cached.target || cached.info.generation !== sourceGeneration) return;
@@ -3050,8 +3050,11 @@
       mode: typeof rangePlaybackEnabled === 'function' && rangePlaybackEnabled() ? 'range' : '',
       codec_mode: typeof playbackCodecMode === 'function' ? playbackCodecMode() : 'default', content_type: typeof playbackContentType === 'function' ? playbackContentType(item) : '' };
     if (!episodePrefetch.readyFor(target)) return;
+    // C4 cached transitions: hide a transient spinner for the first 1.5s.
+    // Other platforms retain the existing 800ms text / 3s spinner policy.
+    var quietAfter = webosShell ? 1500 : 800, spinnerAfter = webosShell ? 1500 : 3000;
     var hint = { series_id: item.series_id, episode: episode, generation: generation, owner: accountEpoch,
-      started_at: startedAt, revealed: Date.now() - startedAt >= 800, timer: null };
+      started_at: startedAt, revealed: Date.now() - startedAt >= quietAfter, timer: null };
     prefetchedEpisodeHint = hint;
     var hero = document.getElementById('hero');
     function updateHint() {
@@ -3060,17 +3063,17 @@
         clearPrefetchedEpisodeHint(); return;
       }
       var elapsed = Math.max(0, Date.now() - hint.started_at);
-      hint.revealed = elapsed >= 800;
+      hint.revealed = elapsed >= quietAfter;
       hero.classList.toggle('is-prefetched-episode-quiet', !hint.revealed);
-      hero.classList.toggle('is-prefetched-episode-text-only', elapsed < 3000);
+      hero.classList.toggle('is-prefetched-episode-text-only', elapsed < spinnerAfter);
       if (hint.revealed) {
         // Keep the original switch deadline through natural continuation.
         // Show the target episode first, and a spinner only after 3 seconds.
         hero.classList.add('is-range-transition-loading');
         setPlayerStatus(episodeLoadingText(hint.episode));
       }
-      if (prefetchedEpisodeHint === hint && elapsed < 3000) {
-        hint.timer = setTimeout(updateHint, (hint.revealed ? 3000 : 800) - elapsed);
+      if (prefetchedEpisodeHint === hint && elapsed < spinnerAfter) {
+        hint.timer = setTimeout(updateHint, (hint.revealed ? spinnerAfter : quietAfter) - elapsed);
       }
     }
     updateHint();
@@ -3198,7 +3201,7 @@
     } catch (error) { showNotice(uiText('ui.playbackSettingsSaveFailed', '播放设置未保存')); return false; }
   }
   function restorePlaybackPreferences() {
-    if (typeof webosShell !== "undefined" && webosShell) { playbackPreferences.webos_prefetch_count = 2; playbackPreferences.webos_episode_badge = "off"; playbackPreferences.webos_badge_background = true; }
+    if (typeof webosShell !== "undefined" && webosShell) { playbackPreferences.webos_prefetch_count = 2; playbackPreferences.webos_episode_badge = "bottom-left"; playbackPreferences.webos_badge_background = false; }
     try {
       var value = androidShell && window.HongguoTVPreferences ? window.HongguoTVPreferences.read() : localStorage.getItem('hongguo-tv-playback');
       var saved = JSON.parse(value || '{}');
@@ -3209,8 +3212,8 @@
       if (typeof webosShell !== "undefined" && webosShell) {
         playbackPreferences.webos_prefetch_count = [0,1,2,3].indexOf(saved.webos_prefetch_count) >= 0 ? saved.webos_prefetch_count : 2;
         if (saved.webos_prefetch_count == null) playbackPreferences.prefetch_mode = 'full';
-        playbackPreferences.webos_episode_badge = ['off','top-left','top-right','bottom-left','bottom-right'].indexOf(saved.webos_episode_badge) >= 0 ? saved.webos_episode_badge : 'off';
-        playbackPreferences.webos_badge_background = saved.webos_badge_background !== false;
+        playbackPreferences.webos_episode_badge = ['off','top-left','top-right','bottom-left','bottom-right'].indexOf(saved.webos_episode_badge) >= 0 ? saved.webos_episode_badge : 'bottom-left';
+        playbackPreferences.webos_badge_background = saved.webos_badge_background === true;
       }
       playbackPreferences.portrait_background = saved.portrait_background === 'blur' ? 'blur' : 'black';
       playbackPreferences.danmaku_region = normalizeDanmakuRegion(saved.danmaku_region);
@@ -5814,7 +5817,14 @@
     badge.classList.toggle('is-hidden', !playback || !playback.started || position === 'off');
     badge.setAttribute('data-position', position);
     badge.setAttribute('data-background', playbackPreferences.webos_badge_background ? 'true' : 'false');
-    if (playback) badge.textContent = uiText('content.episodeNumber', '第{episode}集', { episode: playback.episode });
+    if (playback) {
+      var episode = Math.max(1, Number(playback.episode) || 1);
+      var total = Number(playback.item && playback.item.episode_count);
+      var text = Number.isFinite(total) && total >= episode
+        ? uiText('webos.badgeEpisodeTotal', '第 {episode} 集 / 共 {count} 集', { episode: episode, count: total })
+        : uiText('content.episodeNumber', '第{episode}集', { episode: episode });
+      if (badge.textContent !== text) badge.textContent = text;
+    }
   }
   function initWebOSExtras() {
     if (!webosShell || !window.HongguoWebOSMSE) return;

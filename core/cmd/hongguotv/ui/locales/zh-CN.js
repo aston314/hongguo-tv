@@ -5,6 +5,7 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "webos.badgeEpisodeTotal": "第 {episode} 集 / 共 {count} 集",
     "webos.continuity": "连续播放与预下载",
     "webos.continuityHint": "仅 webOS：单播放器连续播放；不支持时自动使用原播放器。",
     "webos.prefetchCount": "预下载集数",

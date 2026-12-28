@@ -2,6 +2,7 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "webos.badgeEpisodeTotal": "第 {episode} 話 / 全 {count} 話",
     "webos.continuity": "連続再生と先読み",
     "webos.continuityHint": "webOS のみ：単一プレーヤーで連続再生。非対応の場合は通常再生に戻ります。",
     "webos.prefetchCount": "先読み話数",
