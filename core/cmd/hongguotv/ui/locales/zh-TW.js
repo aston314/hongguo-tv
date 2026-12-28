@@ -1193,6 +1193,8 @@
   "ui.episodeLiked": "已點贊第{episode}集",
   "ui.loginSimple": "請先到“我的”登入紅果帳號",
   "ui.followEnded": "這部劇已經完結，不能新增追更",
+  "ui.followUnconfirmed": "追更狀態尚未確認，請稍後核對",
+  "ui.followAlbum": "合集：{title}",
   "ui.followAdded": "已加入追更",
   "ui.followRemoved": "已取消追更",
   "ui.followFailed": "追更操作未完成：{error}",

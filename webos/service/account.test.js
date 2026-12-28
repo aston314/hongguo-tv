@@ -14,7 +14,7 @@ function response(payload, headers) {
 function transport(target, method, headers, body) {
   var parsed = require('url').parse(target, true), pathname = parsed.pathname;
   calls.push({ target: target, method: method, headers: headers, body: body && body.toString('utf8') });
-  if (pathname === '/reading/user/subscribe/list/v1/' && parsed.query.tab_type === '14') return response({ code: 0, data: { mix_data: [], has_more: false } });
+  if (pathname === '/novel/articleapi/relation/get_user_action/v1/') return response({ code: 0, data: { mix_data: [], comment_list_info:{has_more:false} } });
   if (pathname === '/reading/user/subscribe/list/v1/' && parsed.query.tab_type === '13') return response({ code: 0, data: { subscribe_items: [], has_more: false } });
   if (pathname === '/reading/bookapi/read_history/list/v') return response({ code: 0, data: { data_list: [], has_more: false } });
   if (pathname === '/reading/bookapi/bookshelf/video/list/v') return response({ code: 0, data: { video_shelf_info: [] } });

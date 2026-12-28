@@ -194,10 +194,17 @@
   function passportForm(phone) { return { mobile: formPhone(phone), account_sdk_source: 'app', passport_support_flow: 'captcha,verify', mix_mode: '1' }; }
   function encodeForm(values) { return querystring.stringify(values); }
   function Client(state, save, sendRequest) { this.s = state; this.save = save; this.sendRequest = sendRequest || requestBuffer; if (this.s.registered) { this.s.cookies = this.s.cookies || {}; this.s.cookies.install_id = this.s.install_id; } }
-  Client.prototype.request = function (pathname, method, values, body, international) {
+  Client.prototype.request = function (pathname, method, values, body, international, policy) {
     var self = this; return register(self.s, self.sendRequest, self.save).then(function () {
       var q = appQuery(self.s); Object.keys(values || {}).forEach(function (k) { q[k] = String(values[k]); }); var raw = body ? Buffer.from(typeof body === 'string' ? body : stringifyExact(body)) : Buffer.alloc(0); var stamp = Date.now(); q._rticket = String(stamp); var foreign = !!international; var signed = foreign && sign.signInternational ? sign.signInternational(q, raw, stamp) : seriesDetailSign(pathname, method || 'GET', q, raw, stamp) || sign.sign(q, raw, stamp, self.s.device_id); var headers = Object.assign({}, signed.headers, { 'User-Agent': UA, Accept: 'application/json', 'Accept-Encoding': 'identity', 'X-XS-From-Web': '0', 'Sdk-Version': '2', 'Passport-Sdk-Version': pathname.indexOf('/passport/') === 0 ? '5051452' : '6031190', 'X-SS-DP': '8662', 'X-Tt-Store-Region': (self.s.cookies || {})['store-region'] || 'cn', 'X-Tt-Store-Region-Src': 'did' }); if (pathname.indexOf('/passport/') === 0) { headers['X-Vc-Bdturing-Sdk-Version'] = '4.0.3.cn'; headers.Lc = '101'; } if (self.s.token) headers['X-Tt-Token'] = self.s.token; var cookies = self.s.cookies || {}; headers.Cookie = Object.keys(cookies).map(function (k) { return k + '=' + cookies[k]; }).join('; '); if (raw.length) { headers['Content-Type'] = body && typeof body === 'string' ? 'application/x-www-form-urlencoded; charset=UTF-8' : 'application/json; charset=utf-8'; headers['Content-Length'] = raw.length; }
-      return self.sendRequest(API_BASE + pathname + '?' + signed.query, method || 'GET', headers, raw, 4 * 1024 * 1024).then(function (response) { var p = parseJSON(response); updateCookies(self.s.cookies, response.headers); if (response.headers && response.headers['x-tt-token']) self.s.token = response.headers['x-tt-token']; self.save(); return p; });
+      var base=API_BASE;
+      if (policy && policy.follow) {
+        if (pathname==='/novel/articleapi/relation/get_user_action/v1/' && method==='GET') base='https://api5-normal-sinfonlineb.fqnovel.com';
+        else if (pathname!=='/novel/articleapi/do_action/v1/' || method!=='POST') throw fail('追更请求路径无效',400,'ACCOUNT_FOLLOW');
+        if (cookies.passport_csrf_token) headers['X-Tt-Passport-Csrf-Token']=cookies.passport_csrf_token;
+        headers['X-Reading-Request']=String(stamp)+'-'+String(100000000+crypto.randomBytes(4).readUInt32LE(0)%900000000);
+      }
+      return self.sendRequest(base + pathname + '?' + signed.query, method || 'GET', headers, raw, 4 * 1024 * 1024).then(function (response) { var p = parseJSON(response); if (!(policy && policy.follow)) { updateCookies(self.s.cookies, response.headers); if (response.headers && response.headers['x-tt-token']) self.s.token = response.headers['x-tt-token']; self.save(); } return p; });
     });
   };
   Client.prototype.loginRequest = function (pathname, phone, form) { var p = splitPhone(phone); return this.request(pathname, 'POST', {}, encodeForm(form), p.code !== '+86'); };
@@ -378,8 +385,117 @@
       return { items: feedDramas([followCell]), has_more: !!followCell.has_more, next_offset: Number(followCell.next_offset) || 0, session_id: str(selected.session_id), feed_cell: str(followCell.cell_id_str || followCell.cell_id), feed_plan: str(data.bookstore_id), source: 'webos-account-recommend' };
     });
   };
-  Account.prototype.follow = function (query) { query = query || {}; return this.call('/reading/user/subscribe/list/v1/', 'GET', { cursor: query.cursor || '', count: '20', tab_type: '14' }, null).then(function (p) { var d = dataOf(p), info = asMap(d.follow_list_info), rows = d.mix_data || d.follow_update_list || d.subscribe_items || [], items = []; if (!Array.isArray(rows)) throw fail('追更响应列表格式无效', 502, 'ACCOUNT_FOLLOW'); rows.forEach(function (row) { var item = normalizeDrama(row); if (item) { item.followed = true; item.following_update = true; items.push(item); } }); var cursor = str(d.cursor || d.next_cursor || info.cursor), more = !!(d.has_more || info.has_more || asMap(d.comment_list_info).has_more); return { items: items, has_more: more && !!cursor && cursor !== str(query.cursor), next_cursor: cursor, session_id: str(d.session_id), source: 'webos-account' }; }); };
-  Account.prototype.setFollow = function (id, enabled) { if (!validID(id)) return Promise.reject(fail('追更项目无效', 400, 'ACCOUNT_FOLLOW')); return this.call('/reading/user/subscribe/delete/v', 'POST', {}, { series_id: id, book_id: id, book_type: 2, op_type: enabled ? 1 : 2 }).then(function () { return { following_update: !!enabled }; }); };
+  function validFollowCursor(cursor) { return typeof cursor==='string' && cursor.length<=2048 && !/[\x00-\x1f\x7f]/.test(cursor); }
+  function phoneFollowSeries(video) {
+    if (!video || typeof video!=='object' || !video.common || !video.expand) return null;
+    var id=str(video.video_id||video.video_id_str), title=str(video.common.title), count=Number(video.expand.episode_cnt);
+    if(!validID(id)||!trim(title)||!Number.isFinite(count)||count<1||count>100000||Math.floor(count)!==count)return null;
+    var item=normalizeDrama(video);
+    if(!item)return null;
+    item.series_id=id;item.title=title;item.episode_count=count;
+    item.latest_watched_episode=Number(video.expand.latest_watched_vid_index||video.expand.latest_watched_index)||0;
+    item.has_watched_latest_episode=video.expand.has_watched_latest_episode===true;
+    item.show_update_frequency=str(video.expand.show_update_frequency||asMap(video.expand.extra).show_update_frequency);
+    item.series_status=str(video.expand.series_status===undefined?video.common.series_status:video.expand.series_status);
+    item.followed=true;item.following_update=true;
+    return item;
+  }
+  function parsePhoneFollow(p,cursor){
+    var d=dataOf(p),rows=d.mix_data,info=d.comment_list_info;
+    if(!Array.isArray(rows)||rows.length>200||!info||typeof info.has_more!=='boolean'||str(p.code)!=='0'||errorCode(p)&&errorCode(p)!=='0')throw fail('追更列表格式异常，未确认为空',502,'ACCOUNT_FOLLOW');
+    var next=info.has_more?info.cursor:'';
+    if(info.has_more&&(!next||!validFollowCursor(next)||next===cursor||!rows.length))throw fail('追更分页未前进',502,'ACCOUNT_FOLLOW');
+    var items=[],albumRows=[],seen=Object.create(null),albums=Object.create(null);
+    rows.forEach(function(row){
+      if(!row||typeof row!=='object')throw fail('追更条目格式异常',502,'ACCOUNT_FOLLOW');
+      if(row.album&&!row.video){
+        var album=row.album,aid=str(album.album_id),title=str(album.album_name),children=album.album_video_list,childSeen=Object.create(null);
+        if(!validID(aid)||albums[aid]||!trim(title)||!Array.isArray(children)||children.length>1000||albumRows.length+children.length>2000)throw fail('追更合集格式异常',502,'ACCOUNT_FOLLOW');
+        albums[aid]=true;
+        children.forEach(function(child){
+          var item=phoneFollowSeries(child),sid=str(asMap(asMap(child).expand).series_id);
+          if(validID(sid)&&(!item||item.series_id!==sid))item={series_id:sid,title:title,metadata_pending:true};
+          if(!item||childSeen[item.series_id])throw fail('追更合集剧目格式异常',502,'ACCOUNT_FOLLOW');
+          childSeen[item.series_id]=true;item.followed=false;item.following_update=false;item.follow_album_id=aid;item.follow_album_title=title;albumRows.push(item);
+        });
+      }else{
+        var item=phoneFollowSeries(row.video);
+        if(!item||row.album||seen[item.series_id])throw fail('追更剧集信息异常',502,'ACCOUNT_FOLLOW');
+        seen[item.series_id]=true;items.push(item);
+      }
+    });
+    albumRows.forEach(function(item){if(!seen[item.series_id]){seen[item.series_id]=true;items.push(item);}});
+    return {items:items,has_more:info.has_more,next_cursor:next,source:'follow_updates'};
+  }
+  Account.prototype.follow = function(query){
+    var self=this,client=this.authed(),generation=this.generation,cursor=str(query&&query.cursor)||'0';
+    if(!validFollowCursor(cursor))return Promise.reject(fail('追更分页位置无效',400,'ACCOUNT_FOLLOW'));
+    return client.request('/novel/articleapi/relation/get_user_action/v1/','GET',{action_channel:'9',count:'20',cursor_str:cursor},null,false,{follow:true}).then(function(p){
+      if(self.client!==client||self.generation!==generation)throw fail('账号已切换，请重新读取',409,'ACCOUNT_CHANGED');
+      return parsePhoneFollow(p,cursor);
+    });
+  };
+  Account.prototype.followAll = function(){
+    var self=this,items=[],visited=Object.create(null),page=0,generation=this.generation,owner=this.client;
+    function next(cursor){if(self.generation!==generation||self.client!==owner)return Promise.reject(fail('账号已切换，请重新读取',409,'ACCOUNT_CHANGED'));if(page++>=40)return Promise.reject(fail('追更列表分页未完成',502,'ACCOUNT_FOLLOW'));
+      return self.follow({cursor:cursor}).then(function(result){
+        items=items.concat(result.items);if(!result.has_more)return {items:items};
+        if(!result.next_cursor||visited[result.next_cursor])throw fail('追更分页重复',502,'ACCOUNT_FOLLOW');
+        visited[result.next_cursor]=true;return next(result.next_cursor);
+      });
+    }return next('');
+  };
+  Account.prototype.followMembership = function(id,deadline){
+    var self=this,visited=Object.create(null),seen=Object.create(null),page=0,generation=this.generation,owner=this.client;
+    if(!validID(id))return Promise.resolve(null);
+    function next(cursor){if(self.generation!==generation||self.client!==owner||deadline&&Date.now()>=deadline)return Promise.resolve(null);if(page++>=3)return Promise.resolve(null);
+      return self.follow({cursor:cursor}).then(function(result){
+        var found=false;
+        result.items.forEach(function(item){if(item.follow_album_id)return;if(seen[item.series_id])throw fail('追更列表重复',502,'ACCOUNT_FOLLOW');seen[item.series_id]=true;if(item.series_id===id)found=true;});
+        if(found)return true;if(!result.has_more)return false;
+        if(!result.next_cursor||visited[result.next_cursor])return null;visited[result.next_cursor]=true;return next(result.next_cursor);
+      });
+    }return next('').catch(function(){return null;});
+  };
+  Account.prototype.setFollow = function(id,value){
+    if(!validID(id)||typeof value!=='boolean')return Promise.reject(fail('追更项目无效',400,'ACCOUNT_FOLLOW'));
+    var self=this, client=this.authed(), generation=this.generation, uid=str(this.state.profile.uid),deadline=Date.now()+40000;
+    if(this.followBusy)return Promise.reject(fail('追更操作正在确认',409,'ACCOUNT_FOLLOW'));
+    var file=path.join(this.dir,'accounts',uid,'follow-attempts.json'),entries;
+    try{
+      mkdirp(path.dirname(file),448);
+      try{if(fs.statSync(file).size>65536)throw fail('追更待确认记录异常',500,'ACCOUNT_STORAGE');entries=parseExactJSON(fs.readFileSync(file,'utf8'));}catch(e){if(e.code==='ENOENT')entries={};else throw e;}
+      if(!entries||typeof entries!=='object'||Array.isArray(entries)||Object.keys(entries).length>128)throw fail('追更待确认记录异常，未覆盖原记录',500,'ACCOUNT_STORAGE');
+    }catch(e){return Promise.reject(e);}
+    this.followBusy=true;
+    var unconfirmed='追更状态尚未确认，请稍后再点核对；不会重复提交';
+    function owner(){if(self.client!==client||self.generation!==generation||!self.state.profile||str(self.state.profile.uid)!==uid)throw fail('账号已切换，请重新读取',409,'ACCOUNT_CHANGED');}
+    function save(){var tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(entries),{mode:384});fs.renameSync(tmp,file);}
+    function confirmed(){return {following_update:value,confirmed:true};}
+    function clear(){delete entries[id];save();}
+    function read(){return self.followMembership(id,deadline).then(function(observed){owner();return observed;});}
+    var work=read().then(function(observed){
+      var prior=entries[id];
+      if(prior){
+        if(observed===prior.enabled){clear();if(observed===value)return confirmed();throw fail('已核对原追更操作，请再次选择目标状态',409,'ACCOUNT_FOLLOW');}
+        if(typeof observed==='boolean'&&Date.now()-Number(prior.at)>120000){clear();throw fail('已核对手机追更状态未变化，请再次选择',409,'ACCOUNT_FOLLOW');}
+        throw fail(unconfirmed,502,'ACCOUNT_FOLLOW_UNCONFIRMED');
+      }
+      if(observed===value)return confirmed();
+      if(Date.now()>=deadline)throw fail('追更核对超时，尚未发起写入',504,'ACCOUNT_FOLLOW');
+      if(Object.keys(entries).length>=128)throw fail('追更待确认操作较多，请稍后核对',409,'ACCOUNT_FOLLOW');
+      entries[id]={enabled:value,at:Date.now()};save();owner();
+      var body={action_type:value?34:35,object_id:id,object_type:10,business_param:{book_id:0,has_aigc_content:false,modify_count:0,shark_param:{enter_from:'MainFragmentActivity',previous_page:'',page_list:'MainFragmentActivity'}}};
+      return client.request('/novel/articleapi/do_action/v1/','POST',{},body,false,{follow:true}).then(function(p){
+        owner();var code=str(p&&p.code),nested=errorCode(p);
+        if(code&&code!=='0'||nested&&nested!=='0'){clear();throw fail('红果未接受此次追更操作',502,'ACCOUNT_FOLLOW_REJECTED');}
+      },function(){owner();}).then(function(){return read();}).then(function(after){
+        if(after===value){clear();return confirmed();}
+        throw fail(unconfirmed,502,'ACCOUNT_FOLLOW_UNCONFIRMED');
+      });
+    });
+    return work.then(function(value){self.followBusy=false;return value;},function(error){self.followBusy=false;throw error;});
+  };
   Account.prototype.reservations = function (query) { var q = { offset: String(Number(query.offset) || 0), subscribe_offset: '0', tab_type: '13', subscribe_order_type: '0', swipe_type: '0', need_calendar_schema: 'false', limit: '20', is_online: query.mode !== 'upcoming' ? 'true' : 'false' }; if (query.session_id) q.session_id = query.session_id; return this.call('/reading/user/subscribe/list/v1/', 'GET', q, null).then(function (p) { var d = dataOf(p), rows = d.subscribe_items || [], items = []; rows.forEach(function (row) { var item = normalizeReservation(row); if (item) { item.reserved = true; items.push(item); } }); var offset = Number(query.offset) || 0, next = Number(d.next_offset || 0); if (d.has_more && next <= offset && items.length) next = offset + 20; return { items: items, has_more: !!d.has_more && next > offset, next_offset: next, session_id: str(d.session_id), online_total_count: Number(d.online_total_count || 0), offline_total_count: Number(d.offline_total_count || 0) }; }); };
   Account.prototype.reserve = function (id, value) { if (!validID(id) || id === '0') return Promise.reject(fail('预约项目无效', 400, 'ACCOUNT_RESERVATION')); return this.call('/reading/bookapi/search/uncover_subscribe/v', 'POST', {}, { item_id: rawNumber(id), item_type: 1, op_type: value ? 1 : 2, shark_param: { enter_from: 'BulletActivity', previous_page: 'MainFragmentActivity', page_list: 'MainFragmentActivity,BulletActivity' }, wish_list_all_del: 0 }).then(function () { return { accepted: true, confirmed: false }; }); };
   Account.prototype.playerAction = function (body) {
@@ -489,10 +605,11 @@
   Account.prototype.readNotifications = function () { try { var state = parseExactJSON(fs.readFileSync(this.notificationFile(), 'utf8')); if (!state || !Array.isArray(state.items)) throw fail('提醒记录文件无效，未覆盖原记录', 500, 'ACCOUNT_STORAGE'); state.follow_snapshots = state.follow_snapshots || {}; state.reservation_snapshots = state.reservation_snapshots || {}; return state; } catch (e) { if (e && e.code === 'ENOENT') return { items: [], follow_snapshots: {}, reservation_snapshots: {}, last_check_at: 0 }; throw e; } };
   Account.prototype.saveNotifications = function (state) { var file = this.notificationFile(), temp = file + '.tmp'; fs.writeFileSync(temp, JSON.stringify(state), { mode: 384 }); fs.renameSync(temp, file); };
   Account.prototype.notifications = function () {
-    this.authed(); var self = this, old = this.readNotifications();
-    return Promise.all([this.follow({}), this.reservations({}), this.reservations({ mode: 'upcoming' })]).then(function (values) {
+    this.authed(); var self = this, old = this.readNotifications(), generation=this.generation, client=this.client;
+    return Promise.all([this.followAll(), this.reservations({}), this.reservations({ mode: 'upcoming' })]).then(function (values) {
+      if(self.generation!==generation||self.client!==client)throw fail('账号已切换，请重新读取',409,'ACCOUNT_CHANGED');
       var follows = {}, reservations = {}, now = Date.now(), items = old.items || [];
-      (values[0].items || []).forEach(function (row) { follows[row.series_id] = { title: row.title, episode_count: row.episode_count || 0, update_time: row.follow_update_time || 0 }; });
+      (values[0].items || []).forEach(function (row) { if(row.metadata_pending)return; follows[row.series_id] = { title: row.title, episode_count: row.episode_count || 0, update_time: row.follow_update_time || 0 }; });
       (values[1].items || []).concat(values[2].items || []).forEach(function (row) { if (row.reservation_id) reservations[row.reservation_id] = { title: row.title, series_id: row.series_id, upcoming: !!row.upcoming }; });
       if (old.last_check_at) {
         Object.keys(follows).forEach(function (id) { var before = old.follow_snapshots[id], current = follows[id]; if (before && (current.episode_count > before.episode_count || current.update_time > before.update_time)) items.push({ id: 'follow:' + id + ':' + current.episode_count + ':' + current.update_time, kind: 'follow_update', series_id: id, title: current.title, episode: current.episode_count, message: '《' + current.title + '》有新内容', created_at: now, read: false }); });

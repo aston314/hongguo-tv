@@ -95,11 +95,11 @@ test('successful follow changes update the open detail model and rerender its ac
   };
   let detailRefreshes = 0;
   const c = vm.createContext({
-    accountData: { logged_in: true },
+    accountData: { logged_in: true }, accountEpoch: 1,
     featuredItem: item,
     currentDetail,
     followState() { return 'ongoing'; },
-    fetchData: async () => ({}),
+    fetchData: async () => ({confirmed:true}),
     updateSavedButtons() {},
     updateDetailActions() { detailRefreshes++; },
     followPager: { loaded: true, reset() {} },
