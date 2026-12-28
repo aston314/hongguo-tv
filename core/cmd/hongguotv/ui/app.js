@@ -4033,7 +4033,7 @@
     var button = document.querySelector('.round-action[data-action="follow"]');
     if (!button) return;
     var active = followIsActive(featuredItem);
-    var ended = followState(featuredItem) === 'ended';
+    var ended = followState(featuredItem) === 'ended' && !active;
     var wasFocused = document.activeElement === button;
     // A completed drama has no future episodes to follow. Hide the action
     // entirely so it does not consume space or remain in the TV focus chain.
@@ -4150,17 +4150,21 @@
     if (!accountData || !accountData.logged_in) { showNotice(uiText('ui.loginSimple', '请先到“我的”登录红果账号')); return; }
     if (followState(item) === 'ended' && !followIsActive(item)) { showNotice(uiText('ui.followEnded', '这部剧已经完结，不能新增追更')); return; }
     var enabled = button.getAttribute('aria-pressed') !== 'true';
+    var owner = accountEpoch;
     button.disabled = true; button.setAttribute('aria-busy', 'true');
-    fetchData('/api/v1/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: item.series_id, enabled: enabled }) }).then(function () {
+    fetchData('/api/v1/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: item.series_id, enabled: enabled }) }).then(function (result) {
+      if (owner !== accountEpoch) return;
+      if (!result || result.confirmed !== true) throw new Error(uiText('ui.followUnconfirmed', '追更状态尚未确认，请稍后核对'));
+      item.following_update = enabled; item.followed = enabled;
       if (featuredItem && featuredItem.series_id === item.series_id) { featuredItem.following_update = enabled; featuredItem.followed = enabled; updateSavedButtons(); }
       if (currentDetail && currentDetail.series_id === item.series_id) {
         currentDetail.following_update = enabled;
-        currentDetail.followed = enabled;
+        currentDetail.followed = enabled; currentDetail.__followChanged = true;
         updateDetailActions();
       }
       followPager.loaded = false; if (pageMode() === 'follows' && followView === 'follow') followPager.reset({});
       showNotice(enabled ? uiText('ui.followAdded', '已加入追更') : uiText('ui.followRemoved', '已取消追更'));
-    }).catch(function (error) { showNotice(uiText('ui.followFailed', '追更操作未完成：{error}', { error: localizedError(error, 'common.operationFailed', '操作未完成，请重试。') })); }).then(function () { button.disabled = false; button.removeAttribute('aria-busy'); });
+    }).catch(function (error) { if (owner !== accountEpoch) return; showNotice(uiText('ui.followFailed', '追更操作未完成：{error}', { error: localizedError(error, 'common.operationFailed', '操作未完成，请重试。') })); }).then(function () { button.disabled = false; button.removeAttribute('aria-busy'); });
   }
   function libraryFinished(entry) {
     var total = Number(entry.drama && entry.drama.episode_count) || 0;
@@ -5185,8 +5189,9 @@
         document.getElementById('confirm-copy').textContent = uiText('content.followOnEndStateChanged', '追更未确认成功：播放或账号状态已变化，请重试。');
         return Promise.resolve(false);
       }
-      return fetchData('/api/v1/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: playback.item.series_id, enabled: true }) }).then(function () {
+      return fetchData('/api/v1/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: playback.item.series_id, enabled: true }) }).then(function (result) {
         if (epoch !== accountEpoch || generation !== confirmationGeneration) return false;
+        if (!result || result.confirmed !== true) throw new Error(uiText('ui.followUnconfirmed', '追更状态尚未确认，请稍后核对'));
         playback.item.following_update = true; playback.item.followed = true;
         if (featuredItem && featuredItem.series_id === playback.item.series_id) { featuredItem.following_update = true; featuredItem.followed = true; }
         if (currentDetail && currentDetail.series_id === playback.item.series_id) { currentDetail.following_update = true; currentDetail.followed = true; updateDetailActions(); }
@@ -7692,7 +7697,7 @@
     favorite.setAttribute('aria-label', uiText(saved ? 'ui.favorited' : 'ui.favorite', saved ? '已收藏' : '收藏'));
     favorite.querySelector('span').textContent = uiText(saved ? 'ui.favorited' : 'ui.favorite', saved ? '已收藏' : '收藏');
     var following = followIsActive(currentDetail);
-    var ended = followState(currentDetail) === 'ended';
+    var ended = followState(currentDetail) === 'ended' && !following;
     follow.classList.toggle('is-active', following);
     follow.classList.toggle('is-hidden', ended);
     follow.setAttribute('aria-pressed', String(following));
@@ -8128,7 +8133,7 @@
 
   function renderFollow(items, append) {
     if (!append) followGrid.innerHTML = '';
-    if (!followPager.items.length && !followPager.busy) {
+    if (!followPager.items.length && !followPager.hasMore()) {
       var logged = accountData && accountData.logged_in;
       renderRecordEmpty(followGrid, logged ? uiText('ui.followEmpty', '还没有追更中的短剧。') : uiText('ui.followLogin', '登录红果账号后查看追更。'), logged ? uiText('follow.description', '在详情页点“追更”，即可添加。') : '', 'bell');
       return;
@@ -8142,7 +8147,7 @@
       var watched = item.latest_watched_episode || (libraryEntry(item.series_id) || {}).episode || 0;
       var meta = document.createElement('span'); meta.textContent = watched ? uiText('ui.watchedEpisode', '已看第{episode}集', { episode: watched }) : item.episode_count ? uiText('content.episodeCount', '全{count}集', { count: item.episode_count }) : uiText('common.updating', '更新中');
       var status = document.createElement('span'); status.className = 'follow-card-status';
-    status.textContent = followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中');
+    status.textContent = item.follow_album_title ? uiText('ui.followAlbum', '合集：{title}', { title: contentText(item.follow_album_title) }) : followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中');
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(status); card.appendChild(dramaPoster(image, item)); card.appendChild(copy);
       card.addEventListener('click', function () { startPlayer(item, card); });
       card.addEventListener('focus', function () { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
@@ -9306,6 +9311,16 @@
       if (!detailModalOpen || generation !== detailGeneration) return;
       currentDetail = Object.assign({}, item, detail);
       renderDetail(currentDetail);
+      if (accountData && accountData.logged_in) {
+        var followOwner = accountEpoch, followItem = currentDetail;
+        fetchData('/api/v1/follow?series_id=' + encodeURIComponent(item.series_id)).then(function (state) {
+          if (!state || state.known !== true || followOwner !== accountEpoch || generation !== detailGeneration || currentDetail !== followItem || !detailModalOpen) return;
+          // Do not overwrite a confirmed click that occurred while the read was pending.
+          if (followItem.__followChanged) return;
+          followItem.followed = state.following_update === true; followItem.following_update = followItem.followed;
+          updateDetailActions();
+        }).catch(function () {});
+      }
       if (detailTab === 'reviews' || detailTab === 'related') renderDetailSocial(detailTab);
       focusLoadedDetailEpisode();
     }).catch(function (error) {

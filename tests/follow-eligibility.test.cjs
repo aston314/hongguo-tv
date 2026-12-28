@@ -31,7 +31,7 @@ test('follow state still records an existing completed-drama follow', () => {
   assert.equal(c.followIsActive({series_status: '1'}), false);
 });
 
-test('completed dramas hide the follow action even when already followed', () => {
+test('completed dramas hide new follows but allow existing follow removal', () => {
   const copy = {textContent: ''};
   const button = {
     disabled: false,
@@ -59,8 +59,9 @@ test('completed dramas hide the follow action even when already followed', () =>
 
   c.featuredItem = {series_status: '1', followed: true};
   c.updateFollowButton();
-  assert.equal(button.classList.hidden, true);
-  assert.equal(button['aria-hidden'], 'true');
+  assert.equal(button.classList.hidden, false);
+  assert.equal(button['aria-hidden'], 'false');
+  assert.equal(button['aria-pressed'],'true');
 });
 
 test('ongoing and unknown dramas keep the follow action visible', () => {

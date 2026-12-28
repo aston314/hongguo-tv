@@ -148,7 +148,7 @@ func notificationSignature(item Drama) string {
 func followSnapshotMap(items []Drama) map[string]notificationFollowSnapshot {
 	result := map[string]notificationFollowSnapshot{}
 	for _, item := range items {
-		if !validID(item.SeriesID) || item.SeriesID == "0" {
+		if !validID(item.SeriesID) || item.SeriesID == "0" || item.MetadataPending {
 			continue
 		}
 		if _, exists := result[item.SeriesID]; exists {
@@ -243,6 +243,9 @@ func (m *accountManager) refreshNotifications(ctx context.Context) (notification
 	if err != nil {
 		return notificationState{}, nil, err
 	}
+	if c.uid != uid {
+		return notificationState{}, nil, errAccountChanged
+	}
 	path := m.notificationPath(uid)
 	state, err := readNotificationState(path)
 	if err != nil {
@@ -263,7 +266,7 @@ func (m *accountManager) refreshNotifications(ctx context.Context) (notification
 		if !firstCheck {
 			for id, item := range current {
 				previous, exists := state.Follow[id]
-				if !exists || notificationSignature(Drama{EpisodeCount: item.EpisodeCount, FollowUpdateTime: item.FollowUpdateTime}) == notificationSignature(Drama{EpisodeCount: previous.EpisodeCount, FollowUpdateTime: previous.FollowUpdateTime}) {
+				if !exists || (item.EpisodeCount <= previous.EpisodeCount && item.FollowUpdateTime <= previous.FollowUpdateTime) {
 					continue
 				}
 				episode := item.EpisodeCount

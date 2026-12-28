@@ -42,7 +42,7 @@ function fixture({ loggedIn = true, status = 'ongoing', following = false, fail 
     followPager: { loaded: true },
     canContinuePlayback: value => value === playback, pageMode: () => 'player', isPlaybackPage: () => true,
     followState: value => value.series_status, followIsActive: value => !!value.followed,
-    fetchData: async (url, options) => { requests.push([url, JSON.parse(options.body)]); if (fail) throw new Error('network down'); return {}; },
+    fetchData: async (url, options) => { requests.push([url, JSON.parse(options.body)]); if (fail) throw new Error('network down'); return {confirmed:true}; },
     updateDetailActions() {}, showNotice: value => notices.push(value),
     localizedError: error => error.message, uiText, goFocus() {}
   });

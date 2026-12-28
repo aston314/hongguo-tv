@@ -62,6 +62,8 @@ type Drama struct {
 	MetadataPending      bool      `json:"metadata_pending,omitempty"`
 	ContentType          string    `json:"content_type,omitempty"`
 	VideoCategoryType    string    `json:"video_category_type,omitempty"`
+	FollowAlbumID        string    `json:"follow_album_id,omitempty"`
+	FollowAlbumTitle     string    `json:"follow_album_title,omitempty"`
 	FollowingUpdate      bool      `json:"following_update,omitempty"`
 	Followed             bool      `json:"followed,omitempty"`
 	FollowCount          int64     `json:"follow_count,omitempty"`

@@ -1238,6 +1238,8 @@
     'ui.episodeLiked': '已点赞第{episode}集',
     'ui.loginSimple': '请先到“我的”登录红果账号',
     'ui.followEnded': '这部剧已经完结，不能新增追更',
+    'ui.followUnconfirmed': '追更状态尚未确认，请稍后核对',
+    'ui.followAlbum': '合集：{title}',
     'ui.followAdded': '已加入追更',
     'ui.followRemoved': '已取消追更',
     'ui.followFailed': '追更操作未完成：{error}',

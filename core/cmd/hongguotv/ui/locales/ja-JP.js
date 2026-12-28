@@ -1235,6 +1235,8 @@
   "ui.episodeLiked": "第{episode}話にいいねしました",
   "ui.loginSimple": "まずマイページでHongguoアカウントにログインしてください",
   "ui.followEnded": "この作品は完結しているため、新しくフォローできません",
+  "ui.followUnconfirmed": "フォロー状態を確認できません。しばらくしてから確認してください",
+  "ui.followAlbum": "シリーズ合集：{title}",
   "ui.followAdded": "フォローに追加しました",
   "ui.followRemoved": "フォローを解除しました",
   "ui.followFailed": "フォロー操作に失敗しました：{error}",

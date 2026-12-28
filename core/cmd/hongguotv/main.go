@@ -384,6 +384,19 @@ func (s *server) follow(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, err.Error())
 			return
 		}
+		if id := q.Get("series_id"); id != "" {
+			if !validID(id) {
+				writeError(w, http.StatusBadRequest, "追更项目无效")
+				return
+			}
+			value, known := client.followMembership(r.Context(), id)
+			if !s.accounts.sameGeneration(generation) {
+				writeError(w, http.StatusConflict, errAccountChanged.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"known": known, "following_update": value}})
+			return
+		}
 		result, err := client.FollowUpdates(r.Context(), q)
 		if !s.accounts.sameGeneration(generation) {
 			writeError(w, http.StatusConflict, errAccountChanged.Error())
@@ -408,21 +421,19 @@ func (s *server) follow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "追更参数无效")
 		return
 	}
-	client, generation, err := s.accounts.listClient(true)
+	err := s.accounts.changeFollow(r.Context(), body.SeriesID, *body.Enabled)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, err.Error())
+		status := http.StatusBadGateway
+		if errors.Is(err, errListLogin) {
+			status = http.StatusUnauthorized
+		}
+		if errors.Is(err, errAccountChanged) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
 		return
 	}
-	err = client.SetFollowUpdate(r.Context(), body.SeriesID, *body.Enabled)
-	if !s.accounts.sameGeneration(generation) {
-		writeError(w, http.StatusConflict, errAccountChanged.Error())
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "following_update": *body.Enabled})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "following_update": *body.Enabled, "confirmed": true})
 }
 
 func (s *server) playInfo(w http.ResponseWriter, r *http.Request) {

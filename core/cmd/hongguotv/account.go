@@ -65,6 +65,7 @@ type accountManager struct {
 	mu               sync.Mutex
 	deviceMu         sync.Mutex
 	likeMu           sync.Mutex
+	followMu         sync.Mutex
 	likeRevision     uint64
 	dir              string
 	disk             accountDisk

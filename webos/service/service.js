@@ -256,8 +256,9 @@
         return account.reservations(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
       }
       if (pathName === '/api/v1/follow') {
+        if ((req.method === 'GET' || req.method === 'HEAD') && q.series_id && typeof account.followMembership === 'function') return account.followMembership(String(q.series_id)).then(function (value) { data(req, res, {known:typeof value==='boolean',following_update:value===true}); }, function (error) { failure(req,res,error); });
         if (req.method === 'GET' || req.method === 'HEAD') return account.follow(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
-        return bodyJSON(req, 4096).then(function (body) { return account.setFollow(String(body.series_id || ''), body.enabled === true); }).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
+        return bodyJSON(req, 4096).then(function (body) { if(typeof body.enabled !== 'boolean') throw new Error('追更参数无效'); return account.setFollow(String(body.series_id || ''), body.enabled); }).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
       }
       if (pathName === '/api/v1/reservation') {
         if (req.method !== 'POST') return failure(req, res, new Error('method not allowed'));
