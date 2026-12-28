@@ -370,9 +370,10 @@ async function run() {
     assert.strictEqual(secondEpisodeStats.comments, 8, 'comments are selected by the requested VID');
     assert.strictEqual(secondEpisodeStats.favorites, 19, 'series favorites are shared by episodes');
 
-    var fullToken = crypto.createHash('sha256').update(seriesID + ':4234567890123456789').digest('hex').slice(0, 24);
+    var fullToken = crypto.createHash('sha256').update(seriesID + ':4234567890123456789:auto1080').digest('hex').slice(0, 24);
     var rangeToken = crypto.createHash('sha256').update(fullToken + ':range').digest('hex').slice(0, 24);
     assert.notStrictEqual(rangeToken, fullToken, 'Range and full playback use independent local media tokens');
+    assert.notStrictEqual(fullToken, crypto.createHash('sha256').update(seriesID + ':4234567890123456789').digest('hex').slice(0,24), '1080P auto must not reuse the previous 720P auto cache');
     var registrationsBeforeFailure = deviceRegisterRequests;
     deviceRegisterFailures = 1;
     var registrationFailure = await provider.inspectVideoModel('1234567890123456788');
@@ -390,7 +391,7 @@ async function run() {
     assert.strictEqual(rangeFallback.mode, 'full');
     assert(rangeFallback.range_fallback, 'foreground Range preparation reports its full-file fallback');
     assert.strictEqual(mediaDownloadRequests, downloadsBeforePrefetch + 1, 'foreground Range failure falls back to one full download');
-    var fallbackToken = crypto.createHash('sha256').update(seriesID + ':5234567890123456789').digest('hex').slice(0, 24);
+    var fallbackToken = crypto.createHash('sha256').update(seriesID + ':5234567890123456789:auto1080').digest('hex').slice(0, 24);
     assert.strictEqual(rangeFallback.path, '/minireel-proxy/media/' + fallbackToken + '.mp4', 'foreground fallback uses the standard full-file URL');
     assert.strictEqual(videoModelRequests, 2, 'foreground preparation performs a fresh source resolution');
     assert.strictEqual(rangeFallback.preparation_timing.media_mode, 'full');
@@ -481,7 +482,7 @@ async function run() {
     };
     try {
       await assert.rejects(provider.prepare(seriesID, '6234567890123456789', '', true, 'full', false), function (error) { return error.status === 507 && error.code === 'MEDIA_CACHE_FULL'; });
-      var failedToken = crypto.createHash('sha256').update(seriesID + ':6234567890123456789').digest('hex').slice(0, 24);
+      var failedToken = crypto.createHash('sha256').update(seriesID + ':6234567890123456789:auto1080').digest('hex').slice(0, 24);
       assert(!fs.existsSync(path.join(dataRoot, failedToken)), 'disk-full cleanup removes only the failed download');
       assert(fs.existsSync(path.join(dataRoot, fallbackToken, fallbackToken + '.mp4')), 'disk-full failure preserves ready media');
     } finally { rangeMedia.downloadFile = diskDownload; }
