@@ -57,7 +57,7 @@ public class PlaybackCodecPolicyTest {
                         ? Arrays.asList("google", "vendor.1", "vendor.2")
                         : Arrays.asList("vendor.1", "vendor.2", "google");
                 assertEquals(expected, PlaybackCodecPolicy.decoderOrder(mime, sdk, false, hw, sw));
-                if (!"video/hevc".equals(mime) || sdk < 24 || sdk > 28)
+                if (!"video/hevc".equals(mime) || sdk < 24)
                     assertEquals(expected, PlaybackCodecPolicy.decoderOrder(mime, sdk, true, hw, sw));
             }
         }
@@ -72,5 +72,27 @@ public class PlaybackCodecPolicyTest {
                 Collections.emptyList(), Collections.emptyList()).isEmpty());
         assertFalse(PlaybackCodecPolicy.shouldRetryHevcSoftwareFallback(true, false, false, true));
         assertTrue(PlaybackCodecPolicy.shouldRetryHevcSoftwareFallback(true, false, false, false));
+    }
+    @Test public void automaticHardwareAttemptOnlyForModernStandardNormalMode() {
+        assertTrue(PlaybackCodecPolicy.automaticHardwareFirst("standard", 29, false));
+        assertTrue(PlaybackCodecPolicy.automaticHardwareFirst("standard", 30, false));
+        assertFalse(PlaybackCodecPolicy.automaticHardwareFirst("standard", 28, false));
+        assertFalse(PlaybackCodecPolicy.automaticHardwareFirst("standard", 30, true));
+        assertFalse(PlaybackCodecPolicy.automaticHardwareFirst("android5", 30, false));
+        assertFalse(PlaybackCodecPolicy.automaticHardwareFirst("mpv", 30, false));
+        assertEquals(Arrays.asList("nvidia"), PlaybackCodecPolicy.decoderOrder("video/hevc", 30, true,
+                Arrays.asList("nvidia"), Arrays.asList("google")));
+        assertEquals(Arrays.asList("google"), PlaybackCodecPolicy.decoderOrder("video/hevc", 30, true,
+                Collections.emptyList(), Arrays.asList("google")));
+    }
+
+    @Test public void modernHevcNeedsActualFailureAndNeverRetriesAfterFrameOrSoftware() {
+        assertTrue(PlaybackCodecPolicy.shouldRetryModernHevc(true,true,false,false,false,true));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(true,true,false,false,false,false));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(false,true,false,false,false,true));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(true,false,false,false,false,true));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(true,true,true,false,false,true));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(true,true,false,true,false,true));
+        assertFalse(PlaybackCodecPolicy.shouldRetryModernHevc(true,true,false,false,true,true));
     }
 }

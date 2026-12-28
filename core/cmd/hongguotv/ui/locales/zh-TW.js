@@ -946,6 +946,8 @@
   "diagnostic.droppedFrames": "MPV 掉幀",
   "diagnostic.decodeRender": "解碼 {decode} · 渲染 {render}",
 
+  "diagnostic.mpvScaling": "MPV GPU 縮放（放大 / 縮小）",
+  "diagnostic.mpvColor": "MPV 色彩（矩陣 / 範圍 / 原色 / 傳遞）",
   "diagnostic.mpvPixelFormats": "MPV 片源 / 像素格式",
   "diagnostic.mpvPixelFormatsValue": "{codec} · 容器 {fps} fps · 解碼 {decode} → 輸出 {output}",
   "diagnostic.mpvDimensions": "MPV 解碼 / 顯示尺寸",

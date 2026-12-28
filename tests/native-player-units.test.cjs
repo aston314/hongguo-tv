@@ -411,14 +411,16 @@ test('manual Media3 failures keep the user preference, resume HTML5 once, and re
 test('same-series manual Media3 switches preserve the player only when app.js explicitly requests it', async () => {
   const f=fixture('webview_media3',{playbackMode:'media3'}),video=f.document.getElementById('hero-video');
   const adapter=f.context.window.HongguoNativePlaybackAdapter;
-  video.src='/media/episode-1.mp4';video.setSourceCodec('hvc1.1.6.L186');await video.play();
+  video.src='/media/episode-1.mp4';video.setSourceCodec('hvc1.1.6.L186',1924,1080);await video.play();
   assert.equal(f.bridge.lastPayload.video_codec,'hvc1.1.6.L186');
+  assert.equal(f.bridge.lastPayload.video_width,1924);assert.equal(f.bridge.lastPayload.video_height,1080);
   const begins=f.bridge.begins;
   assert.equal(adapter.preservePlayerForNextSource(),true);
   video.src='/media/episode-2.mp4';video.load();await video.play();
   assert.equal(f.bridge.preservedBegins,1,'the source is retained once when the new media item is loaded');
   assert.equal(f.bridge.begins,begins,'the retained player is not released at the transition boundary');
   assert.equal(f.bridge.plays,2);
+  assert.equal(f.bridge.lastPayload.video_width,0);assert.equal(f.bridge.lastPayload.video_height,0);
   video.src='';
   assert.ok(f.bridge.stops>0,'an explicit source clear still releases the native route');
 });

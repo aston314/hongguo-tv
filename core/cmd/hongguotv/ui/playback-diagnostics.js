@@ -107,7 +107,8 @@
       return advice('localMedia', 'attention', ['retryAction', reportAction], [tr('diagnostic.guide.localEvidence', { status: core.media_http_status })]);
     if (native.error_kind === 'decoder' || mediaError === 3 || mediaError === 4 ||
         (native.track_support && native.track_support.indexOf('FORMAT_UNSUPPORTED') === 0 || native.track_support === 'FORMAT_EXCEEDS_CAPABILITIES') &&
-        !(native.state === 'playing' && (native.first_frame || native.output_ready))) {
+        !(native.state === 'playing' && (native.first_frame || native.output_ready)) &&
+        !(native.hevc_auto_hardware_first && native.track_support === 'FORMAT_EXCEEDS_CAPABILITIES' && native.first_frame)) {
       var actions = ['qualityAction', reportAction];
       if (native.engine === 'mpv' && native.mode !== 'mpv_software' && native.mode !== 'software' && native.hwdec_current !== 'no') actions = ['softwareAction', reportAction];
       return advice('decode', 'attention', actions, [tr('diagnostic.guide.decodeEvidence')]);
@@ -143,7 +144,7 @@
     else if (preparationCode) summary = tr('diagnostic.prepareFailed');
     else if (native.error_kind === 'decoder') summary = tr('diagnostic.decoderFailure', { player: playerName, codec: native.video_mime === 'video/hevc' ? ' HEVC ' : '' });
     else if (native.track_support === 'FORMAT_UNSUPPORTED_SUBTYPE' || native.track_support === 'FORMAT_UNSUPPORTED_TYPE') summary = tr('diagnostic.unsupportedTrack');
-    else if (native.track_support === 'FORMAT_EXCEEDS_CAPABILITIES') summary = tr('diagnostic.exceedsCapabilities');
+    else if (native.track_support === 'FORMAT_EXCEEDS_CAPABILITIES' && !(native.hevc_auto_hardware_first && native.first_frame)) summary = tr('diagnostic.exceedsCapabilities');
     else if (native.error_kind === 'network') summary = playerName + ' ' + tr('diagnostic.readVideoFailed');
     else if (video.error) summary = errorNames[video.error] ? tr(errorNames[video.error]) : tr('diagnostic.playerError');
     else if (flags.failed) summary = tr('diagnostic.prepareFailed');
@@ -194,7 +195,9 @@
     if (flags.rangeRequested || actualMode) add(tr('diagnostic.readMode'), (flags.rangeRequested ? tr('diagnostic.rangeMode') : tr('diagnostic.standardPlayback')) + (actualMode ? ' · ' + tr('diagnostic.currentSource', { source: text(actualMode, 12) }) : ''));
     if (flags.rangeFallback || core.media_range_fallback) add(tr('diagnostic.playbackFallback'), fallbackReason(flags.rangeFallback || core.media_range_fallback));
     if (native.state || native.surface || native.error_kind) {
-      if (typeof native.hevc_hardware_preferred === 'boolean') {
+      if (native.hevc_auto_hardware_first === true) {
+        add(tr('settings.hevcDecode'), tr('settings.hardwareDecodePriority'));
+      } else if (typeof native.hevc_hardware_preferred === 'boolean') {
         add(tr('settings.hevcDecode'), tr(native.hevc_hardware_preferred ? 'settings.hardwareDecodePriority' : 'settings.autoDecodeDefault'));
       }
       var nativeState = text(native.state, 24) || tr('diagnostic.unknown');
@@ -219,6 +222,12 @@
           decode: text(native.decode_pixel_format, 32) || tr('diagnostic.notObtained'),
           output: text(native.output_pixel_format, 32) || tr('diagnostic.notObtained')
         }));
+        if (native.gpu_scale || native.gpu_dscale) {
+          add(tr('diagnostic.mpvScaling'), (text(native.gpu_scale, 32) || tr('diagnostic.notObtained')) + ' / ' + (text(native.gpu_dscale, 32) || tr('diagnostic.notObtained')));
+        }
+        if (native.video_colormatrix || native.video_colorlevels || native.video_primaries || native.video_gamma) {
+          add(tr('diagnostic.mpvColor'), [native.video_colormatrix, native.video_colorlevels, native.video_primaries, native.video_gamma].map(function (value) { return text(value, 32) || tr('diagnostic.notObtained'); }).join(' · '));
+        }
         var audio = (text(native.audio_output, 20) || tr('diagnostic.outputUnavailable')) + (native.audio_codec ? ' · ' + text(native.audio_codec, 32) : '') + (native.audio_format ? ' · ' + text(native.audio_format, 16) : '') + (native.audio_rate ? ' · ' + num(native.audio_rate) + ' Hz' : '') + (native.audio_channels ? ' · ' + tr('diagnostic.channels', { count: num(native.audio_channels) }) : '');
         if (typeof native.audio_delay_ms === 'number' && isFinite(native.audio_delay_ms)) audio += ' · ' + tr('diagnostic.mpvAudioDelay', { value: (native.audio_delay_ms > 0 ? '+' : '') + Math.round(native.audio_delay_ms) });
         add(tr('diagnostic.mpvAudio'), audio);

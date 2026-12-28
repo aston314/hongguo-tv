@@ -29,11 +29,22 @@ final class PlaybackCodecPolicy {
         // hardware decoder when no software implementation is advertised.
         return "video/hevc".equals(mime) && sdk >= 24 && sdk <= 28;
     }
+    static boolean automaticHardwareFirst(String variant, int sdk, boolean compatibility) {
+        // Preserve the proven legacy/compatibility decoder policy. Modern
+        // standard playback must give a vendor decoder a real first attempt.
+        return "standard".equals(variant) && sdk >= 29 && !compatibility;
+    }
+    static boolean shouldRetryModernHevc(boolean automatic, boolean selectedHevc,
+            boolean firstFrame, boolean alreadyTried, boolean softwareInitialized,
+            boolean actualFailure) {
+        return automatic && selectedHevc && !firstFrame && !alreadyTried
+                && !softwareInitialized && actualFailure;
+    }
     static boolean supportsHardwareHevcPreference(int sdk) { return sdk >= 24 && sdk <= 28; }
     static <T> List<T> decoderOrder(String mime, int sdk, boolean hardwareHevc,
             List<T> hardware, List<T> software) {
         List<T> choices = new ArrayList<>();
-        if (hardwareHevc && supportsHardwareHevcPreference(sdk)
+        if (hardwareHevc && sdk >= 24
                 && "video/hevc".equals(mime) && !hardware.isEmpty()) {
             // Media3 re-sorts by advertised format support after this selector.
             // Keep this explicit attempt on hardware even when a bogus level

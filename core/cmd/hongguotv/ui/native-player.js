@@ -20,7 +20,7 @@
   // Starting thresholds for device validation; tune from local diagnostics, not version assumptions.
   var FALLBACK_POLICY = { zeroProgressMs: 1800, firstFrameMs: 3000, preferenceTtlMs: 30 * 24 * 60 * 60 * 1000 };
   var PREFERENCE_KEY = 'hongguo.native-player.preference.v1';
-  var fixedNative = false, sourceCodec = '';
+  var fixedNative = false, sourceCodec = '', sourceWidth = 0, sourceHeight = 0;
   var preserveNativePlayerNextSource = false, preserveNativePlayerForLoad = false;
   var queuedSource = null, retiredQueuedSource = null;
   try { nativeEnabled = !!(bridge && bridge.isAvailable && bridge.isAvailable()); } catch (ignored) {}
@@ -301,7 +301,7 @@
     nativeDiagnosticId = diagnosticPage + '-' + loadId;
     var payload = JSON.stringify({ source: localSource(state.source), start_position: state.currentTime || 0,
       paused: false, speed: state.playbackRate || 1, video_codec: String(sourceCodec || '').slice(0, 256),
-      diagnostic_id: nativeDiagnosticId });
+      video_width: sourceWidth, video_height: sourceHeight, diagnostic_id: nativeDiagnosticId });
     try { nativeRequested = true; bridge.play(loadId, payload); } catch (error) { nativeRequested = false; dispatch('error', error); }
   }
   function beginNativeSource(id, preservePlayer) {
@@ -417,7 +417,7 @@
   }
   function resetToDomSource(next) {
     cancelQueuedSource();
-    sourceCodec = '';
+    sourceCodec = ''; sourceWidth = sourceHeight = 0;
     clearFallbackTimer();
     pendingDomResume = null;
     notifyPlaybackActive(false);
@@ -495,7 +495,10 @@
   }
 
   var proxy = {
-    setSourceCodec: function (value) { sourceCodec = typeof value === 'string' ? value.trim() : ''; },
+    setSourceCodec: function (value, width, height) {
+      sourceCodec = typeof value === 'string' ? value.trim() : '';
+      sourceWidth = Number(width) || 0; sourceHeight = Number(height) || 0;
+    },
     getAttribute: function (name) { return name === 'src' ? (state.source || null) : domVideo.getAttribute(name); },
     setAttribute: function (name, value) { if (name === 'src') proxy.src = value; else domVideo.setAttribute(name, value); },
     removeAttribute: function (name) { if (name === 'src') proxy.src = ''; else domVideo.removeAttribute(name); },
@@ -604,6 +607,7 @@
         nativeDiagnosticId = queued.diagnosticId;
         state.source = queued.data.path;
         sourceCodec = queued.data.video_codec || '';
+        sourceWidth = Number(queued.data.video_width) || 0; sourceHeight = Number(queued.data.video_height) || 0;
         state.currentTime = 0; state.startPosition = 0; state.duration = NaN;
         state.ended = false; state.seeking = false; state.seekPending = false; state.started = false;
         state.readyState = 1; state.videoWidth = 0; state.videoHeight = 0;

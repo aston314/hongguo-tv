@@ -947,6 +947,8 @@
   "diagnostic.droppedFrames": "MPV ドロップフレーム",
   "diagnostic.decodeRender": "デコード {decode} · レンダリング {render}",
 
+  "diagnostic.mpvScaling": "MPV GPU スケーリング（拡大 / 縮小）",
+  "diagnostic.mpvColor": "MPV 色彩（行列 / 範囲 / 原色 / 伝達）",
   "diagnostic.mpvPixelFormats": "MPV ソース / ピクセル形式",
   "diagnostic.mpvPixelFormatsValue": "{codec} · コンテナ {fps} fps · デコード {decode} → 出力 {output}",
   "diagnostic.mpvDimensions": "MPV デコード / 表示サイズ",

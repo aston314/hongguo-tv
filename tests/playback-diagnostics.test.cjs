@@ -13,12 +13,21 @@ test('MPV reports actual decoding separately from preference, including software
   assert.equal(unknown['MPV 掉帧'],'解码 未取得 · 渲染 未取得');assert.equal(unknown['MPV 音画差值'],'未取得');
   assert.equal(unknown['MPV 缓存时长'],undefined);
 });
+test('MPV diagnostics report only observed GPU scalers and color parameters',()=>{
+  const rows=native=>Object.fromEntries(diagnostics.report(snapshot({native:{engine:'mpv',state:'playing',...native}})).rows.map(x=>[x.label,x.value]));
+  const actual=rows({gpu_scale:'lanczos',gpu_dscale:'hermite',video_colormatrix:'bt.709',video_colorlevels:'limited',video_primaries:'bt.709',video_gamma:'bt.1886'});
+  assert.equal(actual['MPV GPU 缩放（放大 / 缩小）'],'lanczos / hermite');
+  assert.equal(actual['MPV 色彩（矩阵 / 范围 / 原色 / 传递）'],'bt.709 · limited · bt.709 · bt.1886');
+  assert.equal(rows({})['MPV GPU 缩放（放大 / 缩小）'],undefined);
+  assert.equal(rows({})['MPV 色彩（矩阵 / 范围 / 原色 / 传递）'],undefined);
+});
 function video(values={}) { return Object.assign({currentTime:8,duration:90,videoWidth:720,videoHeight:1280,readyState:4,networkState:1,paused:false,ended:false,seeking:false,muted:true,volume:1,buffered:{length:1,start:()=>0,end:()=>20},error:null},values); }
 function snapshot(values={}) { return Object.assign({video:diagnostics.readVideo(video()),flags:{preparing:true,audioHeld:true,source:true},episode:8,quality:'720P',userAgent:'Mozilla/5.0 Chrome/44.0.2403.119 HongguoTV-Android',capturedAt:'12:34:56',device:{app_version:'0.2.31',version_code:33,manufacturer:'TV maker',model:'TV-9',android_version:'9',sdk:28,process_bits:32},core:{version:'0.2.31-aabbccddeeff00112233445566778899aabbccdd',arch:'arm'}},values); }
 test('standard diagnostics identify the active session HEVC preference separately from the actual decoder',()=>{
   function rows(native){return Object.fromEntries(diagnostics.report(snapshot({native:{state:'playing',surface:'SurfaceView',...native}})).rows.map(x=>[x.label,x.value]));}
   assert.equal(rows({hevc_hardware_preferred:true,video_decoder:'OMX.amlogic.hevc.decoder'})['HEVC 解码'],'硬件解码优先');
   assert.equal(rows({hevc_hardware_preferred:false,video_decoder:'OMX.google.hevc.decoder'})['HEVC 解码'],'自动（默认）');
+  assert.equal(rows({hevc_auto_hardware_first:true,video_decoder:'OMX.Nvidia.h265.decode'})['HEVC 解码'],'硬件解码优先');
   assert.equal(rows({video_decoder:'OMX.google.hevc.decoder'})['HEVC 解码'],undefined,'old snapshots must not invent a preference');
 });
 test('HTML5 reports its current result without old Media3 capability, decoder, or network warnings',()=>{
@@ -42,6 +51,10 @@ test('HTML5 reports its current result without old Media3 capability, decoder, o
   }
   const current=diagnostics.report(snapshot({native:{track_support:'FORMAT_EXCEEDS_CAPABILITIES'},playbackRoute:{active_path:'Media3'}}));
   assert.match(current.summary,/当前视频轨道超过设备/,'current native track warning remains visible');
+  const working=diagnostics.report(snapshot({flags:{source:true},native:{hevc_auto_hardware_first:true,state:'paused',first_frame:true,track_support:'FORMAT_EXCEEDS_CAPABILITIES'},playbackRoute:{active_path:'Media3'}}));
+  assert.doesNotMatch(working.summary,/当前视频轨道超过设备/);
+  assert.equal(working.guidance.category,'ready');
+  assert.ok(working.rows.some(row=>row.value.includes('FORMAT_EXCEEDS_CAPABILITIES')),'keep raw capability evidence');
 });
 test('captures a frozen media snapshot without requiring frame APIs on old WebViews',()=>{
   const v=video(); const s=diagnostics.readVideo(v);v.currentTime=40;v.muted=false;

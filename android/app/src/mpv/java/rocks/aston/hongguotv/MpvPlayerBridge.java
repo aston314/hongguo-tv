@@ -12,6 +12,7 @@ import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.app.AlertDialog;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONObject;
@@ -30,6 +31,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     // serialized onto the main thread.
     private volatile Session session;
     private MPVLib player;
+    private boolean enhancedScaling;
     private volatile boolean inPlaceReplaceAvailable;
     private boolean playerSurfaceAttached;
     private boolean playerQuiescent = true;
@@ -336,8 +338,21 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 MpvDecodeMode.stored(decoderMode()), false));
             option(active, "keepaspect", "yes"); option(active, "panscan", "0");
             option(active, "video-align-x", "0"); option(active, "video-align-y", "0");
-            option(active, "scale", "bilinear"); option(active, "dscale", "bilinear");
-            option(active, "dither", "no"); option(active, "correct-downscaling", "no");
+            ActivityManager manager = (ActivityManager) web.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            enhancedScaling = MpvRenderQualityPolicy.enhanced(android.os.Build.VERSION.SDK_INT,
+                    manager == null || manager.isLowRamDevice());
+            // A build/GPU that rejects a quality option must still be able to play.
+            try {
+                option(active, "scale", MpvRenderQualityPolicy.upscale(enhancedScaling));
+                option(active, "dscale", MpvRenderQualityPolicy.downscale(enhancedScaling));
+                option(active, "correct-downscaling", MpvRenderQualityPolicy.correctDownscaling(enhancedScaling));
+            } catch (IllegalStateException rejectedQuality) {
+                if (!enhancedScaling) throw rejectedQuality;
+                enhancedScaling = false;
+                option(active, "scale", "bilinear"); option(active, "dscale", "bilinear");
+                option(active, "correct-downscaling", "no");
+            }
+            option(active, "dither", "no");
             option(active, "linear-downscaling", "no"); option(active, "sigmoid-upscaling", "no");
             // Keep 48 kHz output without applying a device-specific timing offset globally.
             option(active, "ao", "audiotrack,opensles"); option(active, "audiotrack-pcm-float", "no");
@@ -862,6 +877,11 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 fields.put("video_decoder", target.decoder).put("hwdec_current", property(player, "hwdec-current"));
                 fields.put("decode_pixel_format", property(player, "video-dec-params/pixelformat"))
                     .put("output_pixel_format", property(player, "video-params/pixelformat"));
+                fields.put("gpu_scale",property(player,"scale")).put("gpu_dscale",property(player,"dscale"))
+                    .put("video_colormatrix",property(player,"video-params/colormatrix"))
+                    .put("video_colorlevels",property(player,"video-params/colorlevels"))
+                    .put("video_primaries",property(player,"video-params/primaries"))
+                    .put("video_gamma",property(player,"video-params/gamma"));
                 Double fps = player.getPropertyDouble("container-fps");
                 if (fps != null && finite(fps) && fps > 0) fields.put("source_fps", fps);
                 Integer codedWidth = player.getPropertyInt("video-dec-params/w"), codedHeight = player.getPropertyInt("video-dec-params/h");
