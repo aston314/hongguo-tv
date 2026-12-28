@@ -45,7 +45,7 @@ func (a *desktopApp) startup(ctx context.Context) {
 	go a.updater.automatic()
 }
 func (a *desktopApp) shutdown(ctx context.Context) {
-	desktopSetPlaybackAwake(false)
+	desktopStopPlaybackAwake()
 	a.updater.close()
 	a.core.stop()
 }
@@ -104,7 +104,7 @@ func (a *desktopApp) OpenUpdateFolder() {
 
 func (a *desktopApp) FinishExit() {
 	if !a.exitConfirmed.Swap(true) {
-		desktopSetPlaybackAwake(false)
+		desktopStopPlaybackAwake()
 		a.mini.save(runtimeMiniWindow{a.ctx})
 		wruntime.Quit(a.ctx)
 	}
@@ -150,7 +150,9 @@ func main() {
 		log.Fatal(err)
 	}
 	app := &desktopApp{core: newCoreHost(), updater: newDesktopUpdater(code, dataDir, downloads, desktopPlatform())}
+	desktopStartPlaybackAwake()
 	err = wails.Run(desktopOptions(app, dataDir))
+	desktopStopPlaybackAwake()
 	if err != nil {
 		app.core.stop()
 		log.Fatal(err)
