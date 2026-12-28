@@ -1124,7 +1124,7 @@
     'ui.episodePlaybackFailed': '这集未能正常播放',
     'ui.firstRecommendation': '已经是第一条推荐',
     'ui.recommendationRetry': '推荐加载失败，请再按向下重试',
-    'ui.allRecommendations': '已浏览全部推荐',
+    'ui.allRecommendations': '暂无新的推荐，可稍后换一批',
     'ui.cannotPlayEpisode': '暂时无法播放这集',
     'ui.playbackInfoUnavailable': '播放信息暂时获取失败，请稍后重试',
     'ui.noCompatibleSource': '本集暂时没有兼容片源，请稍后重试',

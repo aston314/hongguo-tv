@@ -1612,7 +1612,7 @@
     'ui.rangePreparing': 'セグメント読み込みに失敗しました。完全ファイルを準備中です',
     'ui.rangeFallback': 'セグメント読み込みに失敗したため、完全ファイル再生に切り替えました',
     'ui.recommendationRetry': 'おすすめを読み込めませんでした。下に移動して再試行してください',
-    'ui.allRecommendations': 'おすすめをすべて表示しました',
+    'ui.allRecommendations': '新しいおすすめはありません。後でもう一度お試しください',
     'ui.cannotPlayEpisode': 'この話は現在再生できません',
     'ui.noRecommendations': 'おすすめコンテンツはありません',
     'ui.readingCurrentEpisode': '現在の話数を読み込み中…',

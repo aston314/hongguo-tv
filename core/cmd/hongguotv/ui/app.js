@@ -700,7 +700,13 @@
         render(items, append, p);
       },
       metadata: metadata,
-      cursor: endpoint === '/api/v1/lists/calendar' ? calendarCursor : endpoint === '/api/v1/lists/recommend' ? function (data, old) { return { offset: Number(data.next_offset) || 0, session_id: data.session_id || old.session_id || '', feed_cell: data.feed_cell || old.feed_cell || '', feed_plan: data.feed_plan || old.feed_plan || '' }; } : endpoint === '/api/v1/follow' ? function (data) { return data.next_cursor ? { cursor: data.next_cursor } : {}; } : null,
+      recentScope: endpoint === '/api/v1/lists/recommend' ? function(params) {
+        if (!accountStatusInitialized || String(params.channel) === '45') return null;
+        var owner = accountData && accountData.logged_in && accountData.profile && accountData.profile.uid;
+        if (accountData && accountData.logged_in && !owner) return null;
+        return (owner ? 'account:' + String(owner) : 'guest') + ':' + String(params.channel || '16');
+      } : null,
+      cursor: endpoint === '/api/v1/lists/calendar' ? calendarCursor : endpoint === '/api/v1/lists/recommend' ? function (data, old) { return { offset: Number(data.next_offset) || 0, session_id: data.session_id || old.session_id || '', feed_cell: data.feed_cell || old.feed_cell || '', feed_plan: data.feed_plan || old.feed_plan || '', feed_mode: data.feed_mode || old.feed_mode || '', feed_version: data.feed_version || old.feed_version || '' }; } : endpoint === '/api/v1/follow' ? function (data) { return data.next_cursor ? { cursor: data.next_cursor } : {}; } : null,
       prefetchPages: prefetchPages,
       status: function (p) { listStatus(p, id); },
       after: queueTailCheck
@@ -738,7 +744,7 @@
   var libraryPager = createListPager('', document.getElementById('library-grid'), '.library-card', 'library-pagination', function () { renderLibrary(true); });
   var feedPager = createListPager('/api/v1/lists/recommend', null, '.hero-feed-focus', '', function (items, append) {
     if (!append) renderFeed(items);
-    else if (feedIndex < 0 && items.length) renderFeed(items);
+    else if (feedIndex < 0) renderFeed(items);
     else { feedItems = feedItems.concat(items); updateFeedCounter(); syncHomeChannel(feedItems); }
   }, null, 1);
   var discussionPager = HongguoPagination.create({
@@ -4372,6 +4378,7 @@
       notificationPopupQueue = [];
       if (typeof notificationHidePopup === 'function') notificationHidePopup();
       recommendationSession = null;
+      if (feedPager.clearSavedCursors) feedPager.clearSavedCursors();
       if (engagement) engagement.resetAccount();
       episodePrefetch.cancel();
       var interruptedPlayback = playbackInfoRequest || playbackPrefetchHandoff || activePlayback && document.getElementById('hero').classList.contains('is-preparing-video');
@@ -6498,7 +6505,7 @@
       if (feedPager.error) { showNotice(uiText('ui.recommendationRetry', '推荐加载失败，请再按向下重试')); }
       if (feedPager.hasMore() || feedPager.error) {
         feedPager.load(!!feedPager.error).then(function () { if (pageMode() === 'recommend' && feedPager.generation === pendingGeneration && feedIndex === pendingIndex && index < feedItems.length) playFeedItem(index, undefined, undefined, null, null, null, orientationContext); });
-      } else showNotice(uiText('ui.allRecommendations', '已浏览全部推荐'));
+      } else showNotice(uiText('ui.allRecommendations', '暂无新的推荐，可稍后换一批'));
       return;
     }
     if (index >= feedItems.length) return;

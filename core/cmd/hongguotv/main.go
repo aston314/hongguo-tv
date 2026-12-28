@@ -38,6 +38,7 @@ type server struct {
 	numberInputs         *numberInputManager
 	phoneSearches        *phoneSearchManager
 	searchHistoryStore   *searchHistoryStore
+	recommendationRecent *recommendationRecentStore
 	searchDiscoveryCache searchDiscoveryCache
 	announcementsService *announcementService
 }
@@ -93,6 +94,7 @@ func main() {
 	}()
 	s.repair.check()
 	s.watchStatisticsStore = &watchStatisticsStore{dir: *dataDir}
+	s.recommendationRecent = newRecommendationRecentStore(*dataDir)
 	if err := initPlaybackCustomDevice(filepath.Join(*dataDir, "playback-custom-device.json")); err != nil {
 		log.Printf("prepare custom playback device: %v", err)
 	}

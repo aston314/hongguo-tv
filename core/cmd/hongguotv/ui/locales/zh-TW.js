@@ -1121,7 +1121,7 @@
   "ui.episodePlaybackFailed": "這集未能正常播放",
   "ui.firstRecommendation": "已經是第一條推薦",
   "ui.recommendationRetry": "推薦加載失敗，請再按向下重試",
-  "ui.allRecommendations": "已瀏覽全部推薦",
+  "ui.allRecommendations": "暫無新的推薦，可稍後換一批",
   "ui.cannotPlayEpisode": "暫時無法播放這集",
   "ui.playbackInfoUnavailable": "暫時無法取得播放資訊，請稍後重試",
   "ui.noCompatibleSource": "本集暫時沒有相容片源，請稍後重試",

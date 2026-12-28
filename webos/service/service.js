@@ -236,7 +236,7 @@
       }
       if (pathName === '/api/v1/lists/recommend') {
         if (String(q.channel || '16') === '45') return account.recommend(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
-        return provider.recommend(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
+        return provider.recommend(q, typeof account.recommendationRead === 'function' ? account.recommendationRead.bind(account) : null, typeof account.recommendationOwner === 'function' ? account.recommendationOwner() : null).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });
       }
       if (pathName === '/api/v1/lists/new') {
         return provider.newSeries(q).then(function (result) { data(req, res, result); }, function (error) { failure(req, res, error); });

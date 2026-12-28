@@ -194,10 +194,10 @@
   function passportForm(phone) { return { mobile: formPhone(phone), account_sdk_source: 'app', passport_support_flow: 'captcha,verify', mix_mode: '1' }; }
   function encodeForm(values) { return querystring.stringify(values); }
   function Client(state, save, sendRequest) { this.s = state; this.save = save; this.sendRequest = sendRequest || requestBuffer; if (this.s.registered) { this.s.cookies = this.s.cookies || {}; this.s.cookies.install_id = this.s.install_id; } }
-  Client.prototype.request = function (pathname, method, values, body, international) {
+  Client.prototype.request = function (pathname, method, values, body, international, policy) {
     var self = this; return register(self.s, self.sendRequest, self.save).then(function () {
-      var q = appQuery(self.s); Object.keys(values || {}).forEach(function (k) { q[k] = String(values[k]); }); var raw = body ? Buffer.from(typeof body === 'string' ? body : stringifyExact(body)) : Buffer.alloc(0); var stamp = Date.now(); q._rticket = String(stamp); var foreign = !!international; var signed = foreign && sign.signInternational ? sign.signInternational(q, raw, stamp) : seriesDetailSign(pathname, method || 'GET', q, raw, stamp) || sign.sign(q, raw, stamp, self.s.device_id); var headers = Object.assign({}, signed.headers, { 'User-Agent': UA, Accept: 'application/json', 'Accept-Encoding': 'identity', 'X-XS-From-Web': '0', 'Sdk-Version': '2', 'Passport-Sdk-Version': pathname.indexOf('/passport/') === 0 ? '5051452' : '6031190', 'X-SS-DP': '8662', 'X-Tt-Store-Region': (self.s.cookies || {})['store-region'] || 'cn', 'X-Tt-Store-Region-Src': 'did' }); if (pathname.indexOf('/passport/') === 0) { headers['X-Vc-Bdturing-Sdk-Version'] = '4.0.3.cn'; headers.Lc = '101'; } if (self.s.token) headers['X-Tt-Token'] = self.s.token; var cookies = self.s.cookies || {}; headers.Cookie = Object.keys(cookies).map(function (k) { return k + '=' + cookies[k]; }).join('; '); if (raw.length) { headers['Content-Type'] = body && typeof body === 'string' ? 'application/x-www-form-urlencoded; charset=UTF-8' : 'application/json; charset=utf-8'; headers['Content-Length'] = raw.length; }
-      return self.sendRequest(API_BASE + pathname + '?' + signed.query, method || 'GET', headers, raw, 4 * 1024 * 1024).then(function (response) { var p = parseJSON(response); updateCookies(self.s.cookies, response.headers); if (response.headers && response.headers['x-tt-token']) self.s.token = response.headers['x-tt-token']; self.save(); return p; });
+      var q = appQuery(self.s); Object.keys(values || {}).forEach(function (k) { q[k] = String(values[k]); }); var raw = body ? Buffer.from(typeof body === 'string' ? body : stringifyExact(body)) : Buffer.alloc(0); var stamp = Date.now(); q._rticket = String(stamp); var foreign = !!international; var signed = foreign && sign.signInternational ? sign.signInternational(q, raw, stamp) : seriesDetailSign(pathname, method || 'GET', q, raw, stamp) || sign.sign(q, raw, stamp, self.s.device_id, policy && policy.signatureVersion); var headers = Object.assign({}, signed.headers, { 'User-Agent': policy && policy.signatureVersion === '7.4.3.32' ? UA.replace('/73532 ', '/74332 ') : UA, Accept: 'application/json', 'Accept-Encoding': 'identity', 'X-XS-From-Web': '0', 'Sdk-Version': '2', 'Passport-Sdk-Version': pathname.indexOf('/passport/') === 0 ? '5051452' : '6031190', 'X-SS-DP': '8662', 'X-Tt-Store-Region': (self.s.cookies || {})['store-region'] || 'cn', 'X-Tt-Store-Region-Src': 'did' }); if (pathname.indexOf('/passport/') === 0) { headers['X-Vc-Bdturing-Sdk-Version'] = '4.0.3.cn'; headers.Lc = '101'; } if (self.s.token) headers['X-Tt-Token'] = self.s.token; var cookies = self.s.cookies || {}; headers.Cookie = Object.keys(cookies).map(function (k) { return k + '=' + cookies[k]; }).join('; '); if (raw.length) { headers['Content-Type'] = body && typeof body === 'string' ? 'application/x-www-form-urlencoded; charset=UTF-8' : 'application/json; charset=utf-8'; headers['Content-Length'] = raw.length; }
+      return self.sendRequest(API_BASE + pathname + '?' + signed.query, method || 'GET', headers, raw, policy && policy.signatureVersion === '7.4.3.32' ? 16 * 1024 * 1024 : 4 * 1024 * 1024).then(function (response) { var p = parseJSON(response); updateCookies(self.s.cookies, response.headers); if (response.headers && response.headers['x-tt-token']) self.s.token = response.headers['x-tt-token']; self.save(); return p; });
     });
   };
   Client.prototype.loginRequest = function (pathname, phone, form) { var p = splitPhone(phone); return this.request(pathname, 'POST', {}, encodeForm(form), p.code !== '+86'); };
@@ -399,6 +399,17 @@
   };
   Account.prototype.authed = function () { if (!this.state.profile) throw fail('请先登录', 401, 'ACCOUNT_REQUIRED'); return this.client; };
   Account.prototype.call = function (pathname, method, query, body) { var self = this, client = this.authed(); return client.request(pathname, method, query, body, false).then(function (p) { if (self.client !== client) throw fail('账号已切换，请重新打开页面', 409, 'ACCOUNT_CHANGED'); var code = str(p && p.code), nested = errorCode(p); if (code !== '0' || nested && nested !== '0') throw fail(safeDescription(p), 502, 'ACCOUNT_UPSTREAM'); return p; }); };
+  Account.prototype.recommendationOwner = function () { return this.state.profile ? "account:" + str(this.state.profile.uid) : "guest"; };
+  Account.prototype.recommendationRead = function (pathname, method, query, body, policy) {
+    var self = this, client = this.client, generation = this.generation;
+    if (['/reading/bookapi/bookmall/tab/v1/', '/reading/bookapi/bookmall/cell/change/v1/', '/reading/distribution/category/landpage/v/'].indexOf(pathname) < 0) return Promise.reject(fail('推荐接口无效', 400, 'ACCOUNT_RECOMMEND'));
+    return client.request(pathname, method, query, body, false, policy).then(function (payload) {
+      if (self.client !== client || self.generation !== generation) throw fail('账号已切换，请重新读取', 409, 'ACCOUNT_CHANGED');
+      var code = str(payload && payload.code);
+      if (code !== '0') throw fail('推荐请求失败（' + code + '）', 502, 'ACCOUNT_RECOMMEND');
+      return payload;
+    });
+  };
   Account.prototype.recommend = function (query) {
     query = query || {};
     var tab = str(query.channel || '45');
