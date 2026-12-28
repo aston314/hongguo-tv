@@ -5772,8 +5772,8 @@
     canvas.width = 0; canvas.height = 0;
   }
   // Defer the target artwork only for the exact prepared next episode.
-  // HTML5 owns a readable last-frame canvas; MPV uses the debug-device
-  // native eligibility snapshot and leaves its old Surface visible.
+  // Only HTML5 owns a readable last-frame canvas. MPV Surface replacement
+  // clears the previous output on real hardware, so keep its artwork cover.
   function clearPreparedTransitionHold(fallback) {
     var hero = document.getElementById('hero');
     if (!hero) return;
@@ -5786,10 +5786,10 @@
       }
     }
     hero.__preparedTransitionHold = null;
-    hero.classList.remove('is-prepared-transition-hold', 'is-prepared-mpv-hold');
+    hero.classList.remove('is-prepared-transition-hold');
   }
-  function beginPreparedTransitionHold(item, episode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame, adapter) {
-    if (typeof androidShell === 'undefined' || !androidShell || webosShell || !prefetchedEpisodeHint || !episodePrefetch.readyDataFor ||
+  function beginPreparedTransitionHold(item, episode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame) {
+    if (nativeAtSwitch || !capturedLastFrame || typeof androidShell === 'undefined' || !androidShell || webosShell || !prefetchedEpisodeHint || !episodePrefetch.readyDataFor ||
         prefetchedEpisodeHint.generation !== generation || prefetchedEpisodeHint.owner !== accountEpoch) return;
     var cached = episodePrefetch.peek();
     if (!cached || !cached.target || !cached.info || cached.info.generation !== sourceGeneration ||
@@ -5797,21 +5797,17 @@
         cached.target.vid !== playbackRequest.vid || cached.target.prefetch_mode !== 'full') return;
     var data = episodePrefetch.readyDataFor(cached.target);
     if (!data || !data.path || data.mode !== 'full') return;
-    var mpv = nativeAtSwitch && playbackEngineName() === 'mpv' && adapter &&
-        adapter.canPreviewPreparedHardwareReplace && adapter.canPreviewPreparedHardwareReplace(data);
-    if (!mpv && (nativeAtSwitch || !capturedLastFrame)) return;
     var hero = document.getElementById('hero');
-    var hold = { generation: generation, path: data.path, mpv: !!mpv, timer: null };
+    var hold = { generation: generation, path: data.path, timer: null };
     hero.__preparedTransitionHold = hold;
-    playbackRequest.preparedHold = mpv ? 'mpv' : 'html5';
+    playbackRequest.preparedHold = 'html5';
     hero.classList.add('is-prepared-transition-hold');
-    hero.classList.toggle('is-prepared-mpv-hold', !!mpv);
     // Slow/failed transitions immediately return to the normal decoded
     // artwork; neither route ever adds another player or another download.
     hold.timer = setTimeout(function () {
       if (hero.__preparedTransitionHold !== hold || generation !== feedGeneration) return;
       if (!activePlayback || !playbackVideoReady(activePlayback, activePlayback.presentation, document.getElementById('hero-video'))) clearPreparedTransitionHold(true);
-    }, mpv ? 500 : 800);
+    }, 800);
   }
   function clearEpisodeCover(playback) {
     if (playback && activePlayback && playback !== activePlayback) return;
@@ -6155,7 +6151,11 @@
       if ((typeof webosShell === 'undefined' || !webosShell) && !nativePlaybackActive() && hero.classList.contains('is-episode-transition') &&
           hero.classList.contains('is-episode-cover')) {
         presentation.revealing = true;
-        hero.classList.add('is-native-frame-revealing');
+        // With a prepared HTML5 hold, the previous-frame canvas is the sole
+        // visible cover. Fading it before the opaque transition parent is
+        // removed exposes a black frame (117 measured 117 ms). Keep it
+        // opaque through the paint delay; complete() removes both together.
+        if (!hero.__preparedTransitionHold) hero.classList.add('is-native-frame-revealing');
         presentation.revealTimer = setTimeout(complete, 100);
         return;
       }
@@ -6404,7 +6404,7 @@
     if (sameDrama && incomingVid) reusePrewarmedEpisodeCover({ series_id: item.series_id, vid: incomingVid });
     if (sameSeries && !(recovery && recovery.recoveryAttempts)) {
       beginPrefetchedEpisodeHint(item, incomingEpisode, generation, hintStartedAt, sourceGeneration);
-      if (keepRangeFrame) beginPreparedTransitionHold(item, incomingEpisode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame, nativeAdapter);
+      if (keepRangeFrame) beginPreparedTransitionHold(item, incomingEpisode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame);
     }
     setFeatured(Object.assign({}, item, { start_episode: incomingEpisode }), !incomingEpisode, transitionKind);
     updateSeriesRows();
@@ -10014,7 +10014,6 @@
     markPlaybackStarted(activePlayback);
   });
   media.addEventListener('play', function () { if (window.HongguoDesktopPlaybackAwake) window.HongguoDesktopPlaybackAwake(true); });
-  media.addEventListener('nativepreparedtransitionfallback', function () { clearPreparedTransitionHold(true); });
   media.addEventListener('nativeframe', function (event) {
     // Media3 can report a rendered frame before WebView's `playing` callback.
     // Reveal that real frame without treating the episode as started for

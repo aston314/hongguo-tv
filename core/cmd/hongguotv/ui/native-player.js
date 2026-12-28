@@ -636,7 +636,6 @@
         return;
       }
       if (name === 'buffering' || name === 'waiting') { state.readyState = 1; state.seeking = false; dispatch('waiting', detail); return; }
-      if (name === 'prepared-transition-fallback') { dispatch('nativepreparedtransitionfallback'); return; }
       if (name === 'outputstate') { dispatch('nativeoutputstate', { type: 'nativeoutputstate', coreIdle: detail.core_idle }); return; }
       if (name === 'frame') {
         state.readyState = 3; state.videoWidth = Number(detail.width) || 0; state.videoHeight = Number(detail.height) || 0;
@@ -777,11 +776,6 @@
     requestDiagnosticSample: function () {
       if (!isNative() || !state.source || !nativeDiagnosticId || !bridge.requestDiagnosticSample) return false;
       try { bridge.requestDiagnosticSample(nativeDiagnosticId); return true; } catch (ignoredSample) { return false; }
-    },
-    canPreviewPreparedHardwareReplace: function (data) {
-      if (!fixedNative || !nativeRequested || !nativeDiagnosticId || !data || !bridge.canPreviewPreparedHardwareReplace) return false;
-      try { return !!bridge.canPreviewPreparedHardwareReplace(nativeDiagnosticId, data.video_codec || '',
-        Number(data.video_width) || 0, Number(data.video_height) || 0); } catch (ignoredPreview) { return false; }
     },
     nativeDiagnostics: function () {
       if (!isNative() || !state.source || !nativeDiagnosticId) return {};

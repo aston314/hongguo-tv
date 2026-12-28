@@ -1162,24 +1162,3 @@ test('standard default is Media3, retains bounded HTML5 fallback and explicit HT
   assert.equal(states.at(-1).mode,'auto');
   assert.match(states.at(-1).message,/HTML5 优先/);
 });
-
-test('MPV prepared preview uses active diagnostic identity; stale fallback events and other players are isolated',()=>{
-  const f=fixture('mpv'),a=f.context.window.HongguoNativePlaybackAdapter;
-  const id=activateNative(f), received=[];
-  const data={video_codec:'hevc',video_width:1924,video_height:1080};
-  assert.equal(a.canPreviewPreparedHardwareReplace(data),false);
-  f.bridge.canPreviewPreparedHardwareReplace=(...args)=>{received.push(args);return true};
-  assert.equal(a.canPreviewPreparedHardwareReplace(data),true);
-  assert.match(received[0][0],new RegExp(id+'$'));
-  assert.deepEqual(received[0].slice(1),['hevc',1924,1080]);
-  let fallback=0;
-  f.document.getElementById('hero-video').addEventListener('nativepreparedtransitionfallback',()=>fallback++);
-  f.context.window.HongguoNativePlayback.event('stale','prepared-transition-fallback');
-  assert.equal(fallback,0);
-  f.context.window.HongguoNativePlayback.event(id,'prepared-transition-fallback');
-  assert.equal(fallback,1);
-  const standard=fixture('webview_media3',{defaultPlaybackMode:'media3'});
-  activateNative(standard);
-  standard.bridge.canPreviewPreparedHardwareReplace=()=>true;
-  assert.equal(standard.context.window.HongguoNativePlaybackAdapter.canPreviewPreparedHardwareReplace(data),false);
-});

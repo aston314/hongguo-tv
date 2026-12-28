@@ -168,7 +168,6 @@ html.desktop-shell .hero-media { -webkit-user-select: none; user-select: none; }
 .hero.is-native-frame-revealing .hero-episode-cover, .hero.is-native-frame-revealing .hero-last-frame { opacity: 0; }
 /* Exact prepared successor only: hidden artwork stays decoded for recovery. */
 .hero.is-preparing-video.is-prepared-transition-hold .hero-episode-cover { visibility: hidden; opacity: 0; }
-html.native-playback .hero.is-preparing-video.is-prepared-mpv-hold .hero-transition { background: transparent; }
 .hero-last-frame { position: absolute; z-index: 2; top: 50%; left: 50%; transform: translate(-50%, -50%); visibility: hidden; pointer-events: none; }
 .hero-last-frame.is-visible { visibility: inherit; }
 .is-cover-pending { opacity: 0 !important; }

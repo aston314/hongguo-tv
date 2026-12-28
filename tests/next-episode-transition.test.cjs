@@ -1159,7 +1159,6 @@ test('Android HTML5 exact full successor holds readable old frame, never the tar
   const f=fixture({engine:'range',platform:'android'});f.gate.resolve();await readyFullEpisode(f);readyPreview(f);
   f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
   assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),true);
-  assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
   assert.equal(f.canvas.classList.contains('is-visible'),true);
   assert.equal(f.hero.classList.contains('is-episode-cover'),true); // still decoded for fallback
   await settlePlayback(f);
@@ -1175,34 +1174,12 @@ test('HTML5 pending target, unreadable frame and webOS never defer cover',async(
     assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
   }
 });
-test('MPV preview only defers the artwork after exact prepared target and native eligibility; refusal restores immediately',async()=>{
-  for(const allowed of [true,false]){
-    const f=fixture({engine:'mpv',native:true,inPlace:false,platform:'android'});f.gate.resolve();
-    await readyFullEpisode(f);readyPreview(f);
-    f.c.window.HongguoNativePlaybackAdapter={canPreviewPreparedHardwareReplace(data){
-      assert.equal(data.path,'/media/complete.mp4');return allowed;
-    }};
-    f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
-    assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),allowed);
-    assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),allowed);
-    assert.equal(f.hero.classList.contains('is-episode-cover'),true);
-    if(allowed){
-      f.handlers.nativepreparedtransitionfallback();
-      assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
-      assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
-      assert.equal(f.hero.classList.contains('is-episode-cover'),true);
-    }
-  }
-});
-test('MPV prepared cover watchdog and superseded generation restore normal protection',async()=>{
+test('MPV keeps its decoded artwork during prepared native source replacement',async()=>{
   const f=fixture({engine:'mpv',native:true,inPlace:false,platform:'android'});f.gate.resolve();
   await readyFullEpisode(f);readyPreview(f);
-  f.c.window.HongguoNativePlaybackAdapter={canPreviewPreparedHardwareReplace:()=>true};
   f.video.src='/media/old.mp4';f.c.playFeedItem(0,2,0);
-  assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),true);
-  f.timers.find(x=>x.delay===500).fn();
   assert.equal(f.hero.classList.contains('is-prepared-transition-hold'),false);
   assert.equal(f.hero.classList.contains('is-episode-cover'),true);
-  f.c.clearEpisodeCover();
-  assert.equal(f.hero.classList.contains('is-prepared-mpv-hold'),false);
+  await settlePlayback(f);
+  assert.equal(f.hero.classList.contains('is-episode-cover'),true);
 });
