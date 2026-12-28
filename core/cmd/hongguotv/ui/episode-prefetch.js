@@ -10,6 +10,7 @@
     var maxAge = Math.max(0, Number(options.maxAgeMs) || 0);
     var fullMaxAge = Math.max(0, Number(options.fullMaxAgeMs) || 0);
     var allowRecoveredTransient5xx = options.allowRecoveredTransient5xx === true;
+    var fullFallbackAfterMissingEtagRetries = options.fullFallbackAfterMissingEtagRetries === true;
     var isRetryableError = options.isRetryableError || function (error) {
       return retryableError(error, allowRecoveredTransient5xx);
     };
@@ -66,12 +67,12 @@
         return;
       }
       cancel();
-      var candidate = { key: identity, info: info, target: null, attempts: 0, timing: { started_at: now(), ready_at: 0 },
+      var candidate = { key: identity, info: info, target: null, attempts: 0, missingStrongEtagFailures: 0, fullFallbackAttempted: false, timing: { started_at: now(), ready_at: 0 },
         request: typeof AbortController === 'function' ? new AbortController() : null };
       entry = candidate;
       run(candidate);
     }
-    function run(candidate) {
+    function run(candidate, allowFullOnMissingEtag) {
       if (candidate.state === 'ready' && options.onInvalidate)
         try { options.onInvalidate(candidate.info); } catch (ignoredInvalidate) {}
       candidate.state = 'pending';
@@ -89,7 +90,14 @@
             (target.mode || '') !== (info.mode || '') || strategyOf(target) !== strategyOf(info) || !sameValue(target.owner, info.owner) ||
             candidate.expectedVid && candidate.expectedVid !== target.vid) return null;
         candidate.target = target;
-        return options.prepare(target, candidate.request && candidate.request.signal);
+        var prepareTarget = target;
+        var useFullOnMissingEtag = !!(fullFallbackAfterMissingEtagRetries && strategyOf(candidate.info) === 'range' &&
+          (allowFullOnMissingEtag || (maxRetries > 0 && candidate.attempts > maxRetries && candidate.missingStrongEtagFailures > 0)));
+        if (useFullOnMissingEtag) {
+          candidate.fullFallbackAttempted = true;
+          prepareTarget = Object.assign({}, target, { full_on_missing_etag: true });
+        }
+        return options.prepare(prepareTarget, candidate.request && candidate.request.signal);
       }).then(function (data) {
         if (!current(candidate)) return null;
         candidate.state = data && data.path ? 'ready' : 'unavailable';
@@ -103,11 +111,16 @@
       }).catch(function (error) {
         // Retry only on a later eligible playback tick, never while paused,
         // hidden, cancelled or already handed to foreground playback.
+        var missingStrongEtag = !!(error && String(error.code || '').toUpperCase() === 'RANGE_WEAK_ETAG');
+        if (missingStrongEtag) candidate.missingStrongEtagFailures++;
         if (current(candidate)) {
           if (isRetryableError(error) && candidate.attempts <= maxRetries &&
               (!retryWindow || now() - candidate.timing.started_at + retryDelay < retryWindow)) {
             candidate.state = 'failed';
             candidate.retryAt = now() + retryDelay;
+          } else if (fullFallbackAfterMissingEtagRetries && missingStrongEtag && !candidate.fullFallbackAttempted &&
+              strategyOf(candidate.info) === 'range' && candidate.missingStrongEtagFailures >= 2) {
+            run(candidate, true);
           } else {
             candidate.state = 'unavailable';
           }
@@ -165,7 +178,7 @@
         /权限|无权|未授权|未登录|登录后|会员|付费|锁定|已锁|不可访问|暂不可播|暂不支持|超出可观看|试看结束|unauthorized|forbidden|locked|permission|access denied|login required|member only|paid episode|拒绝了播放请求|没有可播放清晰度|未返回.*(?:视频|片源)/i.test(message)) return false;
     if (status >= 400 && status < 500) return status === 408 || status === 425 || status === 429;
     if (code === 'VIDEO_MODEL_HTTP') return [408, 425, 429, 500, 502, 503, 504].indexOf(status) >= 0;
-    if (/^(?:RANGE_UNAVAILABLE|RANGE_TIMEOUT|VIDEO_MODEL_EMPTY|UPSTREAM_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/.test(code)) return true;
+    if (/^(?:RANGE_UNAVAILABLE|RANGE_WEAK_ETAG|RANGE_TIMEOUT|VIDEO_MODEL_EMPTY|UPSTREAM_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/.test(code)) return true;
     return !status && (error.name === 'TypeError' || /timed? ?out|network|temporar|offline|failed to fetch/i.test(message));
   }
   function validVid(value) {
@@ -191,7 +204,10 @@
     var params = { series_id: target.series_id || '', vid: target.vid || '', quality: target.quality || '', fallback: '1', prefetch: '1' };
     params.codec_mode = target.codec_mode || target.codecMode || 'default';
     if (/^[0-9]{1,16}$/.test(String(target.content_type || ''))) params.content_type = String(target.content_type);
-    if (mode !== 'full') params.mode = 'range';
+    if (mode !== 'full') {
+      params.mode = 'range';
+      if (target.full_on_missing_etag === true || target.full_on_missing_etag === '1') params.full_on_missing_etag = '1';
+    }
     return params;
   }
   function nextPrefetchEpisode(detail, currentEpisode) {

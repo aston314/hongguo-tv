@@ -325,3 +325,32 @@ test('readyDataFor exposes only the exact fresh fully prepared result, never pen
   now=601;assert.equal(p.readyDataFor(selected),null);
   p.cancel();assert.equal(p.readyDataFor(selected),null);
 });
+
+test('webOS enables full_on_missing_etag only after missing-strong-ETag retries are exhausted',async()=>{
+  let now=1000;
+  const seen=[];
+  const p=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+    lookup:async()=>target({mode:'range'}),
+    prepare:async(t)=>{
+      seen.push(!!t.full_on_missing_etag);
+      if(!t.full_on_missing_etag)throw Object.assign(Error('no strong ETag'),{code:'RANGE_WEAK_ETAG',status:502});
+      return {path:'/full-fallback.mp4',mode:'full'};
+    }});
+  for(let i=0;i<6;i++){p.maybe(info({mode:'range'}));await tick();now+=1500;}
+  assert.deepEqual(seen,[false,false,false,true],'first 3 attempts must stay Range-only; 4th (final retry) enables bounded full fallback');
+  const { prepareParams } = require('../core/cmd/hongguotv/ui/episode-prefetch');
+  assert.equal(prepareParams(target({mode:'range',full_on_missing_etag:true})).full_on_missing_etag,'1');
+  assert.equal(prepareParams(target({mode:'range'})).full_on_missing_etag,undefined);
+  assert.equal((await p.consume(target({mode:'range'})).promise).path,'/full-fallback.mp4');
+
+  now=1000;
+  const networkSeen=[];
+  const q=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+    lookup:async()=>target({mode:'range'}),
+    prepare:async(t)=>{
+      networkSeen.push(!!t.full_on_missing_etag);
+      throw Object.assign(Error('timeout'),{code:'RANGE_TIMEOUT',status:502});
+    }});
+  for(let i=0;i<6;i++){q.maybe(info({mode:'range'}));await tick();now+=1500;}
+  assert.deepEqual(networkSeen,[false,false,false,false],'non-ETag network failures must never request full fallback');
+});

@@ -282,6 +282,55 @@ async function testStartupRangeBudget() {
   } finally { await close(upstream); }
 }
 
+async function testMissingStrongETagAndDownloadCap() {
+  var fixture = makeFixture();
+  var declaredTotal = 20 * 1024 * 1024;
+  var upstream = http.createServer(function (request, response) {
+    if (request.url === '/weak') {
+      response.statusCode = 206;
+      response.setHeader('ETag', 'W/"weak-etag"');
+      response.setHeader('Content-Range', 'bytes 0-63/' + declaredTotal);
+      response.end(Buffer.alloc(64));
+      return;
+    }
+    if (request.url === '/declared-large') {
+      response.statusCode = 200;
+      response.setHeader('Content-Length', String(2048));
+      response.end(Buffer.alloc(2048));
+      return;
+    }
+    response.statusCode = 200;
+    response.write(Buffer.alloc(600));
+    response.end(Buffer.alloc(600));
+  });
+  var port = await listen(upstream);
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hongguo-range-cap-'));
+  try {
+    var err;
+    try { await rangeMedia.open('http://127.0.0.1:' + port + '/weak', fixture.key, { vid: '123', quality: '720P' }); }
+    catch (caught) { err = caught; }
+    assert(err, 'weak ETag must fail strict Range open');
+    assert.strictEqual(err.code, 'RANGE_WEAK_ETAG');
+    assert.strictEqual(err.requiresFullFile, true);
+    assert.strictEqual(err.mediaLength, declaredTotal);
+
+    var declaredErr;
+    var declaredFile = path.join(dir, 'declared.mp4');
+    try { await rangeMedia.downloadFile('http://127.0.0.1:' + port + '/declared-large', declaredFile, {}, 1024); }
+    catch (caught) { declaredErr = caught; }
+    assert(declaredErr && declaredErr.code === 'MEDIA_TOO_LARGE', 'Content-Length over cap rejects before writing');
+    assert.strictEqual(fs.existsSync(declaredFile), false, 'oversized Content-Length must not create a file');
+
+    var streamErr;
+    try { await rangeMedia.downloadFile('http://127.0.0.1:' + port + '/chunked-large', path.join(dir, 'chunked.mp4'), {}, 1024); }
+    catch (caught) { streamErr = caught; }
+    assert(streamErr && streamErr.code === 'MEDIA_TOO_LARGE', 'streamed bytes over cap reject with MEDIA_TOO_LARGE');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    await close(upstream);
+  }
+}
+
 async function run() {
   assert.deepStrictEqual(rangeMedia.parseByteRange('bytes=-3', 10), { start: 7, end: 9, partial: true });
   assert.strictEqual(rangeMedia.parseByteRange('bytes=1-2,5-6', 10), null);
@@ -291,6 +340,7 @@ async function run() {
   await testFullDownloadRedirectFallbackHelper();
   await testPersistentMediaResponses();
   await testStartupRangeBudget();
+  await testMissingStrongETagAndDownloadCap();
   console.log('webOS Range/CENC decrypt, redirects, full-download fallback and persistent media responses: PASS');
 }
 

@@ -209,7 +209,7 @@
         var stopPreparation = function () { preparationAbort.abort('PLAYBACK_PREPARATION_CANCELLED'); };
         var detachPreparation = function () { req.removeListener('aborted', stopPreparation); res.removeListener('close', stopPreparation); };
         req.once('aborted', stopPreparation); res.once('close', stopPreparation);
-        return provider.prepare(seriesID, vid, String(q.quality || ''), String(q.fallback || '') === '1', String(q.mode || ''), String(q.prefetch || '') === '1', preparationAbort.signal, String(q.content_type || '')).then(function (result) {
+        return provider.prepare(seriesID, vid, String(q.quality || ''), String(q.fallback || '') === '1', String(q.mode || ''), String(q.prefetch || '') === '1', preparationAbort.signal, String(q.content_type || ''), { allowUnversionedFullPrefetch: String(q.full_on_missing_etag || '') === '1' }).then(function (result) {
           detachPreparation(); if (!res.destroyed && !preparationAbort.signal.aborted) data(req, res, result);
         }, function (error) {
           detachPreparation(); if (!res.destroyed && !preparationAbort.signal.aborted) failure(req, res, error);

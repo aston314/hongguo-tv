@@ -119,7 +119,7 @@ function fixture(replies, warmHead, registrationReplies = [], tabReply = { code:
     open(target,key,metadata,options) { rangeOpens++; if(mediaHooks.open)return mediaHooks.open(rangeOpens,options); return Promise.resolve({ prefix: Buffer.alloc(16), samples: [], key: Buffer.alloc(16), length: 128, etag: '"fixture"' }); },
     prefetchHead(source, signal) { headWarms++; return warmHead ? warmHead(source, signal) : Promise.resolve(0); },
     headDiagnostics() { return { media_head_cache_bytes: 128, media_head_cache_hits: 0 }; },
-    downloadFile(target,destination,headers,max,beforeWrite,options) { downloads++; if(mediaHooks.download)return mediaHooks.download(target,destination,downloads,options); throw Error('Recovery must not download a complete video'); }
+    downloadFile(target,destination,headers,max,beforeWrite,options) { downloads++; if(mediaHooks.download)return mediaHooks.download(target,destination,downloads,options,max); throw Error('Recovery must not download a complete video'); }
   } : normal(id);
   // These fixtures exercise the retained legacy protocol's exact retry counts.
   // The mobile-v5 protocol and its integration use their own complete transport
@@ -1052,4 +1052,118 @@ test('AUTO selects highest compatible tier up to 1080P and keeps explicit choice
       else assert.equal(actual.value.path,'/minireel-proxy/media/'+oldRange+'.mp4');
     } finally {f.close();}
   }
+});
+
+function makeEncryptedMp4Fixture() {
+  const crypto = require('node:crypto');
+  const box = (type, payload) => {
+    const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
+    const out = Buffer.alloc(8 + body.length);
+    out.writeUInt32BE(out.length, 0);
+    out.write(type, 4, 4, 'ascii');
+    body.copy(out, 8);
+    return out;
+  };
+  const u32 = value => { const b = Buffer.alloc(4); b.writeUInt32BE(value, 0); return b; };
+  const key = Buffer.from('29'.repeat(16), 'hex');
+  const iv = Buffer.from('0807060504030201', 'hex');
+  const counter = Buffer.alloc(16); iv.copy(counter);
+  const cipher = crypto.createCipheriv('aes-128-ctr', key, counter);
+  const encrypted = Buffer.concat([cipher.update(Buffer.from('prefetched cenc fixture')), cipher.final()]);
+  const ftyp = box('ftyp', Buffer.from([105, 115, 111, 109, 0, 0, 2, 0, 105, 115, 111, 109, 105, 115, 111, 50]));
+  const makeMoov = dataOffset => {
+    const full = Buffer.from([0, 0, 0, 0]);
+    const stsdEntry = box('encv', Buffer.concat([Buffer.alloc(78), box('sinf', box('frma', Buffer.from('hvc1')))]));
+    const stsd = box('stsd', Buffer.concat([full, u32(1), stsdEntry]));
+    const stsc = box('stsc', Buffer.concat([full, u32(1), u32(1), u32(1), u32(1)]));
+    const stsz = box('stsz', Buffer.concat([full, u32(0), u32(1), u32(encrypted.length)]));
+    const stco = box('stco', Buffer.concat([full, u32(1), u32(dataOffset)]));
+    const senc = box('senc', Buffer.concat([full, u32(1), iv]));
+    return box('moov', box('trak', box('mdia', box('minf', box('stbl', Buffer.concat([stsd, stsc, stsz, stco, senc]))))));
+  };
+  const moov = makeMoov(ftyp.length + makeMoov(0).length + 8);
+  return Buffer.concat([ftyp, moov, box('mdat', encrypted)]);
+}
+
+test('speculative prefetch only downloads full file when missing-ETag retries are exhausted and caps it at 16 MiB', async () => {
+  const seenMax = [];
+  const mp4 = makeEncryptedMp4Fixture();
+  const f = fixture([{}, {}, {}], null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      e.mediaLength = 6 * 1024 * 1024;
+      return Promise.reject(e);
+    },
+    download(target, destination, n, options, max) {
+      seenMax.push(max);
+      fs.writeFileSync(destination, mp4);
+      return Promise.resolve();
+    }
+  });
+  try {
+    const blocked = await observe(f.provider.prepare('123', '456', '', true, 'range', true));
+    assert.equal(blocked.error.code, 'RANGE_WEAK_ETAG');
+    assert.equal(f.downloads, 0, 'normal prefetch must still fail without full download before retries are exhausted');
+
+    const allowed = await f.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
+    assert.equal(allowed.mode, 'full');
+    assert.equal(f.downloads, 1);
+    assert.deepEqual(seenMax, [16 * 1024 * 1024], 'background full prefetch must be capped at 16 MiB');
+  } finally { f.close(); }
+});
+
+test('speculative full prefetch rejects non-ETag network failures and files over 16 MiB, and aborts on cancel', async () => {
+  const f1 = fixture([{}], null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('媒体 Range 请求超时');
+      e.code = 'RANGE_TIMEOUT';
+      return Promise.reject(e);
+    },
+    download() { throw Error('non-ETag network failure must never trigger full prefetch'); }
+  });
+  try {
+    const res = await observe(f1.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    assert.equal(res.error.code, 'RANGE_TIMEOUT');
+    assert.equal(f1.downloads, 0);
+  } finally { f1.close(); }
+
+  const f2 = fixture([{}], null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      e.mediaLength = 16 * 1024 * 1024 + 1;
+      return Promise.reject(e);
+    },
+    download() { throw Error('files over 16 MiB must be rejected before download'); }
+  });
+  try {
+    const res = await observe(f2.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    assert.equal(res.error.code, 'MEDIA_TOO_LARGE');
+    assert.equal(f2.downloads, 0);
+  } finally { f2.close(); }
+
+  let downloadSignal = null;
+  const f3 = fixture([{}], null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      return Promise.reject(e);
+    },
+    download(target, destination, n, options) {
+      downloadSignal = options.signal;
+      return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => setImmediate(() => reject(cancel.error(options.signal)))));
+    }
+  });
+  const c = cancel.create();
+  try {
+    const pending = observe(f3.provider.prepare('123', '456', '', true, 'range', true, c.signal, '1004', { allowUnversionedFullPrefetch: true }));
+    await until(() => downloadSignal !== null);
+    c.abort();
+    assert.equal((await pending).error.name, 'AbortError');
+    assert.equal(downloadSignal.aborted, true, 'cancelling speculative full prefetch must abort the download');
+  } finally { f3.close(); }
 });

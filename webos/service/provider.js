@@ -41,6 +41,7 @@
   var FALLBACK_UA = 'com.phoenix.read/71332 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
   var MAX_JSON = 5 * 1024 * 1024;
   var MAX_MEDIA = 512 * 1024 * 1024;
+  var MAX_PREFETCH_FULL_MEDIA = 16 * 1024 * 1024;
   var jobs = Object.create(null);
   var fullDownloads = Object.create(null);
   var rangeSources = Object.create(null);
@@ -1133,8 +1134,8 @@
   }
   function fileExists(file) { try { return fs.statSync(file).isFile(); } catch (ignored) { return false; } }
 
-  function downloadFile(target, destination, token, signal) {
-    return rangeMedia.downloadFile(target, destination, { 'User-Agent': APP_UA }, MAX_MEDIA, function (size) { mediaCache.reserve(token, size); }, { signal: signal });
+  function downloadFile(target, destination, token, signal, maxBytes) {
+    return rangeMedia.downloadFile(target, destination, { 'User-Agent': APP_UA }, maxBytes || MAX_MEDIA, function (size) { mediaCache.reserve(token, size); }, { signal: signal });
   }
 
   function readU32(buffer, offset) { return buffer.readUInt32BE(offset); }
@@ -1243,7 +1244,7 @@
     });
   }
 
-  function prepare(seriesID, vid, quality, fallback, mode, prefetch, signal, contentType) {
+  function prepare(seriesID, vid, quality, fallback, mode, prefetch, signal, contentType, options) {
     if (signal && signal.aborted) return Promise.reject(preparationCancelled());
     if (!validID(seriesID) || !validID(vid)) return Promise.reject(fail('播放参数无效'));
     contentType = String(contentType || '1004');
@@ -1251,6 +1252,7 @@
     quality = String(quality || '').trim().toUpperCase();
     if (quality === 'AUTO') quality = '';
     var wantsRange = String(mode || '') === 'range';
+    var allowUnversionedFullPrefetch = !!(prefetch && options && options.allowUnversionedFullPrefetch);
     var fullToken = mediaToken(seriesID, vid, quality, fallback, 'full', contentType);
     var token = wantsRange ? mediaToken(seriesID, vid, quality, fallback, 'range', contentType) : fullToken;
     var jobKey = token;
@@ -1283,7 +1285,7 @@
           if (done) return false; done = true;
           if (signal) signal.removeEventListener('abort', aborted);
           if (record.users === 1) clearTimeout(record.deadlineTimer);
-          if (--record.users === 0 && (!record.settled || record.fullRecovery)) record.resolveCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
+          if (--record.users === 0 && (!record.settled || record.fullRecovery || record.speculativeFullActive)) record.resolveCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
           if (!prefetch && --record.foregroundUsers === 0 && (!record.settled || record.fullRecovery) && record.recoveryCancel) {
             record.recoveryCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
           }
@@ -1310,12 +1312,14 @@
         if (signal) { signal.addEventListener('abort', aborted); if (signal.aborted) { aborted(); return; } }
         record.promise.then(ready, function (error) {
           if (done) return;
+          var allowSpeculativeFull = allowUnversionedFullPrefetch && error && error.requiresFullFile === true;
           // Only an active foreground caller may start the existing full-file
-          // fallback. Cancellation must not turn speculative work into a download.
-          if (!wantsRange || prefetch || !record.fullFallback || error.name === 'AbortError' || record.resolveCancel.signal.aborted) { failed(error); return; }
+          // fallback, except when missing-strong-ETag retries are exhausted and
+          // the caller explicitly permits the bounded 16 MiB background download.
+          if (!wantsRange || (prefetch && !allowSpeculativeFull) || !record.fullFallback || error.name === 'AbortError' || record.resolveCancel.signal.aborted) { failed(error); return; }
           Promise.resolve().then(function () {
             if (done) throw preparationCancelled();
-            return record.fullFallback(error);
+            return record.fullFallback(error, allowSpeculativeFull);
           }).then(ready, failed);
         });
       });
@@ -1384,7 +1388,8 @@
       }
       record.report.media_resolver = provider === 'repair' ? 'signed-js' : 'native';
       var qualities = options.map(function (x) { return x.quality; }).filter(Boolean);
-      function prepareFull(rangeError) {
+      function prepareFull(rangeError, fullOptions) {
+        var maxBytes = fullOptions && fullOptions.maxBytes > 0 ? fullOptions.maxBytes : MAX_MEDIA;
         record.report.media_mode = 'full';
         rememberPreparation(fullToken, record.report);
         if (rangeError) record.report.media_range_fallback = String(rangeError.message || '按需读取不可用，已使用整集播放模式').replace(/https?:\/\/\S+/gi, '[redacted]').slice(0, 180);
@@ -1421,18 +1426,23 @@
           // An abandoned write must close before a retry reuses its path/lease.
           if (existing.cancel.signal.aborted) return existing.promise.catch(function () {}).then(function () {
             if (record.resolveCancel.signal.aborted) throw preparationCancelled();
-            return prepareFull(rangeError);
+            return prepareFull(rangeError, fullOptions);
           });
-          return joinDownload(existing);
+          return joinDownload(existing).catch(function (error) {
+            if (error && error.code === 'MEDIA_TOO_LARGE' && existing.maxBytes < maxBytes && !record.resolveCancel.signal.aborted) {
+              return prepareFull(rangeError, fullOptions);
+            }
+            throw error;
+          });
         }
-        var shared = { users: 0, settled: false, cancel: audioCancel.create() };
+        var shared = { users: 0, settled: false, maxBytes: maxBytes, cancel: audioCancel.create() };
         var releaseDownload = mediaCache.protect(fullToken);
         var temp = fullFile + '.part';
         var download = measurePreparation(record.report, 'download', 'media_download_ms', function () {
           mediaCache.reserve(fullToken, 1);
           mkdirp(fullDir, 448);
           audioCancel.check(shared.cancel.signal);
-          return downloadFile(selected.url, temp, fullToken, shared.cancel.signal);
+          return downloadFile(selected.url, temp, fullToken, shared.cancel.signal, maxBytes);
         }).then(function () {
           audioCancel.check(shared.cancel.signal);
           return measurePreparation(record.report, 'decrypt', 'media_decrypt_ms', function () { if (selected.key) decryptMP4(temp, selected.key); });
@@ -1464,7 +1474,25 @@
         return joinDownload(shared);
       }
       if (!wantsRange) return prepareFull(null).catch(recoverMedia);
-      record.fullFallback = function (error) {
+      record.fullFallback = function (error, speculativeOnly) {
+        if (record.fullRecovery) return record.fullRecovery;
+        if (speculativeOnly && !record.foregroundUsers) {
+          if (error && Number(error.mediaLength) > MAX_PREFETCH_FULL_MEDIA) {
+            return Promise.reject(fail('后台整集预取超过 16 MiB 限制', 413, 'MEDIA_TOO_LARGE'));
+          }
+          if (!record.speculativeFullRecovery) {
+            record.speculativeFullActive = true;
+            record.speculativeFullRecovery = prepareFull(error, { maxBytes: MAX_PREFETCH_FULL_MEDIA }).then(function (result) {
+              record.speculativeFullActive = false;
+              return result;
+            }, function (mediaError) {
+              record.speculativeFullActive = false;
+              if (record.speculative && !record.foregroundUsers) throw mediaError;
+              return recoverMedia(mediaError);
+            });
+          }
+          return record.speculativeFullRecovery;
+        }
         if (!record.fullRecovery) {
           record.recoveryCancel = record.resolveCancel;
           record.fullRecovery = prepareFull(error).catch(recoverMedia);
