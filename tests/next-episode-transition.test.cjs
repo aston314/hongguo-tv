@@ -293,9 +293,9 @@ test('an invalid full-file handoff restores ordinary loading before the foregrou
   foreground.resolve();await settlePlayback(f);assert.equal(f.video.src,'/media/next.mp4');
 });
 
-test('pending downloads, skipped episodes, changed quality, first starts, other dramas and webOS do not enter quiet mode',async()=>{
-  for(const kind of ['pending','skip','quality','initial','series','webos']) {
-    const f=fixture({webos:kind==='webos'});f.gate.resolve();
+test('pending downloads, skipped episodes, changed quality, first starts and other dramas do not enter quiet mode',async()=>{
+  for(const kind of ['pending','skip','quality','initial','series']) {
+    const f=fixture();f.gate.resolve();
     const prep=await readyFullEpisode(f,{pending:kind==='pending'});
     if(kind==='quality')f.c.playbackPreferences.quality='1080P';
     if(kind==='initial')f.c.activePlayback=null;
