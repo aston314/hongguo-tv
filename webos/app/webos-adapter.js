@@ -247,6 +247,14 @@
   }
 
   window.HongguoWebOS.wakeService = wakeService;
+  window.HongguoWebOS.trackMseSource = trackMedia;
+  var exiting = false;
+  window.HongguoWebOS.exitApp = function () {
+    if (exiting) return; exiting = true;
+    var complete = function () { releaseService(); window.close(); };
+    var timeout = window.setTimeout(complete, 1500);
+    Promise.resolve(window.HongguoTV && window.HongguoTV.prepareExit()).then(function () { window.clearTimeout(timeout); complete(); }, function () { window.clearTimeout(timeout); complete(); });
+  };
   window.HongguoWebOS.getDiagnostics = function () { return JSON.stringify(serviceDiagnostic); };
   window.HongguoWebOS.getDiagnostic = function () { return Object.assign({}, serviceDiagnostic); };
   if (window.HongguoWebOSUpdates) {

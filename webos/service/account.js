@@ -202,7 +202,7 @@
   };
   Client.prototype.loginRequest = function (pathname, phone, form) { var p = splitPhone(phone); return this.request(pathname, 'POST', {}, encodeForm(form), p.code !== '+86'); };
   function Account(options) {
-    options = options || {}; this.dir = options.dataDir || process.env.HONGGUO_WEBOS_DATA_DIR || path.join(process.cwd(), 'data'); mkdirp(this.dir, 448); this.file = path.join(this.dir, 'account.json'); this.state = this.load(); this.save = this.save.bind(this); this.requestBuffer = options.requestBuffer || requestBuffer; this.login = null; this.generation = 0; this.syncing = false; this.syncPromise = null; this.libraryRevision = 0; this.syncError = '';
+    options = options || {}; this.dir = options.dataDir || process.env.HONGGUO_WEBOS_DATA_DIR || path.join(process.cwd(), 'data'); mkdirp(this.dir, 448); this.file = path.join(this.dir, 'account.json'); this.state = this.load(); this.save = this.save.bind(this); this.requestBuffer = options.requestBuffer || requestBuffer; this.login = null; this.generation = 0; this.syncing = false; this.syncPromise = null; this.libraryRevision = 0; this.syncError = ''; this.vaultFile = path.join(this.dir, 'account-profiles.json'); this.profiles = this.loadProfiles();
     this.attachClient();
     var self = this;
     this.scan = createScan({ requestBuffer: options.qrRequestBuffer || options.requestBuffer, parseJSON: parseExactJSON,
@@ -219,6 +219,59 @@
     });
   }
   Account.prototype.load = function () { var value; try { value = parseExactJSON(fs.readFileSync(this.file, 'utf8')); } catch (e) { if (e && e.code !== 'ENOENT') throw fail('账号信息文件无效，未覆盖原记录', 500, 'ACCOUNT_STORAGE'); } if (!value) value = { version: 1, session: { device_id: randomID(), install_id: randomID(), device: device(), cookies: {} } }; if (value.version !== 1 || !value.session) throw fail('账号信息文件无效，未覆盖原记录', 500, 'ACCOUNT_STORAGE'); value.session.cookies = value.session.cookies || {}; if (!value.session.device) value.session.device = device(); if (value.profile && (!validID(value.profile.uid) || value.profile.uid === '0')) throw fail('账号身份无效，未覆盖原记录', 500, 'ACCOUNT_STORAGE'); return value; };
+  // Local-only account vault; only masked public profile metadata is exposed.
+  Account.prototype.loadProfiles = function () {
+    try {
+      var value = parseExactJSON(fs.readFileSync(this.vaultFile, 'utf8'));
+      if (!value || value.version !== 1 || !Array.isArray(value.profiles) || value.profiles.length > 20) throw new Error('invalid vault');
+      if (value.profiles.some(function (row) { return !row || !row.profile || !validID(row.profile.uid) || !row.session || !row.session.cookies; })) throw new Error('invalid profile');
+      return value.profiles;
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw fail('本地账号列表无效，未覆盖原记录', 500, 'ACCOUNT_STORAGE');
+    }
+  };
+  Account.prototype.writeProfiles = function (rows) {
+    var temp = this.vaultFile + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify({ version: 1, profiles: rows }), { mode: 384 });
+    fs.chmodSync(temp, 384); fs.renameSync(temp, this.vaultFile); this.profiles = rows;
+  };
+  Account.prototype.profileList = function () {
+    var active = this.state.profile, rows = this.profiles.slice();
+    if (active) rows = rows.filter(function (row) { return row.profile.uid !== active.uid; }).concat([this.state]);
+    return rows.map(function (row) {
+      var p = row.profile;
+      return { uid: p.uid, name: p.name || '红果用户', avatar: p.avatar || '', phone: p.phone || '', active: !!active && active.uid === p.uid };
+    });
+  };
+  Account.prototype.switchProfile = function (uid) {
+    uid = str(uid);
+    if (uid && !validID(uid)) throw fail('账号身份无效', 400, 'ACCOUNT_ID');
+    if (this.state.profile && this.state.profile.uid === uid || !this.state.profile && !uid) return this.status();
+    var next = uid ? this.profiles.filter(function (row) { return row.profile.uid === uid; })[0] : { version: 1, session: { device_id: randomID(), install_id: randomID(), device: device(), cookies: {} } };
+    if (!next) throw fail('账号不存在', 404, 'ACCOUNT_ID');
+    if (uid) loadLibraryFile(path.join(this.dir, 'accounts', uid, 'library.json'), uid);
+    var rows = this.profiles.filter(function (row) { return row.profile.uid !== uid; });
+    if (this.state.profile) {
+      var active = JSON.parse(JSON.stringify(this.state));
+      rows = rows.filter(function (row) { return row.profile.uid !== active.profile.uid; });
+      if (rows.length >= 20) throw fail('本地账号数量已达上限', 409, 'ACCOUNT_LIMIT');
+      rows.push(active);
+    }
+    // Vault first: a failure writing the active state cannot lose the outgoing session.
+    this.writeProfiles(rows.concat(uid ? [next] : []));
+    this.invalidateLogin(); this.writeState(next); this.state = JSON.parse(JSON.stringify(next)); this.attachClient();
+    this.syncError = ''; this.syncing = false;
+    this.writeProfiles(rows);
+    if (uid) { this.sync().catch(function () {}); if (this.profileStarted) this.refreshProfile(); }
+    return this.status();
+  };
+  Account.prototype.forgetProfile = function (uid) {
+    uid = str(uid);
+    if (!validID(uid) || this.state.profile && this.state.profile.uid === uid) throw fail('请先切换账号，再移除本地登录信息', 409, 'ACCOUNT_CHANGED');
+    this.writeProfiles(this.profiles.filter(function (row) { return row.profile.uid !== uid; }));
+    return this.status();
+  };
   Account.prototype.writeState = function (state) { var temp = this.file + '.tmp'; fs.writeFileSync(temp, JSON.stringify(state), { mode: 384 }); fs.renameSync(temp, this.file); };
   Account.prototype.save = function () { this.writeState(this.state); };
   Account.prototype.attachClient = function () {
@@ -247,6 +300,7 @@
     if (this.profileStarted) return;
     this.profileStarted = true;
     this.refreshProfile();
+    if (this.state.profile) this.sync().catch(function () {});
   };
   Account.prototype.refreshProfile = function () {
     var self = this, state = self.state, generation = self.generation, session = state.session;
@@ -282,7 +336,7 @@
     return this.status();
   };
   Account.prototype.close = function () { this.generation++; this.profileStarted = false; this.scan.cancel(); };
-  Account.prototype.status = function () { var s = this.state, l = this.login, guest = this.readGuestLibrary(), local = s.profile ? this.library() : null, pending = local && local.cloud && Array.isArray(local.cloud.pending) ? local.cloud.pending.length : 0, latest = {}, available = 0; (guest.entries || []).forEach(function (e) { var id = str(e.drama && e.drama.series_id); if (!e.last_played_at || !validID(id) || !validID(str(e.video_id)) || Number(e.episode) < 1) return; latest[id] = Math.max(latest[id] || 0, Number(e.last_played_at)); }); if (s.profile) Object.keys(latest).forEach(function (id) { var own = (local.entries || []).filter(function (e) { return str(e.drama && e.drama.series_id) === id; })[0], hidden = local.cloud && local.cloud.hidden || {}; if ((!own || Number(own.last_played_at) < latest[id]) && !(hidden['history:' + id] >= latest[id])) available++; }); return { qr_login_available: true, qr_login: this.scan ? this.scan.snapshot() : null, login_method: s.profile ? s.login_method || 'phone' : '', logged_in: !!s.profile, profile: s.profile || null, phase: s.profile ? 'logged_in' : this.scan && this.scan.snapshot() && ['preparing', 'pending', 'scanned', 'processing'].indexOf(this.scan.snapshot().state) >= 0 ? 'qr' : l && l.mfa ? 'mfa' : l ? 'code' : 'phone', phone: l ? mask(l.phone) : '', country_code: l ? splitPhone(l.phone).code : '', retry_after: l && l.retry_after > Date.now() ? Math.ceil((l.retry_after - Date.now()) / 1000) : 0, sms_state: l && l.sms_state || '', sms_number: l && l.mfa && l.mfa.channel_mobile || '', sms_content: l && l.mfa && l.mfa.sms_content || '', mfa_expires_at: l && l.mfa_expires || 0, error: l && l.error || '', app_code_available: !!(l && l.app_code_available), sync: { state: !s.profile ? 'signed_out' : this.syncing ? 'syncing' : this.syncError ? 'error' : pending ? 'pending' : 'idle', pending: pending, last_sync: local && local.cloud && local.cloud.last_sync || 0, error: this.syncError || local && local.cloud && local.cloud.sync_error || '' }, guest_history: { total: Object.keys(latest).length, available: available }, capabilities: ['browse', 'search', 'play', 'local-library', 'account-login', 'account-mfa', 'follow', 'reservations', 'notifications', 'player-actions', 'cloud-library'] }; };
+  Account.prototype.status = function () { var s = this.state, l = this.login, guest = this.readGuestLibrary(), local = s.profile ? this.library() : null, pending = local && local.cloud && Array.isArray(local.cloud.pending) ? local.cloud.pending.length : 0, latest = {}, available = 0; (guest.entries || []).forEach(function (e) { var id = str(e.drama && e.drama.series_id); if (!e.last_played_at || !validID(id) || !validID(str(e.video_id)) || Number(e.episode) < 1) return; latest[id] = Math.max(latest[id] || 0, Number(e.last_played_at)); }); if (s.profile) Object.keys(latest).forEach(function (id) { var own = (local.entries || []).filter(function (e) { return str(e.drama && e.drama.series_id) === id; })[0], hidden = local.cloud && local.cloud.hidden || {}; if ((!own || Number(own.last_played_at) < latest[id]) && !(hidden['history:' + id] >= latest[id])) available++; }); return { profiles_supported: true, profiles: this.profileList(), qr_login_available: true, qr_login: this.scan ? this.scan.snapshot() : null, login_method: s.profile ? s.login_method || 'phone' : '', logged_in: !!s.profile, profile: s.profile || null, phase: s.profile ? 'logged_in' : this.scan && this.scan.snapshot() && ['preparing', 'pending', 'scanned', 'processing'].indexOf(this.scan.snapshot().state) >= 0 ? 'qr' : l && l.mfa ? 'mfa' : l ? 'code' : 'phone', phone: l ? mask(l.phone) : '', country_code: l ? splitPhone(l.phone).code : '', retry_after: l && l.retry_after > Date.now() ? Math.ceil((l.retry_after - Date.now()) / 1000) : 0, sms_state: l && l.sms_state || '', sms_number: l && l.mfa && l.mfa.channel_mobile || '', sms_content: l && l.mfa && l.mfa.sms_content || '', mfa_expires_at: l && l.mfa_expires || 0, error: l && l.error || '', app_code_available: !!(l && l.app_code_available), sync: { state: !s.profile ? 'signed_out' : this.syncing ? 'syncing' : this.syncError ? 'error' : pending ? 'pending' : 'idle', pending: pending, last_sync: local && local.cloud && local.cloud.last_sync || 0, error: this.syncError || local && local.cloud && local.cloud.sync_error || '' }, guest_history: { total: Object.keys(latest).length, available: available }, capabilities: ['browse', 'search', 'play', 'local-library', 'account-login', 'account-mfa', 'follow', 'reservations', 'notifications', 'player-actions', 'cloud-library'] }; };
   Account.prototype.sendCode = function (country, local) {
     var self = this, phone = canonical(country, local);
     self.checkLogin(self.generation); self.invalidateLogin();
@@ -338,6 +392,7 @@
   };
   Account.prototype.cancel = function () { this.invalidateLogin(); this.save(); return this.status(); };
   Account.prototype.logout = function () {
+    if (this.state.profile) { var uid = this.state.profile.uid; this.writeProfiles(this.profiles.filter(function (row) { return row.profile.uid !== uid; })); }
     this.invalidateLogin(); var keep = this.state.session;
     var next = { version: 1, session: { device_id: keep.device_id, install_id: keep.install_id, device: keep.device, cookies: {}, registered: keep.registered } };
     this.writeState(next); this.state = next; this.attachClient(); this.syncing = false; this.syncError = ''; return this.status();
@@ -511,7 +566,8 @@
     if (op.kind !== 'progress' || !validID(e.video_id) || Number(e.episode) < 1) return Promise.reject(fail('云端播放进度无效', 400, 'ACCOUNT_SYNC'));
     var stamp = Number(e.last_played_at) || Date.now(), ms = Math.round((Number(e.position) || 0) * 1000), duration = Math.round((Number(e.duration) || 0) * 1000);
     var row = { book_id: rawNumber(id), book_type: 2, vid: rawNumber(e.video_id), vid_index: Number(e.episode), chapter_index: 0, current_play_position: ms, player_accumulate_total_time: ms, read_timestamp_ms: stamp, update_timestamp_ms: stamp, is_delete: false, is_interactive_game: false, is_listen_mode: false, is_multi_season: e.drama && e.drama.multi_season ? 1 : 0, season_index: Number(e.drama && e.drama.season_index) || 0, duration: duration, episode_cnt: Number(e.drama && e.drama.episode_count) || 0, digged_count: 0, user_digg: false, origin_novel_book_id: 0, recent_reads: 0, retain_video_play_time: 0, series_play_cnt: 0, tone_id: 0, use_soft_delete: false, meet_guide_comment_tag: false, user_playlet_comment_flag: false };
-    return this.call('/reading/bookapi/read_history/update/v', 'POST', {}, { update_datas: [row] }).then(function () { return self.call('/reading/bookapi/read_progress/upload/v', 'POST', {}, { books: [{ book_id: id, book_type: 2, item_id: e.video_id, vid_index: Number(e.episode), current_play_time: ms, player_cumulative_total_duration: ms, read_timestamp_ms: stamp, progress_type: 0, channel_id: 0, cur_channel_id: 0, check_timestamp: false, is_listen_mode: false, is_local_book: false, listen_and_read: false, page_index: 0, page_progress_rate: 0, paragraph_offset: 0, tone_id: 0 }] }); });
+    var mutationGeneration = this.generation;
+    return this.call('/reading/bookapi/read_history/update/v', 'POST', {}, { update_datas: [row] }).then(function () { if (self.generation !== mutationGeneration) throw fail('账号已切换，请重新打开页面',409,'ACCOUNT_CHANGED'); return self.call('/reading/bookapi/read_progress/upload/v', 'POST', {}, { books: [{ book_id: id, book_type: 2, item_id: e.video_id, vid_index: Number(e.episode), current_play_time: ms, player_cumulative_total_duration: ms, read_timestamp_ms: stamp, progress_type: 0, channel_id: 0, cur_channel_id: 0, check_timestamp: false, is_listen_mode: false, is_local_book: false, listen_and_read: false, page_index: 0, page_progress_rate: 0, paragraph_offset: 0, tone_id: 0 }] }); });
   };
   Account.prototype.sync = function () {
     var self = this;
@@ -520,6 +576,7 @@
     this.syncing = true; this.syncError = '';
     var uid = this.state.profile.uid, generation = this.generation, likeRevision = this.libraryRevision, remote = {}, historyIds = {}, favoriteIds = {}, offset = 0, historyPages = 0;
     function historyPage() {
+      assertOwner();
       if (historyPages++ >= 200) return Promise.reject(fail('云端历史分页未完成', 502, 'ACCOUNT_SYNC'));
       return self.call('/reading/bookapi/read_history/list/v', 'GET', { limit: '0', offset: String(offset), book_type: '2', full_field: 'false', query_soft_deleted: 'false', last_min_read_timestamp_ms: '0', is_first_load: offset === 0 ? 'true' : 'false' }, null).then(function (p) {
         var d = dataOf(p), rows = d.data_list || [];
@@ -536,6 +593,7 @@
       });
     }
     function pullFavorites() {
+      assertOwner();
       return self.call('/reading/bookapi/bookshelf/video/list/v', 'GET', { target_user_id: uid }, null).then(function (p) {
         var rows = dataOf(p).video_shelf_info || [];
         if (!Array.isArray(rows)) throw fail('云端收藏列表格式无效', 502, 'ACCOUNT_SYNC');
@@ -548,8 +606,10 @@
       });
     }
     function pullLikes() {
+      assertOwner();
       var likeOffset = 0, pageCount = 0, seen = {};
       function page() {
+        assertOwner();
         if (pageCount++ >= 1000) return Promise.reject(fail('云端点赞分页未完成', 502, 'ACCOUNT_SYNC'));
         return self.call('/reading/ugc/action/mget/v', 'GET', { object_type_list: '6,15,10', action_type: '3', offset: String(likeOffset), count: '100' }, null).then(function (p) {
           var d = dataOf(p); if (!Object.prototype.hasOwnProperty.call(d, 'mixed_data_list') || d.has_more == null) throw fail('点赞响应缺少完整列表', 502, 'ACCOUNT_SYNC');
@@ -602,12 +662,14 @@
       current.entries = current.entries.filter(function (entry) { return entry.last_played_at || entry.favorite_at || entry.liked_at || entry.liked_videos && entry.liked_videos.length; });
       self.saveLibrary(current);
     }
+    function assertOwner() { if (self.generation !== generation || !self.state.profile || self.state.profile.uid !== uid) throw fail('账号已切换，请重新打开页面', 409, 'ACCOUNT_CHANGED'); }
     function flush() {
+      assertOwner();
       var current = self.library(), pending = current.cloud.pending || []; if (!pending.length) return Promise.resolve();
-      var op = pending[0]; return self.uploadMutation(op).then(function () { var updated = self.library(); updated.cloud.pending = (updated.cloud.pending || []).filter(function (item) { return Number(item.sequence) !== Number(op.sequence); }); self.saveLibrary(updated); return flush(); });
+      var op = pending[0]; return self.uploadMutation(op).then(function () { assertOwner(); var updated = self.library(); updated.cloud.pending = (updated.cloud.pending || []).filter(function (item) { return Number(item.sequence) !== Number(op.sequence); }); self.saveLibrary(updated); return flush(); });
     }
     var task = historyPage().then(pullFavorites).then(pullLikes).then(mergeRemote).then(flush).then(function () {
-      var current = self.library(); current.cloud.last_sync = Date.now(); current.cloud.sync_error = ''; self.saveLibrary(current); self.syncError = ''; return self.status();
+      assertOwner(); var current = self.library(); current.cloud.last_sync = Date.now(); current.cloud.sync_error = ''; self.saveLibrary(current); self.syncError = ''; return self.status();
     }).catch(function (error) { if (self.generation === generation) { try { var current = self.library(); current.cloud.sync_error = error.message; self.saveLibrary(current); } catch (ignored) {} self.syncError = error.message; } throw error; });
     this.syncPromise = task.then(function () { if (self.generation === generation) { self.syncing = false; self.syncPromise = null; } return self.status(); }, function (error) { if (self.generation === generation) { self.syncing = false; self.syncPromise = null; } throw error; });
     return this.syncPromise;

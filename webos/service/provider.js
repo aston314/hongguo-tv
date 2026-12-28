@@ -1515,6 +1515,27 @@
     return useJob(record, false);
   }
 
+  var fmp4Busy = false;
+  function prepareFmp4(mediaPath, signal) {
+    var match = /^\/minireel-proxy\/media\/([a-f0-9]{24})\.mp4$/.exec(String(mediaPath || ''));
+    if (!match) return Promise.reject(fail('媒体路径无效', 400, 'WEBOS_FMP4_SOURCE'));
+    if (fmp4Busy) return Promise.reject(fail('媒体转换忙碌', 503, 'WEBOS_FMP4_BUSY'));
+    var token = match[1], root = ensureCacheRoot(), file = path.join(root, token, token + '.mp4');
+    if (rangeSources[token] || !fileExists(file)) return Promise.reject(fail('完整媒体尚未准备', 404, 'WEBOS_FMP4_NOT_READY'));
+    var stat;
+    try { stat = fs.lstatSync(file); if (!stat.isFile() || stat.size > 64 * 1024 * 1024 || fs.lstatSync(path.dirname(file)).isSymbolicLink()) throw new Error('invalid file'); }
+    catch (error) { return Promise.reject(fail('媒体不支持转换', 415, 'WEBOS_FMP4_SOURCE')); }
+    fmp4Busy = true;
+    var release = mediaCache.protect(token);
+    function done() { fmp4Busy = false; release(); }
+    return new Promise(function (resolve, reject) {
+      fs.readFile(file, function (error, bytes) {
+        if (error) { reject(error); return; }
+        try { audioCancel.check(signal); resolve(require('./fmp4-remux').remuxMp4ToFmp4(bytes)); } catch (error) { reject(fail('媒体格式不支持连续播放', 415, 'WEBOS_FMP4_FORMAT')); }
+      });
+    }).then(function (result) { done(); return result; }, function (error) { done(); throw error; });
+  }
+
   function prepareAudio(mediaPath, signal) {
     if (signal && signal.aborted) return Promise.reject(audioCancel.error(signal));
     var match = /^\/minireel-proxy\/media\/([a-f0-9]{24})\.mp4$/.exec(String(mediaPath || ''));
@@ -2544,7 +2565,7 @@
   }
 
   module.exports = {
-    prepare: prepare, prepareAudio: prepareAudio, serveMedia: serveMedia, category: category,
+    prepare: prepare, prepareFmp4: prepareFmp4, prepareAudio: prepareAudio, serveMedia: serveMedia, category: category,
     recommend: recommend, newSeries: newSeries, calendar: calendar,
     rank: rank, reservationRank: reservationRank, search: search, detail: detail, seasons: seriesSeasons, nextSeason: nextSeason,
     suggestions: suggestions, searchDiscovery: searchDiscovery, actorWorks: actorWorks, engagement: engagement, discussion: discussion, replies: replies,

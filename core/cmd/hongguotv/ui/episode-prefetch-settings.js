@@ -2,7 +2,7 @@
   'use strict';
 
   function supports(platform) {
-    return platform === 'android' || platform === 'desktop';
+    return platform === 'android' || platform === 'desktop' || platform === 'webos';
   }
 
   function normalize(value) {

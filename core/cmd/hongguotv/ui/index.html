@@ -495,6 +495,18 @@
           <div class="app-update-actions"><button class="episode-prefetch-action account-action" id="episode-prefetch-range" data-mode="range" data-focus="episode-prefetch-range" aria-pressed="false" data-i18n="settings.episodePrefetchRange">边播边下</button><button class="episode-prefetch-action account-action" id="episode-prefetch-full" data-mode="full" data-focus="episode-prefetch-full" aria-pressed="false" data-i18n="settings.episodePrefetchFull">整集预下载</button></div>
           <p id="episode-prefetch-state" role="status" aria-live="polite"></p>
         </div>
+        <div class="settings-card app-update-card is-hidden" id="webos-continuity-settings" data-settings-group="playback">
+          <h2>连续播放与预下载</h2>
+          <p>仅 webOS：单播放器连续播放；不支持时自动使用原播放器。</p>
+          <div class="app-update-actions"><button class="account-action" id="webos-mse-toggle" data-focus="webos-mse-toggle">连续播放</button></div>
+          <p>预下载集数</p>
+          <div class="app-update-actions"><button class="account-action webos-prefetch-count" data-count="0" data-focus="webos-prefetch-0">关闭</button><button class="account-action webos-prefetch-count" data-count="1" data-focus="webos-prefetch-1">1 集</button><button class="account-action webos-prefetch-count" data-count="2" data-focus="webos-prefetch-2">2 集</button><button class="account-action webos-prefetch-count" data-count="3" data-focus="webos-prefetch-3">3 集</button></div>
+        </div>
+        <div class="settings-card app-update-card is-hidden" id="webos-badge-settings" data-settings-group="playback">
+          <h2>播放集数角标</h2><p>隐藏播放控制栏时显示，适合 OLED 屏幕。</p>
+          <div class="app-update-actions"><button class="account-action webos-badge-position" data-position="off" data-focus="webos-badge-off">关闭</button><button class="account-action webos-badge-position" data-position="top-left" data-focus="webos-badge-top-left">左上</button><button class="account-action webos-badge-position" data-position="top-right" data-focus="webos-badge-top-right">右上</button><button class="account-action webos-badge-position" data-position="bottom-left" data-focus="webos-badge-bottom-left">左下</button><button class="account-action webos-badge-position" data-position="bottom-right" data-focus="webos-badge-bottom-right">右下</button></div>
+          <div class="app-update-actions"><button class="account-action" id="webos-badge-background" data-focus="webos-badge-background">角标背景</button></div>
+        </div>
         <div class="settings-card app-update-card is-hidden" id="playback-route-settings" data-settings-group="playback">
           <h2 data-i18n="settings.playbackRoute">播放方式</h2>
           <p id="playback-route-description" data-i18n="settings.playbackRouteDescription">自动优先使用 HTML5；播放不流畅时可尝试原生播放器（Media3）。失败后仍会尝试另一种方式，下次播放或切集时生效。</p>
@@ -607,7 +619,7 @@
             <div class="catalog-track" id="catalog-track" data-focus-zone="catalog" aria-label="短剧列表" data-i18n-aria-label="hero.dramaList"></div>
           </div>
           <div class="hero-title"><div id="hero-rank-badge" class="hero-rank-badge is-hidden"><svg aria-hidden="true" focusable="false"><use href="#icon-rank" xlink:href="#icon-rank"></use></svg><span id="hero-rank-label"></span></div><span id="hero-series-title"></span></div>
-          <div class="hero-episode"></div>
+          <div class="hero-episode"></div><div id="webos-episode-badge" class="webos-episode-badge is-hidden" aria-hidden="true"></div>
           <div class="hero-summary"></div>
           <div id="next-season-hint" class="next-season-hint is-hidden" role="status" aria-live="polite" aria-hidden="true">
             <div class="next-season-poster"><img id="next-season-cover" alt=""></div>
