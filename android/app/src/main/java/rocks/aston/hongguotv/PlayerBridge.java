@@ -110,6 +110,8 @@ final class PlayerBridge implements NativePlayerAdapter {
         boolean selectedHevc;
         boolean verifiedHardwareFailure;
         boolean queuedFrameReceived;
+        boolean manualQueueAdvance;
+        long manualPreviousPosition, manualPreviousDuration;
         String queueParentId = "";
         long queueTransitionAt;
         Session(long generation, String id, List<String> urls, Map<String,String> headers,boolean live,boolean compatibility,
@@ -264,6 +266,35 @@ final class PlayerBridge implements NativePlayerAdapter {
         }catch(Exception ignored){}
     }
 
+    /** Explicit D-pad next uses an acknowledged, already prepared successor only. */
+    @JavascriptInterface public void advanceQueuedNext(String parentId,String nextId) {
+        if(parentId==null||nextId==null||!parentId.matches("[A-Za-z0-9_-]{1,80}")||!nextId.matches("[A-Za-z0-9_-]{1,80}"))return;
+        handler.post(()->{
+            Session current=session,next=queuedNext;
+            ExoPlayer active=player;
+            if(destroyed||background||!supportsEpisodeQueue()||current==null||next==null||
+                    active==null||!current.id.equals(parentId)||!next.id.equals(nextId)||
+                    !next.queueParentId.equals(parentId)||!currentMediaMatches(current)||
+                    !current.firstFrame||!active.hasNextMediaItem()){
+                if(next!=null&&next.id.equals(nextId)&&next.queueParentId.equals(parentId))discardQueuedNext(false);
+                try{send(parentId,"queue-unavailable",new JSONObject().put("id",nextId));}catch(Exception ignored){}
+                return;
+            }
+            if(next.manualQueueAdvance)return;
+            next.manualQueueAdvance=true;
+            next.manualPreviousPosition=Math.max(0,active.getCurrentPosition());
+            next.manualPreviousDuration=Math.max(next.manualPreviousPosition,active.getDuration());
+            try{
+                active.seekToNextMediaItem();
+                active.play();
+            }catch(RuntimeException ignored){
+                next.manualQueueAdvance=false;
+                discardQueuedNext(false);
+                try{send(parentId,"queue-unavailable",new JSONObject().put("id",nextId));}catch(Exception ignoredSend){}
+            }
+        });
+    }
+
     @JavascriptInterface public void cancelQueuedNext(String parentId,String nextId) {
         handler.post(()->{
             if(queuedNext!=null&&queuedNext.queueParentId.equals(parentId)&&queuedNext.id.equals(nextId))
@@ -283,7 +314,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         // this handler. Preserve that boundary so JS can defer/recover it;
         // otherwise backgrounding at this instant strands the old session.
         if(player!=null&&player.getCurrentMediaItem()!=null&&mediaId(old).equals(player.getCurrentMediaItem().mediaId)){
-            advanceQueuedNext(player,player.getCurrentMediaItem(),Player.MEDIA_ITEM_TRANSITION_REASON_AUTO);
+            advanceQueuedNext(player,player.getCurrentMediaItem(),old.manualQueueAdvance?Player.MEDIA_ITEM_TRANSITION_REASON_SEEK:Player.MEDIA_ITEM_TRANSITION_REASON_AUTO);
             return;
         }
         queuedNext=null;
@@ -298,13 +329,19 @@ final class PlayerBridge implements NativePlayerAdapter {
         Session next=queuedNext,current=session;
         if(destroyed||player!=active||next==null||current==null||item==null||
                 !next.queueParentId.equals(current.id)||!mediaId(next).equals(item.mediaId))return;
-        boolean automatic=!background&&supportsEpisodeQueue()&&reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
-        if(!automatic)active.pause();
+        boolean eligible=!background&&supportsEpisodeQueue();
+        boolean automatic=eligible&&reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
+        boolean manual=eligible&&reason==Player.MEDIA_ITEM_TRANSITION_REASON_SEEK&&next.manualQueueAdvance;
+        if(!automatic&&!manual)active.pause();
         clearTimeout();queuedNext=null;
-        next.wantsPlay=current.wantsPlay;
+        next.wantsPlay=manual||current.wantsPlay;
         next.queueTransitionAt=SystemClock.elapsedRealtime();
         session=next;diagnosticFields=new JSONObject();queueTransitions++;
-        try{send(current.id,"queue-transition",new JSONObject().put("id",next.id).put("automatic",automatic));}catch(Exception ignored){}
+        try{
+            JSONObject boundary=new JSONObject().put("id",next.id).put("automatic",automatic).put("manual",manual);
+            if(manual)boundary.put("previous_position_ms",next.manualPreviousPosition).put("previous_duration_ms",next.manualPreviousDuration);
+            send(current.id,"queue-transition",boundary);
+        }catch(Exception ignored){}
         // Retire the finished item as soon as the successor owns playback.
         int index=active.getCurrentMediaItemIndex();
         if(index>0)active.removeMediaItems(0,index);

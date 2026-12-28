@@ -13,7 +13,8 @@ function fixture(options={}){
   const adapter={
     primaryPlayback:()=>options.primary!==false,
     queueNext(data,callbacks){appends.push({data,callbacks});return true},
-    cancelQueuedNext(){calls.push('cancel-queue')}
+    cancelQueuedNext(){calls.push('cancel-queue')},
+    advanceQueuedNext(){calls.push('advance-queue');return options.manualReady!==false}
   };
   const p={item:{series_id:'123',vid_list:Array.from({length:options.episodes||5},(_,i)=>String((i+1)*111)),content_type:'1004'},
     vid:'111',episode:1,generation:1,owner:2,started:true,completed:false,stableSince:1,presentation:{}};
@@ -82,6 +83,17 @@ test('four native episode handoffs reuse exactly the existing prefetch, save eac
   historyGate.resolve(true);
 });
 
+test('manual next only uses the current successor and preserves unfinished viewing history',async()=>{
+  const f=fixture();f.c.episodePrefetch.maybe(f.info());await tick();await tick();
+  assert.equal(f.c.tryManualQueuedMedia3Episode(0,3,0),false);
+  assert.equal(f.c.tryManualQueuedMedia3Episode(0,2,0),true);
+  const q=f.appends[0];q.callbacks.transition({position:18,duration:60,completed:false});
+  assert.equal(f.p.completed,false);
+  assert.equal(f.c.activePlayback.episode,2);
+  assert.equal(f.c.activePlayback.timing.automatic_next,false);
+  assert.deepEqual(f.history.map(row=>[row.episode,row.position,row.completed]),[[1,18,false]]);
+  assert.equal(f.resolveCount(),1);
+});
 test('manual source, quality, account, background and changed prefetch identity reject queued callbacks',async()=>{
   for(const change of [
     c=>c.activePlayback={...c.activePlayback},

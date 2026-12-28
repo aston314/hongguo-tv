@@ -6,6 +6,8 @@ MPV 版在页面之间切换剧集时复用同一个 `libmpv` 客户端和 Andro
 
 MPV 明确选择“软件解码”时有一个受限的快速路径：如果当前会话和目标会话都是 `MpvDecodeMode.SOFTWARE`，当前会话已经出画面，同一个 `libmpv` 客户端仍绑定同一个有效 `SurfaceView`，且没有 stop fence、后台或失败状态，则在原客户端上直接执行 `loadfile ... replace`。新会话仍先暂停，等 `FILE_LOADED` 和新的播放重启信号后才释放加载状态；切换期间旧会话的迟到 `END_FILE` 被忽略。相同 URL 的 reload、解码模式变化、Surface 换代、播放器不健康或生命周期状态不满足时，仍使用完整 stop fence 路径。
 
+调试构建另有受控硬解换源实验：仅 NVIDIA SHIELD、Android 10+、实际 mediacodec-copy、健康同 Surface/会话、完整预取已就绪的同编码同尺寸下一集。保留现有遮罩；六秒未出画或换源失败即禁用本进程实验，恢复完整 stop fence，并保留播放意图。此实验不进入正式版自动硬解路径，须在 117 验证实际画面和回退再决定是否启用。
+
 旧会话的 JavaScript 和 MPV 回调仍然必须经过当前会话检查。回调投递时会绑定当时的会话代次，不能在稍后读取可变的当前会话；未完成 `FILE_LOADED` 的 `END_FILE` 也会被视为换源过程中的 stop 事件而忽略。只有当前会话可以更新进度、首帧、结束和错误状态。若 `SurfaceView` 在 stop fence 期间销毁，先等待 stop 回复和事件队列排空（最多等待现有超时），再按 Surface 代次决定复用或释放旧客户端；不能在 `surfaceDestroyed` 回调中提前打断 fence。Surface 换代后等待新 Surface 可用，再创建客户端并恢复待播源和位置。
 
 这项保护主要针对厂商定制的 32 位 Android 设备上“推荐页可播放、从其它页面点卡片立即退出”的现象。它不能证明所有设备的 native 解码能力，也不能代替设备上的崩溃日志验收。

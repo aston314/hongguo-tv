@@ -62,7 +62,11 @@ test('MPV waits through the Range retry and output-ready windows before full-fil
   standard.context.scheduleRangeStallFallback(standard.playback);
   assert.equal(standard.timers[0].delay, 45000);
 
-  const outputTimeout = Number(mpvSource.match(/postDelayed\(target\.timeout, (\d+)\)/)[1]);
+  const modeTimeouts = mpvSource.match(/postDelayed\(target\.timeout, target\.experimentalHardwareReplace \? (\d+) : (\d+)\)/);
+  assert.ok(modeTimeouts, 'bounded hardware experiment must preserve the normal timeout');
+  assert.equal(Number(modeTimeouts[1]), 6000, 'debug prepared source quickly falls back to normal stop fence');
+  const outputTimeout = Number(modeTimeouts[2]);
+  assert.equal(outputTimeout, 25000);
   const rangeTimeoutSeconds = Number(rangeSource.match(/miniReelRangeRequestTimeout = (\d+) \* time\.Second/)[1]);
   const rangeRetries = Number(rangeSource.match(/miniReelRangeRetries\s*=\s*(\d+)/)[1]);
   const delayValues = rangeSource.match(/miniReelRangeRetryDelays = \[\.\.\.\]time\.Duration\{([^}]+)\}/)[1];

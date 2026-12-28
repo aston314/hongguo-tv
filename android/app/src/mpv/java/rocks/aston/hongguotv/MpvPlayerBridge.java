@@ -32,6 +32,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     private volatile Session session;
     private MPVLib player;
     private boolean enhancedScaling;
+    private boolean hardwareInPlaceDisabled;
     private volatile boolean inPlaceReplaceAvailable;
     private boolean playerSurfaceAttached;
     private boolean playerQuiescent = true;
@@ -61,6 +62,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         MPVLib player;
         boolean outputReady, wantsPlay, terminal, completedEof, pendingSeek, inPlaceReplacement, pauseAfterFirstFrame;
         boolean softwareFallback;
+        boolean experimentalHardwareReplace;
         // Per-source state: the shared libmpv client must not carry this ratio
         // or its detection budget across manual/automatic episode changes.
         String portraitAspectOverride = "";
@@ -201,10 +203,33 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             replaceInPlace(old, new Session(generation, id, source, data, nextMode));
             return;
         }
+        if(MediaUrlPolicy.valid(source)&&old!=null&&!old.source.equals(source)&&canExperimentHardwareReplace(old,nextMode,data)){
+            generation++;
+            Session next=new Session(generation,id,source,data,nextMode);
+            next.experimentalHardwareReplace=true;
+            android.util.Log.i("HongguoTV-MPV","Debug prepared hardware in-place transition");
+            replaceInPlace(old,next);
+            return;
+        }
         requestStop(id, source, data);
     }
 
+    private boolean canExperimentHardwareReplace(Session old,MpvDecodeMode nextMode,JSONObject data){
+        if(old.player==null||old.mode!=MpvDecodeMode.AUTOMATIC||nextMode!=old.mode)return false;
+        try{
+            boolean allowed=MpvSourceTransitionPolicy.experimentalHardwareEligible(BuildConfig.DEBUG,android.os.Build.VERSION.SDK_INT,
+                android.os.Build.MANUFACTURER,android.os.Build.MODEL,hardwareInPlaceDisabled,old.softwareFallback,
+                data.optBoolean("prepared_episode",false),property(old.player,"hwdec-current"),
+                property(old.player,"video-codec"),data.optString("video_codec",""),
+                old.output.width,old.output.height,data.optInt("video_width"),data.optInt("video_height"));
+            return allowed&&mayReplaceInPlace(old,nextMode,true);
+        }catch(RuntimeException ignored){return false;}
+    }
+
     private boolean mayReplaceInPlace(Session old, MpvDecodeMode nextMode) {
+        return mayReplaceInPlace(old,nextMode,false);
+    }
+    private boolean mayReplaceInPlace(Session old, MpvDecodeMode nextMode,boolean experimentalHardware) {
         boolean currentReady = session == old && !destroyed && old.generation == generation
             && (!old.terminal || old.completedEof) && old.errorKind.isEmpty()
             && old.fileEntryId >= 0 && old.output.loaded && old.outputReady;
@@ -213,7 +238,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             && old.surfaceEpoch == surfaceEpoch && surfaceAvailable();
         return MpvSourceTransitionPolicy.mayReplaceInPlace(
             old.mode, nextMode, currentReady, samePlayerAndSurface,
-            stopFence.isActive(), background);
+            stopFence.isActive(), background,experimentalHardware);
     }
 
     private void replaceInPlace(Session old, Session target) {
@@ -578,7 +603,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if (target.timeout != null) handler.removeCallbacks(target.timeout);
         if (background || target.outputReady) return;
         target.timeout = () -> { if (current(target) && !target.outputReady && !background) fail(target, "output_timeout"); };
-        handler.postDelayed(target.timeout, 25000);
+        handler.postDelayed(target.timeout, target.experimentalHardwareReplace ? 6000 : 25000);
     }
     private void rendered(Session target) {
         if (!current(target) || target.player == null) return;
@@ -603,6 +628,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if (!target.outputReady) {
             target.outputReady = true;
             target.outputReadyAt = SystemClock.uptimeMillis();
+            if(target.experimentalHardwareReplace)android.util.Log.i("HongguoTV-MPV","Debug hardware in-place output ready ms="+(target.outputReadyAt-target.loadRequestedAt));
             handler.removeCallbacks(target.timeout);
             JSONObject detail = new JSONObject();
             try { detail.put("width", target.output.width).put("height", target.output.height)
@@ -710,6 +736,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     private void retrySoftware(Session target, String reason, boolean rememberProfile) {
         if (!current(target) || !MpvFallbackPolicy.canRetryInSoftware(target.mode,
                 target.softwareFallback, isHardwareDecoder(target.player), reason)) return;
+        if(target.experimentalHardwareReplace)hardwareInPlaceDisabled=true;
         if (rememberProfile) {
             String profile = currentDecodeProfile(target);
             if (decodeMemory.learn(profile))
@@ -764,6 +791,19 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     }
     private void fail(Session target, String kind, int code) {
         if (!current(target)) return;
+        // A failed optimistic hardware transition first returns to the known
+        // stop-fenced hardware path, not a permanent software downgrade.
+        if(target.experimentalHardwareReplace&&!target.outputReady){
+            hardwareInPlaceDisabled=true;
+            try{
+                JSONObject payload=new JSONObject(target.data.toString());
+                payload.put("start_position",target.position/1000.0).put("paused",!target.wantsPlay)
+                    .put("prepared_episode",false);
+                android.util.Log.i("HongguoTV-MPV","Debug hardware transition fallback: "+kind);
+                requestStop(target.id,target.source,payload,false,"hardware_replace_retry");
+                return;
+            }catch(Exception ignored){}
+        }
         if (MpvFallbackPolicy.canRetryInSoftware(target.mode, target.softwareFallback,
                 isHardwareDecoder(target.player), kind, target.output.videoDecodeError())) {
             retrySoftware(target, kind, false);
@@ -846,6 +886,8 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 .put("hwdec_active_request", activeHwdec(target))
                 .put("software_fallback", target.softwareFallback)
                 .put("fallback_reason", target.fallbackReason)
+                .put("experimental_hardware_replace",target.experimentalHardwareReplace)
+                .put("hardware_replace_disabled",hardwareInPlaceDisabled)
                 .put("portrait_aspect_override", target.portraitAspectOverride)
                 .put("green_frame_probe_count", target.greenProbes)
                 .put("green_frame_streak", target.greenStreak)

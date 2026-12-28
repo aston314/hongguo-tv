@@ -20,7 +20,7 @@
   // Starting thresholds for device validation; tune from local diagnostics, not version assumptions.
   var FALLBACK_POLICY = { zeroProgressMs: 1800, firstFrameMs: 3000, preferenceTtlMs: 30 * 24 * 60 * 60 * 1000 };
   var PREFERENCE_KEY = 'hongguo.native-player.preference.v1';
-  var fixedNative = false, sourceCodec = '', sourceWidth = 0, sourceHeight = 0;
+  var fixedNative = false, sourceCodec = '', sourceWidth = 0, sourceHeight = 0, preparedEpisode = false;
   var preserveNativePlayerNextSource = false, preserveNativePlayerForLoad = false;
   var queuedSource = null, retiredQueuedSource = null;
   try { nativeEnabled = !!(bridge && bridge.isAvailable && bridge.isAvailable()); } catch (ignored) {}
@@ -301,7 +301,7 @@
     nativeDiagnosticId = diagnosticPage + '-' + loadId;
     var payload = JSON.stringify({ source: localSource(state.source), start_position: state.currentTime || 0,
       paused: false, speed: state.playbackRate || 1, video_codec: String(sourceCodec || '').slice(0, 256),
-      video_width: sourceWidth, video_height: sourceHeight, diagnostic_id: nativeDiagnosticId });
+      video_width: sourceWidth, video_height: sourceHeight, prepared_episode: preparedEpisode, diagnostic_id: nativeDiagnosticId });
     try { nativeRequested = true; bridge.play(loadId, payload); } catch (error) { nativeRequested = false; dispatch('error', error); }
   }
   function beginNativeSource(id, preservePlayer) {
@@ -310,18 +310,23 @@
       else if (bridge.begin) bridge.begin(id);
     } catch (ignoredBegin) {}
   }
+  function clearManualQueueTimer(queued) {
+    if (queued && queued.manualTimer) { clearTimeout(queued.manualTimer); queued.manualTimer = null; }
+  }
   function cancelQueuedSource() {
     var queued = queuedSource;
+    clearManualQueueTimer(queued);
     queuedSource = null;
     if (!queued) return;
     retiredQueuedSource = queued;
     try { bridge.cancelQueuedNext(queued.parent, queued.id); } catch (ignoredQueueCancel) {}
   }
-  function rejectQueuedTransition(queued) {
+  function rejectQueuedTransition(queued, detail) {
+    clearManualQueueTimer(queued);
     queuedSource = null; retiredQueuedSource = null;
     try { bridge.cancelQueuedNext(queued.parent, queued.id); } catch (ignoredQueueCancel) {}
     nativeRequested = false;
-    if (queued.callbacks.rejected && queued.callbacks.rejected()) {
+    if ((!detail || detail.automatic !== false) && queued.callbacks.rejected && queued.callbacks.rejected()) {
       if (isFinite(state.duration)) state.currentTime = state.duration;
       state.ended = true; state.paused = true;
       notifyPlaybackActive(false);
@@ -417,7 +422,7 @@
   }
   function resetToDomSource(next) {
     cancelQueuedSource();
-    sourceCodec = ''; sourceWidth = sourceHeight = 0;
+    sourceCodec = ''; sourceWidth = sourceHeight = 0; preparedEpisode = false;
     clearFallbackTimer();
     pendingDomResume = null;
     notifyPlaybackActive(false);
@@ -495,9 +500,9 @@
   }
 
   var proxy = {
-    setSourceCodec: function (value, width, height) {
+    setSourceCodec: function (value, width, height, prepared) {
       sourceCodec = typeof value === 'string' ? value.trim() : '';
-      sourceWidth = Number(width) || 0; sourceHeight = Number(height) || 0;
+      sourceWidth = Number(width) || 0; sourceHeight = Number(height) || 0; preparedEpisode = prepared === true;
     },
     getAttribute: function (name) { return name === 'src' ? (state.source || null) : domVideo.getAttribute(name); },
     setAttribute: function (name, value) { if (name === 'src') proxy.src = value; else domVideo.setAttribute(name, value); },
@@ -581,33 +586,45 @@
     event: function (id, name, detail) {
       if (!isNative() || id !== loadId) return;
       detail = detail || {};
-      if (name === 'queue-ready') return;
+      if (name === 'queue-ready') {
+        if (queuedSource && detail.id === queuedSource.id) queuedSource.ready = true;
+        return;
+      }
       if (name === 'queue-unavailable') {
         if (queuedSource && detail.id === queuedSource.id) {
-          var unavailable = queuedSource; queuedSource = null;
-          if (unavailable.callbacks.cancelled) unavailable.callbacks.cancelled();
+          var unavailable = queuedSource; clearManualQueueTimer(unavailable); queuedSource = null;
+          if (unavailable.manualRequested && unavailable.callbacks.manualFailed) unavailable.callbacks.manualFailed();
+          else if (unavailable.callbacks.cancelled) unavailable.callbacks.cancelled();
         }
         return;
       }
       if (name === 'queue-transition') {
         var queued = queuedSource;
         if (!queued || detail.id !== queued.id) {
-          if (retiredQueuedSource && detail.id === retiredQueuedSource.id) rejectQueuedTransition(retiredQueuedSource);
+          if (retiredQueuedSource && detail.id === retiredQueuedSource.id) rejectQueuedTransition(retiredQueuedSource, detail);
           return;
         }
-        var accepted = false;
-        try { accepted = detail.automatic !== false && primaryMedia3 && prefersPrimaryMedia3() && queued.callbacks.accept(); } catch (ignoredAccept) {}
+        clearManualQueueTimer(queued);
+        var accepted = false, manual = detail.manual === true && queued.manualRequested === true;
+        var automatic = detail.automatic !== false && !manual;
+        try { accepted = (automatic || manual) && primaryMedia3 && prefersPrimaryMedia3() && queued.callbacks.accept(); } catch (ignoredAccept) {}
         if (!accepted) {
-          rejectQueuedTransition(queued);
+          rejectQueuedTransition(queued, detail);
+          if (queued.manualRequested && detail.manual === true && queued.callbacks.manualFailed) queued.callbacks.manualFailed();
           return;
         }
-        var previous = { position: state.currentTime, duration: state.duration };
+        var previous = { position: state.currentTime, duration: state.duration, completed: automatic };
+        if (manual) {
+          if (typeof detail.previous_position_ms === 'number' && isFinite(detail.previous_position_ms)) previous.position = Math.max(0, detail.previous_position_ms / 1000);
+          if (typeof detail.previous_duration_ms === 'number' && isFinite(detail.previous_duration_ms)) previous.duration = Math.max(previous.position, detail.previous_duration_ms / 1000);
+          state.paused = false;
+        }
         queuedSource = null; retiredQueuedSource = null;
         loadId = queued.id;
         nativeDiagnosticId = queued.diagnosticId;
         state.source = queued.data.path;
         sourceCodec = queued.data.video_codec || '';
-        sourceWidth = Number(queued.data.video_width) || 0; sourceHeight = Number(queued.data.video_height) || 0;
+        sourceWidth = Number(queued.data.video_width) || 0; sourceHeight = Number(queued.data.video_height) || 0; preparedEpisode = false;
         state.currentTime = 0; state.startPosition = 0; state.duration = NaN;
         state.ended = false; state.seeking = false; state.seekPending = false; state.started = false;
         state.readyState = 1; state.videoWidth = 0; state.videoHeight = 0;
@@ -713,12 +730,30 @@
         if (!bridge.supportsEpisodeQueue()) return false;
         var id = 'hongguo-' + (++sequence);
         retiredQueuedSource = null;
-        queuedSource = { id: id, parent: loadId, data: data, callbacks: callbacks, diagnosticId: diagnosticPage + '-' + id };
+        queuedSource = { id: id, parent: loadId, data: data, callbacks: callbacks, ready: false, manualRequested: false, diagnosticId: diagnosticPage + '-' + id };
         bridge.queueNext(loadId, id, JSON.stringify({ source: localSource(data.path), video_codec: data.video_codec || '',
           video_width: Number(data.video_width) || 0, video_height: Number(data.video_height) || 0,
           diagnostic_id: queuedSource.diagnosticId }));
         return true;
       } catch (ignoredQueue) { cancelQueuedSource(); return false; }
+    },
+    advanceQueuedNext: function () {
+      var queued = queuedSource;
+      if (!primaryMedia3 || !prefersPrimaryMedia3() || !queued || !queued.ready || !bridge.advanceQueuedNext ||
+          queued.parent !== loadId || !isNative() || !nativeRequested || state.ended) return false;
+      if (queued.manualRequested) return true;
+      queued.manualRequested = true;
+      try {
+        bridge.advanceQueuedNext(queued.parent, queued.id);
+        // A queue seek should change the media-item identity promptly. A
+        // missing callback must not strand a user's next-episode command.
+        if (queuedSource === queued) queued.manualTimer = setTimeout(function () {
+          if (queuedSource !== queued || !queued.manualRequested) return;
+          cancelQueuedSource();
+          if (queued.callbacks.manualFailed) queued.callbacks.manualFailed();
+        }, 2000);
+        return true;
+      } catch (ignoredAdvance) { queued.manualRequested = false; return false; }
     },
     cancelQueuedNext: cancelQueuedSource,
     preservePlayerForNextSource: function () {
