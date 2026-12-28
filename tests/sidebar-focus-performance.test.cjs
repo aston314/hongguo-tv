@@ -51,7 +51,7 @@ function fixture(cardCount) {
     zoneOf: element => element.zone, firstContentFocus: () => cards[0],
     revealSidebarFocus() {}
   });
-  vm.runInContext(slice('focusables', 'revealSidebarFocus') + slice('goFocus', 'firstContentFocus') +
+  vm.runInContext(slice('focusables', 'revealSidebarFocus') + slice('revealMediaPosterFocus', 'zoneOf') + slice('goFocus', 'firstContentFocus') +
     slice('moveWithinZone', 'moveGrid') + slice('moveFrom', 'accountKeypadOpen'), context);
   context.document.activeElement = items[0]; context.paintFocus(items[0]);
   return {context, items, cards, reads};

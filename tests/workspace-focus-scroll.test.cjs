@@ -51,7 +51,7 @@ function runtime(mode = 'account') {
     focusables: () => [logout],
     window: { getComputedStyle: value => ({ visibility: 'visible', overflowY: value === page ? 'auto' : 'visible' }) }
   });
-  vm.runInContext(['revealSidebarFocus', 'zoneOf', 'goFocus', 'moveFrom'].map(fn).join('\n'), context);
+  vm.runInContext(['revealSidebarFocus', 'revealMediaPosterFocus', 'zoneOf', 'goFocus', 'moveFrom'].map(fn).join('\n'), context);
   return { context, document, nodes, page, logout, sync, merge, sidebar, button };
 }
 

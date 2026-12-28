@@ -98,7 +98,8 @@
       var reason = document.createElement('span');
       reason.className = 'ai-search-result-reason';
       reason.textContent = item.reason || (Array.isArray(item.tags) ? item.tags.join(' · ') : '');
-      card.appendChild(image);
+      var artwork = document.createElement('span'); artwork.className = 'drama-poster';
+      artwork.appendChild(image); card.appendChild(artwork);
       card.appendChild(title);
       card.appendChild(meta);
       card.appendChild(reason);

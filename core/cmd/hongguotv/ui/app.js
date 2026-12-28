@@ -1326,6 +1326,27 @@
     }
   }
 
+  function revealMediaPosterFocus(element) {
+    if (!element || !element.classList || !['catalog-card', 'search-result-card', 'new-card', 'library-card', 'end-recommendation-card', 'follow-card', 'related-card', 'actor-work-card'].some(function (name) { return element.classList.contains(name); })) return;
+    var node = element.parentElement, inset = 10;
+    while (node) {
+      var style = window.getComputedStyle(node), bounds = node.getBoundingClientRect(), rect = element.getBoundingClientRect();
+      if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+        var top = bounds.top + (node.clientTop || 0) + inset;
+        var bottom = top + node.clientHeight - inset * 2;
+        if (rect.top < top || rect.height > bottom - top) node.scrollTop = Math.max(0, node.scrollTop + rect.top - top);
+        else if (rect.bottom > bottom) node.scrollTop += rect.bottom - bottom;
+      }
+      if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && node.scrollWidth > node.clientWidth) {
+        var left = bounds.left + (node.clientLeft || 0) + inset;
+        var right = left + node.clientWidth - inset * 2;
+        if (rect.left < left) node.scrollLeft = Math.max(0, node.scrollLeft + rect.left - left);
+        else if (rect.right > right) node.scrollLeft += rect.right - right;
+      }
+      node = node.parentElement;
+    }
+  }
+
   function zoneOf(element) {
     if (!element) return '';
     if (element.closest && element.closest('.mini-player-overlay')) return 'miniPlayer';
@@ -1457,6 +1478,7 @@
     }
     element.focus();
     markFocus(element);
+    revealMediaPosterFocus(element);
     if (zoneOf(element) === 'sidebar') revealSidebarFocus(element);
     else if (element.classList.contains('watch-stat-action')) {
       var preferencePanel = element.hasAttribute('data-stat-kind') && element.closest('.watch-stat-preferences');
@@ -6766,7 +6788,8 @@
       var meta = document.createElement('span');
       meta.className = 'catalog-card-meta';
       meta.textContent = catalogMeta(item);
-      card.appendChild(image);
+      var artwork = document.createElement('span'); artwork.className = 'catalog-card-artwork';
+      artwork.appendChild(image); card.appendChild(artwork);
       card.appendChild(title);
       card.appendChild(meta);
       card.addEventListener('click', function () { startPlayer(item, card); });
@@ -7625,7 +7648,8 @@
       var image = document.createElement('img'); image.className = 'actor-work-image'; setCover(image, item);
       var title = document.createElement('strong'); title.className = 'actor-work-title'; setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
       var meta = document.createElement('span'); meta.className = 'actor-work-meta'; meta.textContent = dramaMeta(item);
-      card.appendChild(image); card.appendChild(title); card.appendChild(meta);
+      var artwork = document.createElement('span'); artwork.className = 'drama-poster';
+      artwork.appendChild(image); card.appendChild(artwork); card.appendChild(title); card.appendChild(meta);
       card.addEventListener('click', function () {
         var returnFocus = actorWorksReturnFocus;
         closeActorWorks(false);
