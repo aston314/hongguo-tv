@@ -572,6 +572,7 @@
     }
   });
   var applicationInBackground = false;
+  var idlePrefetchBlockedUntil = 0;
   var playbackPreferences = { speed: 1, volume: 100, quality: '', danmaku: false, danmaku_region: 'current', danmaku_size: 100, prefetch_mode: 'full', portrait_background: 'black' };
   var episodePrefetchSettings = null;
   var recommendationDirectionSettings = null;
@@ -3846,6 +3847,12 @@
     if (preparing) setPlayerStatus(uiText('ui.playbackPausedRetry', '视频准备已暂停，请重试'), true);
     clearTimeout(controlsTimer);
   }
+  function trimIdlePlaybackMemory() {
+    // An already claimed handoff was removed from the speculative slot.
+    // Keep its playback and the user's history/settings untouched.
+    idlePrefetchBlockedUntil = Date.now() + 30000;
+    episodePrefetch.cancelPending();
+  }
   function resumeFromBackground() {
     applicationInBackground = false;
     if (typeof syncPhoneSearch === 'function') syncPhoneSearch();
@@ -3894,7 +3901,7 @@
     pendingAccountHomeProgram = null;
     startPlayer({ series_id: program.series_id, title: program.title, intro: '', cover: '' }, null, { cardLaunch: !!program.cardLaunch });
   }
-  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); else if (current && current.id === 'ai-search-input') goFocus(document.getElementById('ai-search-submit')); }, openHomeProgram: openHomeProgram };
+  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, trimIdlePlaybackMemory: trimIdlePlaybackMemory, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); else if (current && current.id === 'ai-search-input') goFocus(document.getElementById('ai-search-submit')); }, openHomeProgram: openHomeProgram };
 
   function miniPlayerState() {
     var video = document.getElementById('hero-video');
@@ -5736,7 +5743,7 @@
   }
   function maybePrefetchNextEpisode(video) {
     var playback = activePlayback;
-    if (!playback) return;
+    if (!playback || typeof idlePrefetchBlockedUntil !== 'undefined' && Date.now() < idlePrefetchBlockedUntil) return;
     var mode = typeof effectiveEpisodePrefetchMode === 'function' ? effectiveEpisodePrefetchMode() : 'range';
     episodePrefetch.maybe({ item: playback.item, series_id: playback.item.series_id, vid: playback.vid,
       episode: playback.episode, quality: playbackPreferences.quality, generation: playback.generation, owner: accountEpoch,

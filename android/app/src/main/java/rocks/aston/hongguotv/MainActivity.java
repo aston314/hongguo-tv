@@ -792,6 +792,22 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        if (playerBridge != null) playerBridge.onStop();
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (!PlaybackMemoryPolicy.trimSpeculation(level)) return;
+        if (playerBridge != null) playerBridge.onTrimMemory(level);
+        if (webView != null && pageReady) {
+            webView.evaluateJavascript("window.HongguoTV && window.HongguoTV.trimIdlePlaybackMemory()", null);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         activityForeground = true;
