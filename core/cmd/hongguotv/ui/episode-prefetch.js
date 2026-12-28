@@ -54,27 +54,37 @@
           !isFinite(info.stable_seconds) || info.stable_seconds < stableThreshold(info)) return;
       var identity = key(info);
       if (entry && entry.key === identity) {
-        if (entry.state === 'failed' && entry.attempts <= maxRetries && now() >= entry.retryAt &&
-            (!retryWindow || now() - entry.timing.started_at < retryWindow)) run(entry);
-        // A long episode may outlive the early prepared URL. Use the same
-        // single extra-attempt budget to refresh near the end, while there is
-        // still time to prepare it, rather than polling throughout playback.
-        else if (entry.state === 'ready' && maxAgeFor(entry) && now() - entry.timing.ready_at >= maxAgeFor(entry) &&
+        if (entry.state === 'failed' && entry.pendingFullFallback && !entry.fullFallbackAttempted && now() >= entry.retryAt) {
+          run(entry, true);
+        } else if (entry.state === 'failed' && entry.attempts <= maxRetries && now() >= entry.retryAt &&
+            (!retryWindow || now() - entry.timing.started_at < retryWindow)) {
+          run(entry, false);
+        } else if (entry.state === 'ready' && maxAgeFor(entry) && now() - entry.timing.ready_at >= maxAgeFor(entry) &&
             entry.attempts <= maxRetries && info.duration - info.position <= 30) {
+          // A long episode may outlive the early prepared URL. Use the same
+          // single extra-attempt budget to refresh near the end, while there is
+          // still time to prepare it, rather than polling throughout playback.
           entry.timing.started_at = now();
-          run(entry);
+          run(entry, false);
         }
         return;
       }
       cancel();
-      var candidate = { key: identity, info: info, target: null, attempts: 0, missingStrongEtagFailures: 0, fullFallbackAttempted: false, timing: { started_at: now(), ready_at: 0 },
+      var candidate = { key: identity, info: info, target: null, attempts: 0,
+        missingStrongEtagFailures: 0, nonWeakEtagFailures: 0, weakEtagVid: '',
+        pendingFullFallback: false, fullFallbackAttempted: false,
+        timing: { started_at: now(), ready_at: 0 },
         request: typeof AbortController === 'function' ? new AbortController() : null };
       entry = candidate;
-      run(candidate);
+      run(candidate, false);
     }
     function run(candidate, allowFullOnMissingEtag) {
       if (candidate.state === 'ready' && options.onInvalidate)
         try { options.onInvalidate(candidate.info); } catch (ignoredInvalidate) {}
+      if (allowFullOnMissingEtag) {
+        candidate.pendingFullFallback = false;
+        candidate.fullFallbackAttempted = true;
+      }
       candidate.state = 'pending';
       candidate.attempts++;
       candidate.target = null;
@@ -90,13 +100,7 @@
             (target.mode || '') !== (info.mode || '') || strategyOf(target) !== strategyOf(info) || !sameValue(target.owner, info.owner) ||
             candidate.expectedVid && candidate.expectedVid !== target.vid) return null;
         candidate.target = target;
-        var prepareTarget = target;
-        var useFullOnMissingEtag = !!(fullFallbackAfterMissingEtagRetries && strategyOf(candidate.info) === 'range' &&
-          (allowFullOnMissingEtag || (maxRetries > 0 && candidate.attempts > maxRetries && candidate.missingStrongEtagFailures > 0)));
-        if (useFullOnMissingEtag) {
-          candidate.fullFallbackAttempted = true;
-          prepareTarget = Object.assign({}, target, { full_on_missing_etag: true });
-        }
+        var prepareTarget = allowFullOnMissingEtag ? Object.assign({}, target, { full_on_missing_etag: true }) : target;
         return options.prepare(prepareTarget, candidate.request && candidate.request.signal);
       }).then(function (data) {
         if (!current(candidate)) return null;
@@ -112,16 +116,30 @@
         // Retry only on a later eligible playback tick, never while paused,
         // hidden, cancelled or already handed to foreground playback.
         var missingStrongEtag = !!(error && String(error.code || '').toUpperCase() === 'RANGE_WEAK_ETAG');
-        if (missingStrongEtag) candidate.missingStrongEtagFailures++;
-        if (current(candidate)) {
-          if (isRetryableError(error) && candidate.attempts <= maxRetries &&
+        if (missingStrongEtag) {
+          var targetVid = candidate.target ? String(candidate.target.vid || '') : '';
+          if (!candidate.weakEtagVid || candidate.weakEtagVid === targetVid) {
+            candidate.weakEtagVid = targetVid;
+            candidate.missingStrongEtagFailures++;
+          } else {
+            candidate.nonWeakEtagFailures++;
+          }
+        } else {
+          candidate.nonWeakEtagFailures++;
+        }
+        if (current(candidate) && !candidate.claimed) {
+          if (!allowFullOnMissingEtag && isRetryableError(error) && candidate.attempts <= maxRetries &&
               (!retryWindow || now() - candidate.timing.started_at + retryDelay < retryWindow)) {
             candidate.state = 'failed';
             candidate.retryAt = now() + retryDelay;
-          } else if (fullFallbackAfterMissingEtagRetries && missingStrongEtag && !candidate.fullFallbackAttempted &&
-              strategyOf(candidate.info) === 'range' && candidate.missingStrongEtagFailures >= 2) {
-            run(candidate, true);
+          } else if (!allowFullOnMissingEtag && fullFallbackAfterMissingEtagRetries && maxRetries > 0 &&
+              strategyOf(candidate.info) === 'range' && !candidate.fullFallbackAttempted &&
+              candidate.nonWeakEtagFailures === 0 && candidate.missingStrongEtagFailures === maxRetries + 1) {
+            candidate.state = 'failed';
+            candidate.pendingFullFallback = true;
+            candidate.retryAt = now();
           } else {
+            candidate.pendingFullFallback = false;
             candidate.state = 'unavailable';
           }
         }

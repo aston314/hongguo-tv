@@ -42,9 +42,14 @@
   var MAX_JSON = 5 * 1024 * 1024;
   var MAX_MEDIA = 512 * 1024 * 1024;
   var MAX_PREFETCH_FULL_MEDIA = 16 * 1024 * 1024;
+  var PREFETCH_WEAK_ETAG_THRESHOLD = 4;
+  var WEAK_ETAG_HISTORY_TTL = 60000;
   var jobs = Object.create(null);
   var fullDownloads = Object.create(null);
   var rangeSources = Object.create(null);
+  var weakEtagPrefetchHistory = Object.create(null);
+  var speculativeFullReady = Object.create(null);
+  var activeSpeculativeFull = null;
   var mediaStatus = Object.create(null);
   var audioJobs = Object.create(null), audioCache = [];
   var preparationReports = Object.create(null);
@@ -1244,6 +1249,67 @@
     });
   }
 
+  function recordWeakEtagOutcome(token, error) {
+    var now = Date.now();
+    Object.keys(weakEtagPrefetchHistory).forEach(function (key) {
+      if (now - weakEtagPrefetchHistory[key].firstAt > WEAK_ETAG_HISTORY_TTL) delete weakEtagPrefetchHistory[key];
+    });
+    if (!error || !error.requiresFullFile) {
+      delete weakEtagPrefetchHistory[token];
+      return;
+    }
+    var existing = weakEtagPrefetchHistory[token];
+    if (!existing || now - existing.firstAt > WEAK_ETAG_HISTORY_TTL) {
+      var keys = Object.keys(weakEtagPrefetchHistory);
+      while (keys.length >= 16) delete weakEtagPrefetchHistory[keys.shift()];
+      weakEtagPrefetchHistory[token] = { count: 1, firstAt: now, lastAt: now };
+    } else {
+      existing.count++;
+      existing.lastAt = now;
+    }
+  }
+
+  function hasExhaustedWeakEtagRetries(token) {
+    var entry = weakEtagPrefetchHistory[token];
+    if (!entry) return false;
+    if (Date.now() - entry.firstAt > WEAK_ETAG_HISTORY_TTL) {
+      delete weakEtagPrefetchHistory[token];
+      return false;
+    }
+    return entry.count >= PREFETCH_WEAK_ETAG_THRESHOLD;
+  }
+
+  function abortActiveSpeculativeFull(reason) {
+    if (activeSpeculativeFull && activeSpeculativeFull.record && !activeSpeculativeFull.record.foregroundUsers) {
+      var slot = activeSpeculativeFull;
+      activeSpeculativeFull = null;
+      slot.record.resolveCancel.abort(reason || 'PLAYBACK_PREPARATION_CANCELLED');
+    }
+  }
+
+  function claimSpeculativeFullSlot(record, jobKey) {
+    if (activeSpeculativeFull && activeSpeculativeFull.record !== record) {
+      abortActiveSpeculativeFull('SPECULATIVE_PREFETCH_SUPERSEDED');
+    }
+    var slot = { key: jobKey, record: record };
+    activeSpeculativeFull = slot;
+    return slot;
+  }
+
+  function releaseSpeculativeFullSlot(slot) {
+    if (activeSpeculativeFull === slot) activeSpeculativeFull = null;
+  }
+
+  function pruneSpeculativeFullReady() {
+    var now = Date.now();
+    var keys = Object.keys(speculativeFullReady);
+    keys.forEach(function (key) {
+      if (now - speculativeFullReady[key].preparedAt >= RANGE_PREPARATION_TTL) delete speculativeFullReady[key];
+    });
+    keys = Object.keys(speculativeFullReady);
+    while (keys.length > 2) delete speculativeFullReady[keys.shift()];
+  }
+
   function prepare(seriesID, vid, quality, fallback, mode, prefetch, signal, contentType, options) {
     if (signal && signal.aborted) return Promise.reject(preparationCancelled());
     if (!validID(seriesID) || !validID(vid)) return Promise.reject(fail('播放参数无效'));
@@ -1258,6 +1324,9 @@
     var jobKey = token;
     var root = ensureCacheRoot(); var dir = path.join(root, token); var file = path.join(dir, token + '.mp4');
     mediaCache.prune(false);
+    if (!prefetch && activeSpeculativeFull && activeSpeculativeFull.key !== jobKey && !activeSpeculativeFull.record.foregroundUsers) {
+      abortActiveSpeculativeFull('FOREGROUND_PLAYBACK_PRIORITY');
+    }
     function resultWithReport(result, report, shared, cached) {
       // In-flight reports were selected when the request began. A late result
       // from an older drama must not replace a newer foreground diagnostic.
@@ -1278,14 +1347,22 @@
     }
     function useJob(record, shared) {
       record.users++;
-      if (!prefetch) { record.foreground = true; record.foregroundUsers++; lastForegroundPreparation = record.report; }
+      if (!prefetch) {
+        record.foreground = true;
+        record.foregroundUsers++;
+        lastForegroundPreparation = record.report;
+        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull = null;
+      }
       return new Promise(function (resolve, reject) {
         var done = false;
         function leave() {
           if (done) return false; done = true;
           if (signal) signal.removeEventListener('abort', aborted);
           if (record.users === 1) clearTimeout(record.deadlineTimer);
-          if (--record.users === 0 && (!record.settled || record.fullRecovery || record.speculativeFullActive)) record.resolveCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
+          if (--record.users === 0 && (!record.settled || record.fullRecovery || record.speculativeFullActive)) {
+            record.resolveCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
+            if (record.cleanup) record.cleanup();
+          }
           if (!prefetch && --record.foregroundUsers === 0 && (!record.settled || record.fullRecovery) && record.recoveryCancel) {
             record.recoveryCancel.abort('PLAYBACK_PREPARATION_CANCELLED');
           }
@@ -1312,14 +1389,15 @@
         if (signal) { signal.addEventListener('abort', aborted); if (signal.aborted) { aborted(); return; } }
         record.promise.then(ready, function (error) {
           if (done) return;
-          var allowSpeculativeFull = allowUnversionedFullPrefetch && error && error.requiresFullFile === true;
+          var allowSpeculativeFull = !!(prefetch && record.allowSpeculativeFull && error && error.requiresFullFile === true);
           // Only an active foreground caller may start the existing full-file
-          // fallback, except when missing-strong-ETag retries are exhausted and
-          // the caller explicitly permits the bounded 16 MiB background download.
+          // fallback, except when missing-strong-ETag retries are exhausted on
+          // both client and server and the caller permits the bounded 16 MiB
+          // background download.
           if (!wantsRange || (prefetch && !allowSpeculativeFull) || !record.fullFallback || error.name === 'AbortError' || record.resolveCancel.signal.aborted) { failed(error); return; }
           Promise.resolve().then(function () {
             if (done) throw preparationCancelled();
-            return record.fullFallback(error, allowSpeculativeFull);
+            return record.fullFallback(error, !(!prefetch || record.foregroundUsers > 0));
           }).then(ready, failed);
         });
       });
@@ -1330,6 +1408,19 @@
       return Promise.resolve(resultWithReport({ path: '/minireel-proxy/media/' + token + '.mp4', quality: rangeSources[token].quality || quality || '', qualities: [], vid: vid, mode: 'range' }, rangeSources[token].preparationTiming, false, true));
     }
     if (jobs[jobKey] && !jobs[jobKey].resolveCancel.signal.aborted) return useJob(jobs[jobKey], true);
+    pruneSpeculativeFullReady();
+    if (wantsRange && speculativeFullReady[token]) {
+      var readyFull = speculativeFullReady[token];
+      var readyFullFile = path.join(root, readyFull.fullToken, readyFull.fullToken + '.mp4');
+      if (Date.now() - readyFull.preparedAt < RANGE_PREPARATION_TTL && fileExists(readyFullFile)) {
+        mediaCache.touch(readyFull.fullToken, true);
+        return Promise.resolve(resultWithReport({
+          path: readyFull.path, quality: readyFull.quality || quality || '', qualities: readyFull.qualities || [],
+          vid: vid, mode: 'full', range_fallback: readyFull.rangeFallback
+        }, readyFull.preparationTiming || { media_mode: 'full', media_preparation_stage: 'ready' }, false, true));
+      }
+      delete speculativeFullReady[token];
+    }
     if (!wantsRange && fileExists(file)) {
       mediaCache.touch(token, true);
       return Promise.resolve(resultWithReport({ path: '/minireel-proxy/media/' + token + '.mp4', quality: quality || '', qualities: [], vid: vid, mode: 'full' }, preparationReports[token] || { media_mode: 'full', media_preparation_stage: 'ready' }, false, true));
@@ -1475,28 +1566,50 @@
       }
       if (!wantsRange) return prepareFull(null).catch(recoverMedia);
       record.fullFallback = function (error, speculativeOnly) {
+        function finishFallback(result) { record.cleanup(); return result; }
+        function failFallback(err) { record.cleanup(); throw err; }
         if (record.fullRecovery) return record.fullRecovery;
         if (speculativeOnly && !record.foregroundUsers) {
           if (error && Number(error.mediaLength) > MAX_PREFETCH_FULL_MEDIA) {
+            record.cleanup();
             return Promise.reject(fail('后台整集预取超过 16 MiB 限制', 413, 'MEDIA_TOO_LARGE'));
           }
           if (!record.speculativeFullRecovery) {
+            var slot = claimSpeculativeFullSlot(record, jobKey);
             record.speculativeFullActive = true;
             record.speculativeFullRecovery = prepareFull(error, { maxBytes: MAX_PREFETCH_FULL_MEDIA }).then(function (result) {
               record.speculativeFullActive = false;
+              releaseSpeculativeFullSlot(slot);
+              speculativeFullReady[token] = {
+                fullToken: fullToken, path: result.path, quality: result.quality, qualities: result.qualities,
+                vid: vid, preparedAt: Date.now(), rangeFallback: result.range_fallback || '',
+                preparationTiming: Object.assign({}, record.report)
+              };
+              pruneSpeculativeFullReady();
+              if (!record.fullRecovery) record.cleanup();
               return result;
             }, function (mediaError) {
               record.speculativeFullActive = false;
-              if (record.speculative && !record.foregroundUsers) throw mediaError;
-              return recoverMedia(mediaError);
+              releaseSpeculativeFullSlot(slot);
+              if (!record.fullRecovery && !record.foregroundUsers) record.cleanup();
+              throw mediaError;
             });
           }
           return record.speculativeFullRecovery;
         }
-        if (!record.fullRecovery) {
-          record.recoveryCancel = record.resolveCancel;
-          record.fullRecovery = prepareFull(error).catch(recoverMedia);
+        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull = null;
+        record.recoveryCancel = record.resolveCancel;
+        if (record.speculativeFullRecovery) {
+          record.fullRecovery = record.speculativeFullRecovery.catch(function (mediaError) {
+            if (record.resolveCancel.signal.aborted) throw preparationCancelled();
+            if (mediaError && mediaError.code === 'MEDIA_TOO_LARGE') {
+              return prepareFull(error).catch(recoverMedia);
+            }
+            return recoverMedia(mediaError);
+          }).then(finishFallback, failFallback);
+          return record.fullRecovery;
         }
+        record.fullRecovery = prepareFull(error).catch(recoverMedia).then(finishFallback, failFallback);
         return record.fullRecovery;
       };
       return measurePreparation(record.report, 'range_init', 'media_range_init_ms', function () {
@@ -1529,13 +1642,29 @@
       record.identityState.lastError = fail('原片源媒体不可用',502,'VIDEO_MODEL_MISSING');
       return videoOptions(vid,record.resolveCancel.signal,{identityState:record.identityState,contentType:contentType,startedAt:resolveStartedAt,onDiagnostic:diagnostic,allowRetry:foregroundWaiting}).then(prepareOptions);
     }
+    record.cleanup = function () {
+      if (jobs[jobKey] === record) delete jobs[jobKey];
+    };
     job = job.then(function (result) {
       record.settled = true;
-      if (jobs[jobKey] === record) delete jobs[jobKey];
+      if (wantsRange) delete weakEtagPrefetchHistory[token];
+      record.cleanup();
       return result;
     }, function (error) {
       record.settled = true;
-      if (jobs[jobKey] === record) delete jobs[jobKey];
+      if (wantsRange && record.speculative && !record.foregroundUsers) {
+        if (!allowUnversionedFullPrefetch) recordWeakEtagOutcome(token, error);
+        else if (!error || !error.requiresFullFile) delete weakEtagPrefetchHistory[token];
+      }
+      var canSpeculativeFull = !!(wantsRange && allowUnversionedFullPrefetch && error && error.requiresFullFile === true &&
+        hasExhaustedWeakEtagRetries(token) && !record.resolveCancel.signal.aborted && record.fullFallback);
+      var canForegroundFull = !!(wantsRange && record.foregroundUsers > 0 && error && error.name !== 'AbortError' &&
+        !record.resolveCancel.signal.aborted && record.fullFallback);
+      if (canSpeculativeFull) {
+        delete weakEtagPrefetchHistory[token];
+        record.allowSpeculativeFull = true;
+      }
+      if (!canSpeculativeFull && !canForegroundFull) record.cleanup();
       throw error;
     });
     record.promise = job;
@@ -2590,6 +2719,9 @@
     closeCache: function () {
       playbackIdentityClosed = true; playbackIdentity.close(); registeredSingleIdentity.close(); mobileV5Identity.close(); seriesDirectoryIdentity.close(); profileIdentity.close();
       sourceMemory.clear();
+      abortActiveSpeculativeFull('PLAYBACK_PREPARATION_CANCELLED');
+      weakEtagPrefetchHistory = Object.create(null);
+      speculativeFullReady = Object.create(null);
       Object.keys(jobs).forEach(function (key) { jobs[key].resolveCancel.abort('PLAYBACK_PREPARATION_CANCELLED'); });
       Object.keys(fullDownloads).forEach(function (key) { fullDownloads[key].cancel.abort('PLAYBACK_PREPARATION_CANCELLED'); });
       Object.keys(audioJobs).forEach(function (key) { audioJobs[key].cancel.abort(); });

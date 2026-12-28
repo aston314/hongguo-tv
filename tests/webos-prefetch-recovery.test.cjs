@@ -1085,10 +1085,10 @@ function makeEncryptedMp4Fixture() {
   return Buffer.concat([ftyp, moov, box('mdat', encrypted)]);
 }
 
-test('speculative prefetch only downloads full file when missing-ETag retries are exhausted and caps it at 16 MiB', async () => {
+test('server enforces 4 prior RANGE_WEAK_ETAG failures before allowing 16 MiB speculative full prefetch, and reuses/expires completed result', async () => {
   const seenMax = [];
   const mp4 = makeEncryptedMp4Fixture();
-  const f = fixture([{}, {}, {}], null, [], { code: 100103 }, [], {
+  const f = fixture(Array.from({ length: 8 }, () => ({})), null, [], { code: 100103 }, [], {
     open() {
       const e = Error('上游没有稳定的强 ETag');
       e.code = 'RANGE_WEAK_ETAG';
@@ -1103,33 +1103,72 @@ test('speculative prefetch only downloads full file when missing-ETag retries ar
     }
   });
   try {
-    const blocked = await observe(f.provider.prepare('123', '456', '', true, 'range', true));
-    assert.equal(blocked.error.code, 'RANGE_WEAK_ETAG');
-    assert.equal(f.downloads, 0, 'normal prefetch must still fail without full download before retries are exhausted');
+    // Direct bypass attempt with full_on_missing_etag=1 before 4 failures must be rejected
+    const bypass = await observe(f.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    assert.equal(bypass.error.code, 'RANGE_WEAK_ETAG');
+    assert.equal(f.downloads, 0, 'server must reject forged full_on_missing_etag without 4 prior weak-ETag failures');
 
+    // 4 consecutive Range-only RANGE_WEAK_ETAG failures
+    for (let i = 0; i < 4; i++) {
+      const attempt = await observe(f.provider.prepare('123', '456', '', true, 'range', true));
+      assert.equal(attempt.error.code, 'RANGE_WEAK_ETAG');
+      assert.equal(f.downloads, 0);
+    }
+
+    // 5th call with allowUnversionedFullPrefetch succeeds with 16 MiB cap
     const allowed = await f.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
     assert.equal(allowed.mode, 'full');
     assert.equal(f.downloads, 1);
     assert.deepEqual(seenMax, [16 * 1024 * 1024], 'background full prefetch must be capped at 16 MiB');
+
+    // Foreground entering same episode immediately reuses completed speculative result without re-resolving or downloading
+    const reqsBefore = f.requests.length;
+    const opensBefore = f.rangeOpens;
+    const reused = await f.provider.prepare('123', '456', '', true, 'range', false);
+    assert.equal(reused.mode, 'full');
+    assert.equal(reused.path, allowed.path);
+    assert.equal(reused.preparation_cached, true);
+    assert.equal(f.requests.length, reqsBefore);
+    assert.equal(f.rangeOpens, opensBefore);
+    assert.equal(f.downloads, 1);
+
+    // After RANGE_PREPARATION_TTL expires, foreground re-prepares instead of returning stale entry
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 125000;
+      const refreshed = await f.provider.prepare('123', '456', '', true, 'range', false);
+      assert.equal(refreshed.mode, 'full');
+      assert.equal(refreshed.preparation_cached, false);
+      assert.equal(f.rangeOpens, opensBefore + 1);
+    } finally { Date.now = realNow; }
   } finally { f.close(); }
 });
 
-test('speculative full prefetch rejects non-ETag network failures and files over 16 MiB, and aborts on cancel', async () => {
-  const f1 = fixture([{}], null, [], { code: 100103 }, [], {
+test('mixed network error resets server weak-ETag counter; oversized (>16 MiB) and cancelled speculative full downloads are bounded', async () => {
+  let openCount = 0;
+  const f1 = fixture(Array.from({ length: 6 }, () => ({})), null, [], { code: 100103 }, [], {
     open() {
-      const e = Error('媒体 Range 请求超时');
-      e.code = 'RANGE_TIMEOUT';
+      openCount++;
+      if (openCount === 3) {
+        const e = Error('媒体 Range 请求超时');
+        e.code = 'RANGE_TIMEOUT';
+        return Promise.reject(e);
+      }
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
       return Promise.reject(e);
     },
-    download() { throw Error('non-ETag network failure must never trigger full prefetch'); }
+    download() { throw Error('mixed timeout must reset counter and never download'); }
   });
   try {
+    for (let i = 0; i < 4; i++) await observe(f1.provider.prepare('123', '456', '', true, 'range', true));
     const res = await observe(f1.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
-    assert.equal(res.error.code, 'RANGE_TIMEOUT');
+    assert.equal(res.error.code, 'RANGE_WEAK_ETAG');
     assert.equal(f1.downloads, 0);
   } finally { f1.close(); }
 
-  const f2 = fixture([{}], null, [], { code: 100103 }, [], {
+  const f2 = fixture(Array.from({ length: 6 }, () => ({})), null, [], { code: 100103 }, [], {
     open() {
       const e = Error('上游没有稳定的强 ETag');
       e.code = 'RANGE_WEAK_ETAG';
@@ -1140,13 +1179,14 @@ test('speculative full prefetch rejects non-ETag network failures and files over
     download() { throw Error('files over 16 MiB must be rejected before download'); }
   });
   try {
+    for (let i = 0; i < 4; i++) await observe(f2.provider.prepare('123', '456', '', true, 'range', true));
     const res = await observe(f2.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
     assert.equal(res.error.code, 'MEDIA_TOO_LARGE');
     assert.equal(f2.downloads, 0);
   } finally { f2.close(); }
 
   let downloadSignal = null;
-  const f3 = fixture([{}], null, [], { code: 100103 }, [], {
+  const f3 = fixture(Array.from({ length: 6 }, () => ({})), null, [], { code: 100103 }, [], {
     open() {
       const e = Error('上游没有稳定的强 ETag');
       e.code = 'RANGE_WEAK_ETAG';
@@ -1160,10 +1200,135 @@ test('speculative full prefetch rejects non-ETag network failures and files over
   });
   const c = cancel.create();
   try {
+    for (let i = 0; i < 4; i++) await observe(f3.provider.prepare('123', '456', '', true, 'range', true));
     const pending = observe(f3.provider.prepare('123', '456', '', true, 'range', true, c.signal, '1004', { allowUnversionedFullPrefetch: true }));
     await until(() => downloadSignal !== null);
     c.abort();
     assert.equal((await pending).error.name, 'AbortError');
     assert.equal(downloadSignal.aborted, true, 'cancelling speculative full prefetch must abort the download');
   } finally { f3.close(); }
+});
+
+test('service enforces a single active speculative full task, prioritizes other foreground playback, and supports same-episode foreground handoff and budget upgrade', async () => {
+  const mp4 = makeEncryptedMp4Fixture();
+
+  // 1) Two tokens racing speculative full: second supersedes and aborts first
+  const signals = [];
+  const fDual = fixture(Array.from({ length: 12 }, () => ({})), null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      return Promise.reject(e);
+    },
+    download(target, destination, n, options) {
+      signals.push(options.signal);
+      if (n === 1) {
+        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => setImmediate(() => reject(cancel.error(options.signal)))));
+      }
+      fs.writeFileSync(destination, mp4);
+      return Promise.resolve();
+    }
+  });
+  try {
+    for (let i = 0; i < 4; i++) await observe(fDual.provider.prepare('123', '456', '', true, 'range', true));
+    for (let i = 0; i < 4; i++) await observe(fDual.provider.prepare('123', '789', '', true, 'range', true));
+    const first = observe(fDual.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    await until(() => signals.length === 1);
+    const second = await fDual.provider.prepare('123', '789', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
+    assert.equal((await first).error.name, 'AbortError');
+    assert.equal(signals[0].aborted, true, 'starting a second speculative full must abort the first');
+    assert.equal(second.mode, 'full');
+  } finally { fDual.close(); }
+
+  // 2) Different foreground episode aborts active speculative full
+  let bgSignal = null;
+  const fPrio = fixture(Array.from({ length: 8 }, () => ({})), null, [], { code: 100103 }, [], {
+    open(count) {
+      if (count <= 5) {
+        const e = Error('上游没有稳定的强 ETag');
+        e.code = 'RANGE_WEAK_ETAG';
+        e.requiresFullFile = true;
+        return Promise.reject(e);
+      }
+      return Promise.resolve({ prefix: Buffer.alloc(16), samples: [], key: Buffer.alloc(16), length: 128, etag: '"ok"' });
+    },
+    download(target, destination, n, options) {
+      bgSignal = options.signal;
+      return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => setImmediate(() => reject(cancel.error(options.signal)))));
+    }
+  });
+  try {
+    for (let i = 0; i < 4; i++) await observe(fPrio.provider.prepare('123', '456', '', true, 'range', true));
+    const bg = observe(fPrio.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    await until(() => bgSignal !== null);
+    const fg = await fPrio.provider.prepare('123', '999', '', true, 'range', false);
+    assert.equal(fg.mode, 'range');
+    assert.equal((await bg).error.name, 'AbortError');
+    assert.equal(bgSignal.aborted, true, 'foreground playback for another episode must abort background full download');
+  } finally { fPrio.close(); }
+
+  // 3) Same-episode foreground handoff adopts in-flight speculative download (no duplicate resolve/open/download)
+  let releaseDownload = null;
+  const fAdopt = fixture(Array.from({ length: 6 }, () => ({})), null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      return Promise.reject(e);
+    },
+    download(target, destination) {
+      return new Promise(resolve => {
+        releaseDownload = () => { fs.writeFileSync(destination, mp4); resolve(); };
+      });
+    }
+  });
+  try {
+    for (let i = 0; i < 4; i++) await observe(fAdopt.provider.prepare('123', '456', '', true, 'range', true));
+    const bg = fAdopt.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
+    await until(() => releaseDownload !== null);
+    const reqsBefore = fAdopt.requests.length;
+    const opensBefore = fAdopt.rangeOpens;
+    const fg = fAdopt.provider.prepare('123', '456', '', true, 'range', false);
+    releaseDownload();
+    const [bgRes, fgRes] = await Promise.all([bg, fg]);
+    assert.equal(fgRes.mode, 'full');
+    assert.equal(fgRes.path, bgRes.path);
+    assert.equal(fAdopt.requests.length, reqsBefore, 'foreground handoff must not re-resolve');
+    assert.equal(fAdopt.rangeOpens, opensBefore, 'foreground handoff must not re-open Range');
+    assert.equal(fAdopt.downloads, 1, 'foreground handoff must reuse the single download');
+  } finally { fAdopt.close(); }
+
+  // 4) Foreground handoff upgrades from 16 MiB cap to 512 MiB cap if file exceeds 16 MiB
+  const seenCaps = [];
+  let failCap = null;
+  const fUpgrade = fixture(Array.from({ length: 6 }, () => ({})), null, [], { code: 100103 }, [], {
+    open() {
+      const e = Error('上游没有稳定的强 ETag');
+      e.code = 'RANGE_WEAK_ETAG';
+      e.requiresFullFile = true;
+      return Promise.reject(e);
+    },
+    download(target, destination, n, options, max) {
+      seenCaps.push(max);
+      if (n === 1) {
+        return new Promise((resolve, reject) => {
+          failCap = () => reject(Object.assign(Error('媒体超过大小限制'), { code: 'MEDIA_TOO_LARGE' }));
+        });
+      }
+      fs.writeFileSync(destination, mp4);
+      return Promise.resolve();
+    }
+  });
+  try {
+    for (let i = 0; i < 4; i++) await observe(fUpgrade.provider.prepare('123', '456', '', true, 'range', true));
+    const bg = observe(fUpgrade.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
+    await until(() => failCap !== null);
+    const fg = fUpgrade.provider.prepare('123', '456', '', true, 'range', false);
+    failCap();
+    const fgRes = await fg;
+    await bg;
+    assert.equal(fgRes.mode, 'full');
+    assert.deepEqual(seenCaps, [16 * 1024 * 1024, 512 * 1024 * 1024], 'foreground handoff upgrades from 16 MiB background cap to 512 MiB foreground cap');
+  } finally { fUpgrade.close(); }
 });
