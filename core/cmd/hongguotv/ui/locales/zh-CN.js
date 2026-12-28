@@ -5,6 +5,20 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "cache.title": "视频缓存",
+    "cache.description": "自动回收闲置视频缓存。清理不会删除账号、收藏或观看记录。",
+    "cache.used": "媒体缓存占用：",
+    "cache.current": "当前目录：",
+    "cache.pending": "下次启动目录：",
+    "cache.clear": "清理缓存",
+    "cache.choose": "修改缓存目录",
+    "cache.reset": "恢复默认目录",
+    "cache.pendingRestart": "重启应用后使用新目录，旧目录闲置缓存将自动回收。",
+    "cache.busy": "正在处理缓存…",
+    "cache.failed": "暂时无法读取或管理缓存，请重试。",
+    "cache.cleared": "已清理闲置视频缓存，正在使用的缓存已保留。",
+    "cache.remaining": "正在使用或等待自动回收的旧缓存：{size}",
+
     "repair.announcementUnsupported": "当前平台请通过应用版本更新获取播放修复。",
     "repair.announcementPending": "尚未取得本公告对应的规则，请检查解析更新。",
     "repair.announcementReady": "本公告对应的播放规则已就绪，可重试播放。",

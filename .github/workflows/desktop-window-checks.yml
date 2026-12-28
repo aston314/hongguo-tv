@@ -2,7 +2,7 @@ name: Desktop window checks
 
 on:
   push:
-    branches: [main, codex/desktop-mini-titlebar]
+    branches: [main, codex/desktop-mini-titlebar, codex/desktop-media-cache-391]
     paths: ['desktop/**', 'core/cmd/hongguotv/ui/desktop*', 'tests/desktop*', '.github/workflows/desktop-window-checks.yml']
   pull_request:
     paths: ['desktop/**', 'core/cmd/hongguotv/ui/desktop*', 'tests/desktop*', '.github/workflows/desktop-window-checks.yml']
@@ -45,6 +45,9 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: desktop
         run: go test -race -tags production ./...
+      - name: Test media cache leases and cleanup on Windows and macOS
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        run: go test -race -v ./core/cmd/hongguotv -run 'Test(MediaCache|DesktopMediaCache|OldEmptyWindowsLease)'
       - name: Test Windows core parent lifetime
         if: runner.os == 'Windows'
         run: go test -race -v ./core/cmd/hongguotv -run 'TestWindows(CoreParentLifecycle|ParentIdentity|ParentHelper)$'

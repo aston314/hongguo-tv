@@ -152,6 +152,7 @@ func main() {
 	mux.HandleFunc("/api/v1/play/info", s.playInfo)
 	mux.HandleFunc("/api/v1/PlayInfo", s.playInfo)
 	mux.HandleFunc("/api/v1/playback/repair", s.playbackRepair)
+	mux.HandleFunc("/api/v1/playback/media-cache", s.mediaCache)
 	mux.HandleFunc("/api/v1/playback/custom-device", s.playbackCustomDevice)
 	// The TV APK owns the MiniReel resolver and media cache.  These routes are
 	// served by the same process so the UI never needs a second playback host.

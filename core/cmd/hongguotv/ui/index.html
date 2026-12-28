@@ -525,6 +525,20 @@
           <div class="app-update-actions"><button class="desktop-mini-titlebar-action account-action" id="desktop-mini-titlebar-toggle" data-focus="desktop-mini-titlebar-toggle" aria-pressed="false">已关闭</button></div>
           <p id="desktop-mini-titlebar-state" role="status" aria-live="polite"></p>
         </div>
+        <div class="settings-card app-update-card is-hidden" id="desktop-media-cache-settings" data-settings-group="system">
+          <h2 data-i18n="cache.title">视频缓存</h2>
+          <p data-i18n="cache.description">自动回收闲置视频缓存。清理不会删除账号、收藏或观看记录。</p>
+          <p><span data-i18n="cache.used">媒体缓存占用：</span><strong id="desktop-cache-used">—</strong></p>
+          <p class="desktop-cache-path"><span data-i18n="cache.current">当前目录：</span><span id="desktop-cache-directory">—</span></p>
+          <p class="desktop-cache-path is-hidden" id="desktop-cache-pending-row"><span data-i18n="cache.pending">下次启动目录：</span><span id="desktop-cache-pending"></span></p>
+          <div class="app-update-actions">
+            <button class="account-action" id="desktop-cache-clear" data-focus="desktop-cache-clear" data-i18n="cache.clear">清理缓存</button>
+            <button class="account-action" id="desktop-cache-choose" data-focus="desktop-cache-choose" data-i18n="cache.choose">修改缓存目录</button>
+            <button class="account-action" id="desktop-cache-reset" data-focus="desktop-cache-reset" data-i18n="cache.reset">恢复默认目录</button>
+            <button class="account-action" id="desktop-cache-refresh" data-focus="desktop-cache-refresh" data-i18n="common.refresh">刷新</button>
+          </div>
+          <p id="desktop-cache-state" role="status" aria-live="polite"></p>
+        </div>
         <div class="settings-card app-update-card" id="app-update-card" data-settings-group="system">
           <h2 data-i18n="settings.updates">版本更新</h2>
           <p><span data-i18n="settings.currentVersion">当前版本 </span><strong id="app-current-version" data-i18n="ui.readingVersion">读取中…</strong></p>
@@ -780,6 +794,7 @@
   <script src="/playback-pointer.js"></script>
   <script src="/desktop-mini-player.js"></script>
   <script src="/desktop.js"></script>
+  <script src="/desktop-media-cache.js"></script>
   <script src="/watch-statistics.js"></script>
   <script src="/recommended-apps.js"></script>
   <script src="/windows-wasm-player.js"></script>

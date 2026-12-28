@@ -85,11 +85,20 @@ func (h *coreHost) run(done chan struct{}) {
 		fail("无法创建应用数据目录，请检查目录权限。")
 		return
 	}
-	cacheDir, err := os.UserCacheDir()
+	cacheDir, err := defaultDesktopMediaCache()
 	if err != nil {
 		fail("无法读取系统缓存目录。")
 		return
 	}
+	desktopCacheSettingsMu.Lock()
+	cacheConfig := readDesktopMediaCachePreferences(dataDir)
+	desktopCacheSettingsMu.Unlock()
+	configured := cacheConfig.Directory
+	if configured == "" {
+		configured = cacheDir
+	}
+	previous := append(append([]string{}, cacheConfig.Previous...), cacheDir, configured)
+	previousJSON, _ := json.Marshal(previous)
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {
 		fail("无法生成启动标识。")
@@ -97,7 +106,7 @@ func (h *coreHost) run(done chan struct{}) {
 	}
 	instance := hex.EncodeToString(token)
 	cmd := exec.Command(path, "-port", "0", "-instance-id", instance, "-data-dir", dataDir, "-parent-pid", strconv.Itoa(os.Getpid()))
-	cmd.Env = append(os.Environ(), "MINIREEL_CACHE_DIR="+filepath.Join(cacheDir, "HongguoDesktop", "media"))
+	cmd.Env = append(os.Environ(), "MINIREEL_CACHE_DIR="+configured, "HONGGUO_DESKTOP_MEDIA_CACHE=1", "HONGGUO_DESKTOP_DEFAULT_CACHE="+cacheDir, "HONGGUO_DESKTOP_PREVIOUS_CACHE="+string(previousJSON))
 	configureProcess(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

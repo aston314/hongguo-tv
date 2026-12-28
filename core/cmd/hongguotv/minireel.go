@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -587,6 +588,11 @@ func ensureMiniReelRoot() error {
 		if configured := strings.TrimSpace(os.Getenv("MINIREEL_CACHE_DIR")); configured != "" {
 			candidates = append(candidates, configured)
 		}
+		if os.Getenv("HONGGUO_DESKTOP_MEDIA_CACHE") == "1" {
+			if fallback := strings.TrimSpace(os.Getenv("HONGGUO_DESKTOP_DEFAULT_CACHE")); fallback != "" {
+				candidates = append(candidates, fallback)
+			}
+		}
 		if cache, err := os.UserCacheDir(); err == nil && strings.TrimSpace(cache) != "" {
 			candidates = append(candidates, filepath.Join(cache, "hongguo-tv", "minireel"))
 		}
@@ -614,6 +620,7 @@ func ensureMiniReelRoot() error {
 					// Never migrate unmarked directories in a shared system temp
 					// folder. The configured/user cache is owned by this application.
 					cleanupMediaCacheRoots(base, root, filepath.Clean(base) != filepath.Clean(os.TempDir()))
+					cleanupPreviousDesktopCacheRoots(base)
 					miniReelState.lastRootCleanup = time.Now()
 				}
 				break
@@ -639,19 +646,27 @@ func createMediaCacheLease(root string) (*os.File, error) {
 		file.Close()
 		return nil, err
 	}
+	// Distinguish lock-enabled Windows roots from the empty marker left by
+	// older Windows cores that did not implement native leases.
+	if _, err := file.WriteString(mediaCacheLeaseMarker); err != nil {
+		file.Close()
+		return nil, err
+	}
 	return file, nil
 }
 
 // An inactive marked directory cannot be reused: its job index existed only
 // in the exited process. Recent pre-lease directories are retained for the
 // original TTL so a concurrent older core is not interrupted during migration.
+const mediaCacheLeaseMarker = "hongguo-media-cache-v2\n"
+
 func cleanupMediaCacheRoots(base, current string, migrateLegacy bool) {
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "minireel-go-") {
+		if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(entry.Name(), "minireel-go-") {
 			continue
 		}
 		root := filepath.Join(base, entry.Name())
@@ -673,38 +688,92 @@ func cleanupMediaCacheRoots(base, current string, migrateLegacy bool) {
 		if err != nil {
 			continue
 		}
-		if lockMediaCacheLease(file) == nil {
-			_ = os.RemoveAll(root)
+		if lockMediaCacheLease(file) != nil {
+			_ = file.Close()
+			continue
+		}
+		// Old Windows cores created an empty marker but never held a lock.
+		// Keep recent legacy directories until the original inactivity TTL.
+		// Reject unknown markers and any unexpected content, including links.
+		marker := make([]byte, len(mediaCacheLeaseMarker)+1)
+		n, readErr := file.ReadAt(marker, 0)
+		if readErr != nil && readErr != io.EOF {
+			_ = file.Close()
+			continue
+		}
+		valid := string(marker[:n]) == mediaCacheLeaseMarker || n == 0 &&
+			(runtime.GOOS != "windows" && time.Since(info.ModTime()) >= time.Minute || migrateLegacy && expiredLegacyMediaRoot(root))
+		if !valid || !validMediaCacheRoot(root, false) {
+			_ = file.Close()
+			continue
+		}
+		// Windows cannot unlink the open lease file. Retire only media
+		// children while the lock is held, then close and remove the now-empty
+		// root. A core always creates a unique directory, never reuses one.
+		children, readErr := os.ReadDir(root)
+		if readErr != nil {
+			_ = file.Close()
+			continue
+		}
+		clean := true
+		for _, child := range children {
+			if child.Name() == ".core-lease" {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(root, child.Name())); err != nil {
+				clean = false
+			}
 		}
 		_ = file.Close()
+		if clean {
+			if err := os.Remove(leasePath); err == nil {
+				_ = os.Remove(root)
+			}
+		}
 	}
 }
 
-func expiredLegacyMediaRoot(root string) bool {
+func expiredLegacyMediaRoot(root string) bool { return validMediaCacheRoot(root, true) }
+
+// Only a flat root of hex-token directories, matching MP4 files and the
+// known lease marker is eligible for automatic reclamation.
+func validMediaCacheRoot(root string, requireAge bool) bool {
 	cutoff := time.Now().Add(-miniReelTTL)
 	valid := true
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			valid = false
-			return filepath.SkipAll
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
+		if err != nil || entry.Type()&os.ModeSymlink != 0 {
 			valid = false
 			return filepath.SkipAll
 		}
 		info, err := entry.Info()
-		if err != nil || info.ModTime().After(cutoff) {
+		if err != nil || requireAge && info.ModTime().After(cutoff) {
 			valid = false
 			return filepath.SkipAll
 		}
-		if path != root {
-			if entry.IsDir() && !miniReelCacheTokenRE.MatchString(entry.Name()) ||
-				!entry.IsDir() && !miniReelCacheFileRE.MatchString(entry.Name()) {
+		if path == root {
+			if !info.IsDir() {
 				valid = false
 				return filepath.SkipAll
 			}
+			return nil
 		}
-		return nil
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			valid = false
+			return filepath.SkipAll
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		if len(parts) == 1 && rel == ".core-lease" && info.Mode().IsRegular() {
+			return nil
+		}
+		if len(parts) == 1 && info.IsDir() && miniReelCacheTokenRE.MatchString(parts[0]) {
+			return nil
+		}
+		if len(parts) == 2 && info.Mode().IsRegular() && miniReelCacheTokenRE.MatchString(parts[0]) && parts[1] == parts[0]+".mp4" {
+			return nil
+		}
+		valid = false
+		return filepath.SkipAll
 	})
 	return valid
 }
@@ -714,6 +783,7 @@ func miniReelCleanupLocked() {
 	if miniReelState.lease != nil && miniReelState.root != "" && now.Sub(miniReelState.lastRootCleanup) >= time.Minute {
 		base := filepath.Dir(miniReelState.root)
 		cleanupMediaCacheRoots(base, miniReelState.root, filepath.Clean(base) != filepath.Clean(os.TempDir()))
+		cleanupPreviousDesktopCacheRoots(base)
 		miniReelState.lastRootCleanup = now
 	}
 	// Failed entries remain briefly available for cancellation diagnostics;
