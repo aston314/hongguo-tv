@@ -24,6 +24,8 @@ type ListResult struct {
 	Source          string                `json:"source,omitempty"`
 	FeedCell        string                `json:"feed_cell,omitempty"`
 	FeedPlan        string                `json:"feed_plan,omitempty"`
+	FeedVersion     string                `json:"feed_version,omitempty"`
+	FeedMode        string                `json:"feed_mode,omitempty"`
 	FeedDiagnostics *FeedParseDiagnostics `json:"feed_diagnostics,omitempty"`
 	OnlineTotal     *int                  `json:"online_total_count,omitempty"`
 	OfflineTotal    *int                  `json:"offline_total_count,omitempty"`
@@ -136,7 +138,7 @@ func listQuery(r *http.Request) (url.Values, error) {
 			return nil, errors.New("日历分页位置无效")
 		}
 	}
-	for _, k := range []string{"session_id", "passback", "search_id", "shown", "rank", "rank_sub", "rank_panel"} {
+	for _, k := range []string{"session_id", "passback", "search_id", "shown", "rank", "rank_sub", "rank_panel", "feed_version"} {
 		if len(q.Get(k)) > 12000 {
 			return nil, errors.New("分页参数过长")
 		}
@@ -675,9 +677,20 @@ func (s *server) lists(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out ListResult
+	recentScope := ""
 	switch kind {
 	case "recommend":
-		out, e = client.Recommendations(r.Context(), q)
+		if q.Get("channel") == "45" {
+			out, e = client.Recommendations(r.Context(), q)
+		} else {
+			if e = s.accounts.ensureDeviceRegistered(r.Context(), client, g); e == nil {
+				recentScope = recommendationScope(client.uid, firstNonEmpty(q.Get("channel"), "16"))
+				if recentScope != "" && s.recommendationRecent != nil {
+					q.Set("shown", s.recommendationRecent.filters(recentScope, q.Get("shown")))
+				}
+				out, e = client.DiverseRecommendations(r.Context(), q)
+			}
+		}
 	case "new":
 		out, e = client.NewSeries(r.Context(), q)
 	case "rank":
@@ -695,6 +708,9 @@ func (s *server) lists(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		writeError(w, 502, e.Error())
 		return
+	}
+	if recentScope != "" && s.recommendationRecent != nil {
+		out.Items = s.recommendationRecent.filterAndRemember(recentScope, out.Items)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "data": out})
 }

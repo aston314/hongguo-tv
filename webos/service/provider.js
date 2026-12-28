@@ -1930,7 +1930,7 @@
     });
   }
 
-  function feedRows(cells) {
+  function feedRows(cells, allowMissingVid) {
     var items = [], seen = {};
     function append(raw, disabled, parent) {
       var value = raw && raw.video_detail || raw;
@@ -1939,7 +1939,7 @@
       item.vid = first(raw && raw.first_vid, item.vid);
       var badge = rankBadge(parent);
       if (badge) item.rank_badge = badge;
-      if (!validID(item.vid)) return;
+      if (!allowMissingVid && !validID(item.vid)) return;
       seen[item.series_id] = true; items.push(item);
     }
     function walk(rows) {
@@ -1953,7 +1953,7 @@
     walk(cells); return items;
   }
 
-  function recommend(query) {
+  function legacyRecommend(query) {
     query = query || {};
     var tab = first(query.channel, '16');
     if (['16', '36', '39', '45'].indexOf(tab) < 0) return Promise.reject(fail('推荐频道无效'));
@@ -1976,6 +1976,107 @@
     return signedJSON('/reading/bookapi/bookmall/cell/change/v', 'GET', params, null).then(function (payload) {
       var data = payload && payload.data || {}; var view = data.cell_view || {};
       return { items: feedRows(view.cell_data || []), has_more: bool(data.has_more), next_offset: number(data.next_offset), session_id: first(data.session_id), feed_cell: cell, feed_plan: plan, source: 'webos-recommend-api' };
+    });
+  }
+
+  // Same discovery protocol as the Go core. Authenticated/guest reads use the
+  // stable account adapter provided by the loopback service, never a fresh
+  // playback identity for each page.
+  function discoverRecommend(query, read) {
+    query = query || {};
+    if (typeof read !== 'function') return legacyRecommend(query); // legacy adapter for standalone tools
+    var tab = first(query.channel, '16'), offset = Number(query.offset) || 0;
+    if (['16','36','39'].indexOf(tab) < 0 || offset < 0 || offset > 100000 || Math.floor(offset) !== offset) return Promise.reject(fail('推荐分页无效'));
+    var shown = first(query.shown);
+    if (shown.length > 12000 || shown.split(',').some(function (id) { return id && (!validID(id) || id.length > 24); })) return Promise.reject(fail('推荐去重标识无效'));
+    if (tab !== '16') {
+      var scene = tab === '36' ? 'comic_series' : 'default';
+      var body = { req_scene: scene, offset: offset, limit: 24, req_type: 'only_content', need_selector_panel: false, client_req_type: 3, select_items: {genre:[tab === '36' ? 'comic_series' : 'short_play'],sort:[],gender:[],category_dim_theme:[],category_dim_role:[],category_dim_epoch:[],online_time:[],creation_status:[]}, session_id:first(query.session_id), filter_ids:shown };
+      return read('/reading/distribution/category/landpage/v/', 'POST', {}, body).then(function(payload) {
+        var data = payload && payload.data; if (!data) throw fail('推荐数据缺失');
+        var next = number(data.next_offset);
+        return {items:normalizeRows(data.video_data),has_more:bool(data.has_more) && next>offset,next_offset:next,session_id:first(data.session_id),feed_mode:'category'};
+      });
+    }
+    var mode = first(query.feed_mode), cell = first(query.feed_cell), plan = first(query.feed_plan), version = first(query.feed_version);
+    if (version.length>4096 || /[\r\n\x00]/.test(version)) return Promise.reject(fail('推荐版本标识无效'));
+    var params = {version_code:'74332',version_name:'7.4.3.32',manifest_version_code:'74332',update_version_code:'74332',bottom_tab_type:'7',landing_bottom_tab_type:'7',tab_type:'16',client_template:'7',need_personal_recommend:'1',offset:String(offset),session_id:first(query.session_id),filter_ids:shown,client_req_type:offset>0?'2':'1'};
+    var endpoint = '/reading/bookapi/bookmall/tab/v1/';
+    if (mode === 'cell') {
+      if (!validID(cell)||cell==='0'||cell.length>30||!validID(plan)||plan==='0'||plan.length>30) return Promise.reject(fail('推荐分页标识无效'));
+      endpoint = '/reading/bookapi/bookmall/cell/change/v1/';
+      params.cell_id=cell;params.plan_id=plan;params.version_tag=version;params.change_type='0';params.client_req_type='2';
+    } else if (mode && mode!=='tab') return Promise.reject(fail('推荐分页模式无效'));
+    function rawCount(cells) {
+      var count=0;
+      (cells||[]).forEach(function(row){ if (!row) return; if (row.video_detail) count++; if (Array.isArray(row.video_data)) count+=row.video_data.length; if (Array.isArray(row.cell_data)) count+=rawCount(row.cell_data); });
+      return count;
+    }
+    return read(endpoint,'GET',params,null,{signatureVersion:'7.4.3.32'}).then(function(payload){
+      var data=payload && payload.data;if (!data) throw fail('推荐数据缺失');
+      if (mode==='cell') {
+        var view=data.cell_view;if (!view) throw fail('推荐续页数据缺失');
+        var rows=Array.isArray(view.cell_data)?view.cell_data:[view], next=number(data.next_offset);
+        return {items:feedRows(rows,true),has_more:next>offset && rawCount(rows)>0,next_offset:next,session_id:first(data.session_id),feed_mode:'cell',feed_cell:cell,feed_plan:plan,feed_version:version};
+      }
+      var selected=(data.tab_item||[]).filter(function(t){return String(t.tab_type)==='16';})[0];
+      if (!selected) throw fail('推荐响应没有对应频道');
+      var cells=selected.cell_data||[], count=rawCount(cells), result={items:feedRows(cells,true),has_more:count>0,next_offset:offset+count,session_id:first(selected.session_id),feed_mode:'tab',feed_version:first(selected.version_tag)};
+      if (result.feed_version.length>4096 || /[\r\n\x00]/.test(result.feed_version)) throw fail('推荐版本标识无效');
+      if (bool(selected.bottom_unlimited) && Number(selected.client_template)===7) {
+        plan=first(selected.bookstore_id,data.bookstore_id);
+        cells.some(function(entry){cell=first(entry.cell_id_str,entry.cell_id);if (!validID(cell)||cell==='0'||cell.length>30||!validID(plan)||plan==='0'||plan.length>30) return false;
+          result.feed_mode='cell';result.feed_cell=cell;result.feed_plan=plan;result.next_offset=0;result.has_more=true;return true;
+        });
+      }
+      return result;
+    });
+  }
+
+  var recommendationRecent = null;
+  function recentRecommendationIDs(ids) {
+    var seen=Object.create(null),out=[];
+    (Array.isArray(ids)?ids:[]).slice().reverse().some(function(id){
+      if(typeof id==='string' && validID(id) && id.length<=24 && !seen[id]){seen[id]=true;out.push(id);}
+      return out.length>=540;
+    });
+    return out.reverse();
+  }
+  function recentRecommendations() {
+    if (recommendationRecent!==null) return recommendationRecent;
+    try {
+      var file=path.join(ensureDataRoot(),'recommendation-recent.json');
+      if (fs.statSync(file).size>1024*1024) throw fail('推荐去重缓存过大');
+      var parsed=readData('recommendation-recent.json',[]);
+      recommendationRecent=Array.isArray(parsed)?parsed.slice(-54).filter(function(e){return e && typeof e.scope==='string' && e.scope.length<=80;}).map(function(e){return {scope:e.scope,ids:recentRecommendationIDs(e.ids)};}):[];
+    }catch(ignored){recommendationRecent=[];}
+    return recommendationRecent;
+  }
+  function recommend(query,read,owner) {
+    if (typeof read!=='function'||typeof owner!=='string') return discoverRecommend(query,read);
+    query=Object.assign({},query||{});
+    var tab=first(query.channel,'16'), scope=owner+':'+tab;
+    if (['16','36','39'].indexOf(tab)<0 || !/^(?:guest|account:[0-9]{1,32})$/.test(owner)) return discoverRecommend(query,read);
+    var entries=recentRecommendations(), older=entries.filter(function(e){return e.scope===scope;})[0];
+    var ids=older?older.ids.slice():[];
+    query.shown=recentRecommendationIDs(ids.concat(first(query.shown).split(','))).slice(-200).join(',');
+    return discoverRecommend(query,read).then(function(result){
+      var current=recentRecommendations(), entry=current.filter(function(e){return e.scope===scope;})[0];
+      var ids=entry?entry.ids.slice():[],seen=Object.create(null);
+      ids.forEach(function(id){seen[id]=true;});
+      var fresh=(result.items||[]).filter(function(item){
+        var id=item&&item.series_id;
+        if(!validID(id)||id.length>24||seen[id])return false;
+        seen[id]=true;ids.push(id);return true;
+      });
+      if(fresh.length){
+        recommendationRecent=current.filter(function(e){return e.scope!==scope;});
+        recommendationRecent.push({scope:scope,ids:recentRecommendationIDs(ids)});
+        recommendationRecent=recommendationRecent.slice(-54);
+        try{writeData('recommendation-recent.json',recommendationRecent);}catch(ignored){}
+      }
+      result.items=fresh;
+      return result;
     });
   }
 

@@ -51,6 +51,7 @@ function fixture() {
     followNotificationUnread: 0,
     followView: 'follow',
     recommendationSession: null,
+    feedPager: { clearSavedCursors() {} },
     notificationHidePopup() {},
     renderNotificationBadge() {},
     notificationPopupQueue: [],

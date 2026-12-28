@@ -104,6 +104,9 @@ func (c *passportClient) requestWithSignatureHeaders(ctx context.Context, path, 
 	}
 	r.Header = h
 	r.Header.Set("User-Agent", defaultHongguoUA)
+	if c.signatureVersion == "7.4.3.32" {
+		r.Header.Set("User-Agent", strings.Replace(defaultHongguoUA, "/73532 ", "/74332 ", 1))
+	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("X-XS-From-Web", "0")
 	r.Header.Set("Sdk-Version", "2")
@@ -148,8 +151,12 @@ func (c *passportClient) requestWithSignatureHeaders(ctx context.Context, path, 
 	if resp.StatusCode != 200 {
 		return nil, newPassportHTTPError(resp)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
-	if err != nil || len(b) > 4<<20 {
+	limit := 4 << 20
+	if c.signatureVersion == "7.4.3.32" && (path == "/reading/bookapi/bookmall/tab/v1/" || path == "/reading/bookapi/bookmall/cell/change/v1/") {
+		limit = 16 << 20 // bounded signed-in recommendation metadata can be larger than account responses
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(b) > limit {
 		return nil, errors.New("红果账号响应读取失败")
 	}
 	if len(b) == 0 {
