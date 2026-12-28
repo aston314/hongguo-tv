@@ -2,6 +2,20 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "cache.title": "動画キャッシュ",
+    "cache.description": "使用していない動画キャッシュを自動削除します。アカウント、お気に入り、視聴履歴は削除されません。",
+    "cache.used": "メディアキャッシュ使用量：",
+    "cache.current": "現在のフォルダー：",
+    "cache.pending": "次回起動時のフォルダー：",
+    "cache.clear": "キャッシュを削除",
+    "cache.choose": "保存先を変更",
+    "cache.reset": "既定に戻す",
+    "cache.pendingRestart": "再起動後に新しいフォルダーが使用され、旧フォルダーの未使用キャッシュは自動削除されます。",
+    "cache.busy": "キャッシュを処理中…",
+    "cache.failed": "キャッシュを管理できませんでした。再試行してください。",
+    "cache.cleared": "未使用の動画キャッシュを削除しました。使用中のキャッシュは保持されています。",
+    "cache.remaining": "使用中または自動削除待ちの旧キャッシュ：{size}",
+
     "repair.announcementUnsupported": "このプラットフォームではアプリを更新してください。",
     "repair.announcementPending": "対応するルールがまだありません。解析の更新をご確認ください。",
     "repair.announcementReady": "このお知らせに対応する再生ルールが利用できます。",

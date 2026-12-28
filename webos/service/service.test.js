@@ -201,6 +201,13 @@ async function run() {
     // its independent provider capabilities and must not be treated as if it
     // exposed every route registered by the Go process.
     if (goRoute === '/api/v1/playback/custom-device' || goRoute === '/api/v1/ai-search') continue;
+    // Native folder selection and desktop Go media-cache management are
+    // deliberately absent from webOS's independent cache service.
+    if (goRoute === '/api/v1/playback/media-cache') {
+      var unsupportedCache = await request('GET', goRoute);
+      assert([404, 501].indexOf(unsupportedCache.status) >= 0, 'desktop cache API must not be exposed by webOS');
+      continue;
+    }
     var probePath = goRoute;
     if (goRoute === '/api/v1/lists/') probePath = '/api/v1/lists/new';
     if (goRoute === '/api/v1/account/') probePath = '/api/v1/account';

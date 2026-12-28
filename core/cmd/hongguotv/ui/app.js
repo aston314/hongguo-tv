@@ -215,6 +215,7 @@
   // Explicit Wails configuration or ?platform=desktop; TV browser previews
   // retain the Android interaction model but do not expose native settings.
   var desktopShell = !!window.HongguoDesktop;
+  var desktopMediaCache = desktopShell && window.HongguoDesktopMediaCache ? window.HongguoDesktopMediaCache.create(window) : null;
   var desktopPointerFocus = null;
   var autoCinemaPlatform = desktopShell ? 'desktop' : androidShell ? 'android' : webosShell ? 'webos' : 'desktop';
   var autoCinemaEnabled = autoCinemaPlatform === 'android' || autoCinemaPlatform === 'webos';
@@ -9340,6 +9341,7 @@
       // has settled; a synchronous popup here could lose its default focus.
       if (playbackRepair) playbackRepair.refresh().catch(function () {});
       if (announcements) announcements.refresh();
+      if (desktopMediaCache) desktopMediaCache.refresh();
     } else if (item.dataset.page === 'support') {
       mainSurface.classList.add('has-workspace');
       supportPage.classList.remove('is-hidden');

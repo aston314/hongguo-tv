@@ -2,6 +2,20 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "cache.title": "影片快取",
+    "cache.description": "自動回收閒置影片快取。清理不會刪除帳號、收藏或觀看記錄。",
+    "cache.used": "媒體快取佔用：",
+    "cache.current": "目前目錄：",
+    "cache.pending": "下次啟動目錄：",
+    "cache.clear": "清理快取",
+    "cache.choose": "修改快取目錄",
+    "cache.reset": "恢復預設目錄",
+    "cache.pendingRestart": "重新啟動應用程式後使用新目錄，舊目錄閒置快取將自動回收。",
+    "cache.busy": "正在處理快取…",
+    "cache.failed": "暫時無法讀取或管理快取，請重試。",
+    "cache.cleared": "已清理閒置影片快取，使用中的快取已保留。",
+    "cache.remaining": "使用中或等待自動回收的舊快取：{size}",
+
     "repair.announcementUnsupported": "目前平台請透過應用程式版本更新取得播放修復。",
     "repair.announcementPending": "尚未取得本公告對應的規則，請檢查解析更新。",
     "repair.announcementReady": "本公告對應的播放規則已就緒，可重試播放。",

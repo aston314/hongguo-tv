@@ -1522,3 +1522,5 @@ html.android-shell .control-content > .control-label { position: relative; top: 
 .related-card.is-focused > .drama-poster, .related-card:focus:not(.pointer-focus-muted) > .drama-poster,
 .actor-work-card.is-focused > .drama-poster, .actor-work-card:focus:not(.pointer-focus-muted) > .drama-poster { -webkit-transform:none; transform:none; }
 }
+
+.desktop-cache-path{overflow-wrap:anywhere;word-break:break-word;white-space:normal}
