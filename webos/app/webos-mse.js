@@ -24,7 +24,9 @@
       window.localStorage.setItem(LS_MSE, on ? "1" : "0");
     } catch (e) {}
     if (!on) {
-      teardown("disabled");
+      var segment = getViewSeg();
+      if (segment && state.active) fallbackToNativeSrc(segment.path, "", "disabled");
+      else teardown("disabled");
     }
     notifyStatusChange();
   }
@@ -299,10 +301,9 @@
       }
       var prevEnd = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0;
       var offset = typeof timestampOffset === "number" ? timestampOffset : prevEnd;
-      var done = waitUpdateEnd(sb);
       sb.timestampOffset = offset;
       sb.appendBuffer(fmp4Data.buffer);
-      return done.then(function () {
+      return waitUpdateEnd(sb).then(function () {
         if (sid !== state.sessionId) return null;
         var newEnd = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : offset + fmp4Data.duration;
         var dur = Math.max(0.5, newEnd - offset);
@@ -334,9 +335,8 @@
         var bufStart = sb.buffered.start(0);
         var removeEnd = Math.min(keepBeforeSec - 0.5, getRawCurrentTime() - 1.5);
         if (removeEnd > bufStart + 0.5) {
-          var done = waitUpdateEnd(sb);
           sb.remove(bufStart, removeEnd);
-          return done;
+          return waitUpdateEnd(sb);
         }
         return null;
       }).catch(function () {});
@@ -501,6 +501,8 @@
       .catch(function () {
         if (sid === state.sessionId && state.nextFetchToken === nextToken) {
           state.nextFetchToken = "";
+          if (Object.keys(state.failedTokens).length >= 32) state.failedTokens = Object.create(null);
+          state.failedTokens[nextToken] = Date.now();
         }
       });
   }
@@ -710,7 +712,7 @@
     wrapSameMediaSource();
 
     var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
-    if (!proto) return false;
+    if (!proto) { hooksInstalled = false; return false; }
 
     nativeDesc.src = Object.getOwnPropertyDescriptor(proto, "src");
     nativeDesc.currentTime = Object.getOwnPropertyDescriptor(proto, "currentTime");

@@ -17,7 +17,7 @@ function fixture(fail=false) {
   class SB extends EventTarget {
     constructor(){super();this.timestampOffset=0;this.updating=false;this.end=0;this.buffered={length:0,start:()=>0,end:()=>this.end};}
     appendBuffer(){this.updating=true;queueMicrotask(()=>{this.end=this.timestampOffset+30;this.buffered.length=1;this.updating=false;this.dispatchEvent(new Event('updateend'));});}
-    remove(){this.dispatchEvent(new Event('updateend'));}
+    remove(){queueMicrotask(()=>this.dispatchEvent(new Event('updateend')));}
   }
   class MS extends EventTarget {
     constructor(){super();this.readyState='open';ms=this;}

@@ -100,6 +100,7 @@ NODE
 "$node_bin" "$repo_dir/webos/service/updates.test.js"
 "$node_bin" "$repo_dir/webos/service/range-media.test.js"
 "$node_bin" "$repo_dir/webos/service/account.test.js"
+"$node_bin" --test "$repo_dir/webos/service/account-vault.test.js" "$repo_dir/webos/service/fmp4-remux.test.js" "$repo_dir/webos/app/webos-mse.test.js"
 "$node_bin" --test "$repo_dir/webos/service/account-scan.test.js"
 "$node_bin" "$repo_dir/webos/service/service-entry.test.js"
 "$node_bin" --test "$repo_dir/tests/webos-legacy-runtime.test.cjs" "$repo_dir/tests/webos-upstream-tls.test.cjs" "$repo_dir/tests/webos-playback-repair.test.cjs"

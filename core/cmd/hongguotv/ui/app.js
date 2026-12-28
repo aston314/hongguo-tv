@@ -549,7 +549,7 @@
     },
     onInvalidate: function (info) {
       if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue(info);
-      if (webosShell) cancelWebOSLookahead();
+      if (typeof webosShell !== "undefined" && webosShell) cancelWebOSLookahead();
     },
     lookup: function (info, signal) {
       return getDetail(info.item, signal).then(function (detail) {
@@ -574,7 +574,7 @@
     }
   });
   var applicationInBackground = false;
-  var playbackPreferences = { speed: 1, volume: 100, quality: '', danmaku: false, danmaku_region: 'current', danmaku_size: 100, prefetch_mode: 'full', portrait_background: 'black', webos_prefetch_count: 2, webos_episode_badge: 'off', webos_badge_background: true };
+  var playbackPreferences = { speed: 1, volume: 100, quality: '', danmaku: false, danmaku_region: 'current', danmaku_size: 100, prefetch_mode: 'full', portrait_background: 'black' };
   var episodePrefetchSettings = null;
   var recommendationDirectionSettings = null;
   var portraitBackdrop = null;
@@ -614,7 +614,7 @@
     // MPV now tries the same local Range/decrypt proxy as WebView/Media3.
     // The server still returns the established complete-file source when the
     // Range contract is not usable, so this remains a bounded preference.
-    return !(webosShell && window.HongguoWebOSMSE && window.HongguoWebOSMSE.isEnabled() && playbackPreferences.webos_prefetch_count > 0 && effectiveEpisodePrefetchMode() === 'full');
+    return !(typeof webosShell !== "undefined" && webosShell && window.HongguoWebOSMSE && window.HongguoWebOSMSE.isEnabled() && playbackPreferences.webos_prefetch_count > 0 && effectiveEpisodePrefetchMode() === 'full');
   }
   var keyNames = {
     // WebView delivers DOM key codes, not Android KeyEvent constants.
@@ -3188,6 +3188,7 @@
     } catch (error) { showNotice(uiText('ui.playbackSettingsSaveFailed', '播放设置未保存')); return false; }
   }
   function restorePlaybackPreferences() {
+    if (typeof webosShell !== "undefined" && webosShell) { playbackPreferences.webos_prefetch_count = 2; playbackPreferences.webos_episode_badge = "off"; playbackPreferences.webos_badge_background = true; }
     try {
       var value = androidShell && window.HongguoTVPreferences ? window.HongguoTVPreferences.read() : localStorage.getItem('hongguo-tv-playback');
       var saved = JSON.parse(value || '{}');
@@ -5485,7 +5486,7 @@
 
   function cancelPlaybackPreparation() {
     if (typeof cancelMedia3EpisodeQueue === 'function') cancelMedia3EpisodeQueue();
-    if (webosShell) cancelWebOSLookahead();
+    if (typeof webosShell !== "undefined" && webosShell) cancelWebOSLookahead();
     resetNextSeasonHint();
     if (portraitBackdrop) portraitBackdrop.reset();
     clearPrefetchedEpisodeHint();
@@ -6346,7 +6347,7 @@
       timing.video_start_ms = Math.max(0, Date.now() - timing.ready_at);
       timing.total_ms = Math.max(0, Date.now() - timing.started_at);
       playbackTiming.push({ episode: timing.episode, automatic_next: timing.automatic_next, prefetch_mode: timing.prefetch_mode, prefetch_ms: timing.prefetch_ms,
-        native_queue: !!timing.native_queue,
+        native_queue: !!timing.native_queue, mse_queue: !!timing.mse_queue,
         handoff_wait_ms: timing.handoff_wait_ms, foreground_resolve_ms: timing.foreground_resolve_ms,
         prepared_before_switch: timing.prepared_before_switch,
         prepared_hold: timing.prepared_hold || '', prepared_hold_fallback: !!timing.prepared_hold_fallback,
