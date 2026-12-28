@@ -18,13 +18,13 @@ function fixture({failWrite=false,ready=true,engine='standard',sourceGate=null,d
   const canvas={width:0,height:0,classList:classes(),style:{},parentNode:{getBoundingClientRect:()=>bounds},getContext(){return {drawImage(node){assert.equal(node,video);calls.push('capture');if(captureFailure===true)throw new Error('capture unavailable')},getImageData(){if(captureFailure==='read')throw new Error('tainted canvas');return {data:[12,34,56,255]}}}}};
   const elem={classList:classes(),style:{}};
   const paint=()=>{const pending=[...frames.values()];frames.clear();pending.forEach(fn=>fn())};
-  const document={hidden:false,documentElement:root,querySelector:()=>video,getElementById:id=>id==='hero-video'?video:id==='hero'?hero:id==='hero-last-frame'?canvas:elem,addEventListener(name,fn){handlers['document:'+name]=fn}};
+  const document={hidden:false,documentElement:root,querySelector:()=>video,getElementById:id=>id==='hero-video'?video:id==='hero'?hero:id==='hero-last-frame'?canvas:id==='webos-episode-badge'?null:elem,addEventListener(name,fn){handlers['document:'+name]=fn}};
   const c=vm.createContext({Promise,AbortController,URLSearchParams,Date,Object,Number,Math,clearTimeout,console,
     setTimeout(fn,delay){timers.push({fn,delay});return timers.length},
     requestAnimationFrame(fn){frames.set(++frameID,fn);return frameID},cancelAnimationFrame(id){frames.delete(id)},
     desktopShell:['linux','windows','darwin','preview'].includes(platform),
     androidShell:platform==='android',
-    window:{HongguoDesktop:{platform,background:false}},
+    window:{HongguoDesktop:{platform,background:false},HongguoWebOS:{wakeService:()=>Promise.resolve()}},
     engine,video,calls,resolverURLs,writes,notices,gate,detailGate,document,uiText,webosShell:webos,shell:{classList:classes()},
     apiError(payload,status,key,fallback){return payload&&(payload.error||payload.message)||fallback||('HTTP '+status)},
     fetch:async(url,options)=>{
@@ -34,13 +34,14 @@ function fixture({failWrite=false,ready=true,engine='standard',sourceGate=null,d
     },
     fetchData:async url=>{calls.push('source');resolverURLs.push(url);assert.match(url,/\/api\/v1\/play\/info\?/);if(sourceGate)await sourceGate.promise;if(sourceReplies&&sourceReplies.length){const reply=sourceReplies.shift();if(reply instanceof Error)throw reply;}return {path:'/media/next.mp4',quality:'720P',qualities:['720P']};}
   });
+  vm.runInContext(source.slice(source.indexOf('  var webosLookaheadAbort'), source.indexOf('  function initWebOSExtras(')), c);
   vm.runInContext(source.match(/  function applicationHidden[^\n]+/)[0], c);
   const contentTypeHelperStart=source.indexOf('  function playbackContentType(');
   const contentTypeHelperEnd=source.indexOf('  // webOS can leave',contentTypeHelperStart);
   vm.runInContext(source.slice(contentTypeHelperStart,contentTypeHelperEnd),c);
   vm.runInContext(slice('recoverPlaybackPreparation','clearRangeTransitionHint'), c);
   vm.runInContext(`
-    var accountEpoch=2,feedGeneration=1,continuationGeneration=0,seasonSwitchRequest=null;
+    var accountEpoch=2,feedGeneration=1,continuationGeneration=0,seasonSwitchRequest=null,engagement=null;
     function playbackEngineName(){return engine==='mpv'?'mpv':engine==='range'?'webview':'webview_media3'}
     function mpvInPlaceReplaceAvailable(){return engine==='mpv'&&${inPlace}}
     function nativePlaybackActive(){return document.documentElement.classList.contains('native-playback')}
@@ -53,7 +54,7 @@ function fixture({failWrite=false,ready=true,engine='standard',sourceGate=null,d
     var libraryReady=Promise.resolve(),libraryQueue=Promise.resolve();
     var playbackInfoRequest=null,playbackPrefetchHandoff=null,playbackRequest=null,controlsTimer=null,playbackAudioHold=null,playbackTiming=[];
     var playbackRecovery={reset:function(){},next:function(){return 'stop'},attempts:function(){return 0}};
-    var playbackQuality='',playbackQualities=[],playbackPreferences={quality:'720P'},feedIndex=0;
+    var playbackQuality='',playbackQualities=[],playbackPreferences={quality:'720P',webos_prefetch_count:1,webos_episode_badge:'off'},feedIndex=0;
     var feedItems=[{series_id:'9001',title:'fixture',episode_count:3,vid_list:['111','222','333']}];
     var activePlayback={item:feedItems[0],episode:1,vid:'111',owner:2,generation:1,started:true,lastWrite:0,completed:false};
     var episodePrefetch={keepFor:function(){},consume:function(){return ${prefetchReady ? "{promise:Promise.resolve({path:'/media/prefetched.mp4',quality:'720P',mode:'full'}),timing:{started_at:1,ready_at:2},cancel:function(){}}" : 'null'}}};
@@ -527,7 +528,7 @@ test('preparation recovery is disabled after leaving playback, changing generati
 });
 test('webOS automatic handoffs consume the real coordinator on every episode using the same video', async () => {
   const f = fixture({ webos: true, engine: 'range' });
-  f.c.window = { HongguoWebOS: {} };
+  f.c.window = { HongguoWebOS: { wakeService:()=>Promise.resolve() } };
   f.c.HongguoEpisodePrefetch = require('../core/cmd/hongguotv/ui/episode-prefetch');
   vm.runInContext(source.slice(source.indexOf('  var episodePrefetch ='), source.indexOf('  var applicationInBackground =')), f.c);
   vm.runInContext(slice('maybePrefetchNextEpisode', 'holdPlaybackAudio'), f.c);
