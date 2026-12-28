@@ -8,7 +8,7 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "resolution": "1280x720",
-  "iconColor": "#DB411E",
+  "iconColor": "#101014",
   "bgColor": "#101014",
   "disableBackHistoryAPI": true,
   "handlesRelaunch": false,
