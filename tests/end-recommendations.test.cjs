@@ -49,8 +49,8 @@ test('reset clears the old playback offer so the new completed drama can have it
   assert.equal(f.panel.offer(next,related),true);assert.equal(f.calls.filter(c=>c[0]==='show').length,2);
 });
 
-function timedFixture(){
-  const calls=[],playback={item:{series_id:'self'}},jobs=new Map();let time=0,id=0;
+function timedFixture(playback={item:{series_id:'self'}}){
+  const calls=[],jobs=new Map();let time=0,id=0;
   const state={current:playback,safe:true,eligible:true};
   const panel=create({isCurrent:p=>state.current===p,canPresent:()=>state.safe,canAutoplay:()=>state.eligible,
     now:()=>time,schedule:(fn,delay)=>{jobs.set(++id,{fn,at:time+delay});return id},unschedule:handle=>jobs.delete(handle),
@@ -151,21 +151,23 @@ test('Back and native requestBack close the sheet before fullscreen or player na
   assert.equal(f.c.handleBack(),true);assert.equal(f.panel.isOpen(),false);
 });
 
-async function completion({mode='player',episode=2,season=1,successor=null,includeCurrent=true,relationSeason=1,relationNext=null,relationError=false,relatedRows=related,incomplete=false,late=false,followPrompt=false,selectorError=false,selectorEmpty=false,seasonSource='',selectorGate=null}={}){
+async function completion({mode='player',episode=2,season=1,successor=null,includeCurrent=true,relationSeason=1,relationNext=null,relationError=false,relatedRows=related,incomplete=false,late=false,followPrompt=false,selectorError=false,selectorEmpty=false,seasonSource='',selectorGate=null,actualPanel=false,extraSeasons=[]}={}){
   const calls=[],notices=[],playback={item:{series_id:'self',episode_count:2},episode,owner:1,generation:1,completed:true,started:true};
   let relationCalls=0;
+  const timed=timedFixture(playback);
   const c=vm.createContext({Promise,Object,Array,encodeURIComponent,activePlayback:playback,feedGeneration:1,accountEpoch:1,
     continuationGeneration:0,applicationInBackground:false,seasonSwitchRequest:null,confirmAfterClose:null,feedItems:[playback.item,{}],feedIndex:0,
     isPlaybackPage:()=>true,pageMode:()=>mode,applicationHidden:()=>false,
     getDetail:async()=>{if(late)c.activePlayback=null;return {vid_list:incomplete?['111']:['111','222'],episode_count:incomplete?8:2,related:relatedRows}},
     beginPrefetchedEpisodeHint(){},setPlayerStatus(){},episodeLoadingText(){return 'loading'},revealControls(){},showNotice:message=>notices.push(message),
     uiText:(key,fallback,values)=>Object.keys(values||{}).reduce((text,name)=>text.replace('{'+name+'}',values[name]),fallback),localizedError:error=>error.message,
-    playFeedItem:(index,ep)=>calls.push(['play',index,ep]),refreshDetailAfterSeason(){},
+    playFeedItem:(index,ep)=>calls.push(['play',index,ep]),refreshDetailAfterSeason(){},newRecommendationOrientationContext(){},
     fetch:async()=>{relationCalls++;if(relationError)throw new Error('upstream response empty');return {ok:true,json:async()=>({ok:true,data:{next:relationNext,current_season:relationSeason}})}},
-    fetchData:async()=>{if(selectorGate)await selectorGate(c);if(selectorError)throw Error('云端未确认请求成功（101116）');return {source:seasonSource,items:selectorEmpty?[]:[...(includeCurrent?[{series_id:'self',season_index:season}]:[]),...(successor?[successor]:[])]}},
-    offerNextSeasonReservation:()=>{calls.push(['reservation']);return true},offerFollowAtEnd:(p,d,after)=>{if(!followPrompt)return false;calls.push(['follow',p,d]);c.confirmAfterClose=after;return true},offerEndRecommendations:(p,d,manual)=>calls.push(['related',p,d.related,manual])});
-  vm.runInContext(slice('canContinuePlayback','offerNextSeasonReservation'),c);
-  c.continueAfterEpisode(playback);for(let i=0;i<6;i++)await tick();return {calls,notices,c,playback,relationCalls};
+    fetchData:async()=>{if(selectorGate)await selectorGate(c);if(selectorError)throw Error('云端未确认请求成功（101116）');return {source:seasonSource,items:selectorEmpty?[]:[...(includeCurrent?[{series_id:'self',season_index:season}]:[]),...(successor?[successor]:[]),...extraSeasons]}},
+    offerNextSeasonReservation:()=>{calls.push(['reservation']);return true},offerFollowAtEnd:(p,d,after)=>{if(!followPrompt)return false;calls.push(['follow',p,d]);c.confirmAfterClose=after;return true},offerEndRecommendations:(p,d,manual)=>calls.push(['related',p,d.related,manual]),
+    HongguoEndRecommendations:{itemsFor},endRecommendations:timed.panel});
+  vm.runInContext((actualPanel?slice('offerEndRecommendations','offerFollowAtEnd'):'')+slice('canContinuePlayback','offerNextSeasonReservation'),c);
+  c.continueAfterEpisode(playback);for(let i=0;i<6;i++)await tick();return {calls,notices,c,playback,relationCalls,timed};
 }
 test('ordinary episode continuation and a playable next season keep autoplay without a recommendation sheet',async()=>{
   assert.deepEqual((await completion({episode:1})).calls,[['play',0,2]]);
@@ -227,12 +229,53 @@ test('recommendation feed, incomplete season data and stale completion callbacks
   const recommend=await completion({mode:'recommend'});assert.equal(recommend.calls.filter(c=>c[0]==='related').length,0);
   for(const args of [{incomplete:true},{late:true}])assert.deepEqual((await completion(args)).calls,[]);
 });
-test('selector failure and a successful no-relation fallback preserve manual recommendations and never switch drama',async()=>{
-  for(const args of [{selectorError:true},{selectorEmpty:true,seasonSource:'related-no-seasons'}]){
+test('selector failures and true season conflicts preserve manual recommendations, never automatic playback',async()=>{
+  for(const args of [{selectorError:true},{selectorEmpty:true},{extraSeasons:[{series_id:'self',season_index:1}]},
+    {extraSeasons:[{series_id:'s2',season_index:2},{series_id:'other2',season_index:2}]},
+    {seasonSource:'related-seasons',extraSeasons:[{series_id:'s3',season_index:3}]}]){
     const f=await completion(args);
     assert.deepEqual(f.calls.map(c=>c[0]),['related']);
     assert.equal(f.calls[0][3],true);assert.equal(f.relationCalls,0);
     assert.equal(f.playback.continuationPending,false);
+  }
+});
+test('normal end and successful no-relation or validated terminal fallback run the real panel countdown and choose exactly once',async()=>{
+  for(const args of [{},{selectorEmpty:true,seasonSource:'related-no-seasons'},{season:3,seasonSource:'related-seasons'}]){
+    const f=await completion({...args,actualPanel:true});
+    assert.equal(f.timed.panel.isOpen(),true);assert.equal(f.timed.panel.ready(),true);
+    assert.deepEqual(f.timed.calls.at(-1),['countdown',30]);
+    f.timed.advance(29999);assert.equal(f.timed.calls.filter(c=>c[0]==='play').length,0);
+    f.timed.advance(1);f.timed.advance(90000);
+    assert.deepEqual(f.timed.calls.filter(c=>c[0]==='play'),[['play',related[0]]]);
+    assert.equal(f.playback.continuationPending,false);
+    assert.equal(f.relationCalls,0);
+  }
+});
+test('follow prompt delays successful fallback countdown; empty filtered recommendations preserve completion notice',async()=>{
+  const fallback={selectorEmpty:true,seasonSource:'related-no-seasons',actualPanel:true,followPrompt:true};
+  const f=await completion(fallback);
+  assert.deepEqual(f.calls.map(c=>c[0]),['follow']);
+  assert.equal(f.timed.panel.isOpen(),false);f.timed.advance(90000);
+  f.c.confirmAfterClose();
+  assert.equal(f.timed.panel.isOpen(),true);assert.equal(f.timed.panel.ready(),true);
+  assert.deepEqual(f.timed.calls.at(-1),['countdown',30]);
+  for(const followPrompt of [false,true]){
+    const empty=await completion({...fallback,followPrompt,relatedRows:[{series_id:'self',title:'本剧'},{series_id:'soon',title:'待上线',upcoming:true}]});
+    if(followPrompt){assert.deepEqual(empty.notices,[]);empty.c.confirmAfterClose();}
+    assert.match(empty.notices.at(-1),/本剧已播放完，暂无可播放的下一季/);
+    assert.equal(empty.timed.panel.isOpen(),false);assert.equal(empty.timed.panel.ready(),false);
+  }
+  const stale=await completion(fallback);stale.c.accountEpoch++;
+  stale.c.confirmAfterClose();assert.equal(stale.timed.panel.isOpen(),false);assert.deepEqual(stale.notices,[]);
+});
+test('real panel remains manual on errors; recommendation channel continuation is unchanged',async()=>{
+  const failed=await completion({selectorError:true,actualPanel:true});
+  assert.match(failed.notices[0],/连续播放已暂停/);
+  assert.equal(failed.timed.panel.isOpen(),true);assert.equal(failed.timed.panel.ready(),false);
+  failed.timed.advance(90000);assert.equal(failed.timed.calls.filter(c=>c[0]==='play').length,0);
+  assert.deepEqual((await completion({mode:'recommend'})).calls,[['play',1,undefined]]);
+  for(const args of [{selectorEmpty:true,seasonSource:'related-no-seasons'},{seasonSource:'related-seasons'}]){
+    assert.deepEqual((await completion({mode:'recommend',...args})).calls,[]);
   }
 });
 test('uncertain recommendation-feed completion never auto switches and late/account/background results cannot offer cards',async()=>{

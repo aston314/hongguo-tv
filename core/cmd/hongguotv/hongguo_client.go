@@ -710,7 +710,12 @@ func extractDeferredRecommendations(body []byte) map[string]any {
 			}
 			encoded, _ := fnArgs[0].(string)
 			var result map[string]any
-			if json.Unmarshal([]byte(encoded), &result) == nil {
+			decoder := json.NewDecoder(strings.NewReader(encoded))
+			decoder.UseNumber() // Preserve 19-digit drama IDs in deferred payloads too.
+			if decoder.Decode(&result) == nil && decoder.Decode(new(any)) == io.EOF {
+				if success, exists := result["isSuccess"]; exists && !asBool(success) {
+					continue
+				}
 				return result
 			}
 		}
@@ -780,8 +785,12 @@ func normalizeSeriesReviews(router map[string]any) []SeriesReview {
 	return out
 }
 
+var relatedEpisodeCount = regexp.MustCompile(`^共([0-9]{1,5})集$`)
+
 func normalizeRelatedDramas(router map[string]any, currentID string) []Drama {
-	keys := []string{"related_list", "videoList", "related", "detail_page_more_related", "related_video", "rawRelatedVideo"}
+	// Current website recommendations use a dedicated relatedDramas list.
+	// relatedItems is a mixed presentation list and is not a drama source.
+	keys := []string{"relatedDramas", "related_list", "videoList", "related", "detail_page_more_related", "related_video", "rawRelatedVideo"}
 	rows := make([]any, 0)
 	for _, key := range keys {
 		if found, ok := findArrayByKey(router, key); ok {
@@ -799,8 +808,22 @@ func normalizeRelatedDramas(router map[string]any, currentID string) []Drama {
 			}
 		}
 		d, ok := normalizeDrama(raw)
-		if !ok || d.SeriesID == currentID || seen[d.SeriesID] {
+		if !ok || !validID(d.SeriesID) || d.SeriesID == currentID || seen[d.SeriesID] || d.Title == "未命名短剧" {
 			continue
+		}
+		object, _ := asMap(raw)
+		if nested, ok := asMap(object["video_data"]); ok {
+			object = nested
+		}
+		if playable, exists := object["playable"]; exists && !asBool(playable) || asBool(object["disable_play"]) || asBool(object["upcoming"]) || d.ContentType == "1007" {
+			continue
+		}
+		// This is website display metadata only; without a numeric first VID
+		// the player still obtains its own complete directory before playback.
+		if d.EpisodeCount == 0 {
+			if match := relatedEpisodeCount.FindStringSubmatch(asString(object["episode_right_text"])); match != nil {
+				d.EpisodeCount = asInt(match[1])
+			}
 		}
 		seen[d.SeriesID] = true
 		out = append(out, d)

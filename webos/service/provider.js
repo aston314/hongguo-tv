@@ -1651,6 +1651,38 @@
   function jsonResponse(res, status, payload) { var body = JSON.stringify(payload); res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS'); res.end(body); }
   function fetchHTML(target, signal, timeout) { return requestBuffer(target, 'GET', { 'User-Agent': 'Googlebot', Accept: 'text/html' }, null, 12 * 1024 * 1024, signal, timeout).then(function (response) { if (response.status < 200 || response.status >= 300) throw fail('官网 HTTP ' + response.status); return response.body.toString('utf8'); }); }
   function routerData(html) { var marker = html.indexOf('_ROUTER_DATA'); if (marker < 0) throw fail('页面缺少 _ROUTER_DATA'); var start = html.indexOf('{', marker); if (start < 0) throw fail('页面数据起点无效'); var depth = 0, string = false, escaped = false, end = start; for (; end < html.length; end++) { var c = html.charAt(end); if (string) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') string = false; continue; } if (c === '"') string = true; else if (c === '{' || c === '[') depth++; else if (c === '}' || c === ']') { depth--; if (!depth) break; } } try { return parseExactJSON(html.slice(start, end + 1)); } catch (error) { throw fail('页面数据解析失败'); } }
+  // Deferred detail loader is inert HTML data, never a script to execute.
+  // Decode the HTML attribute once, then the nested JSON using exact IDs.
+  function htmlAttributeText(text) {
+    var named = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+    return String(text).replace(/&(#x[0-9a-f]+|#[0-9]+|quot|apos|amp|lt|gt);/gi, function (entity, value) {
+      if (value.charAt(0) !== '#') return named[value.toLowerCase()] || entity;
+      var code = value.charAt(1).toLowerCase() === 'x' ? parseInt(value.slice(2), 16) : parseInt(value.slice(1), 10);
+      if (!(code > 0 && code <= 1114111) || code >= 55296 && code <= 57343) return entity;
+      if (code <= 65535) return String.fromCharCode(code);
+      code -= 65536;
+      return String.fromCharCode(55296 + (code >> 10), 56320 + (code & 1023));
+    });
+  }
+  function extractDeferredRecommendations(html) {
+    var tags = /<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, tag;
+    while ((tag = tags.exec(html))) {
+      var pattern = /\s([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, match, attributes = {};
+      while ((match = pattern.exec(tag[0]))) attributes[match[1].toLowerCase()] = htmlAttributeText(match[2] === undefined ? match[3] : match[2]);
+      if (attributes['data-fn-name'] !== 'mergeLoaderData' || !attributes['data-fn-args']) continue;
+      try {
+        var args = parseExactJSON(attributes['data-fn-args']);
+        if (!Array.isArray(args) || args[0] !== 'detail_page' || !Array.isArray(args[1])) continue;
+        for (var i = 0; i < args[1].length; i++) {
+          var entry = args[1][i];
+          if (!entry || entry.key !== 'recommendations' || entry.routerDataFnName !== 'p' || !Array.isArray(entry.routerDataFnArgs) || typeof entry.routerDataFnArgs[0] !== 'string') continue;
+          var data = parseExactJSON(entry.routerDataFnArgs[0]);
+          if (data && typeof data === 'object' && !Array.isArray(data) && (data.isSuccess === undefined || bool(data.isSuccess))) return data;
+        }
+      } catch (ignored) { /* A malformed optional loader does not break detail playback. */ }
+    }
+    return null;
+  }
   function findObject(value, key) { if (!value || typeof value !== 'object') return null; if (!Array.isArray(value) && value[key] && typeof value[key] === 'object' && !Array.isArray(value[key])) return value[key]; var keys = Object.keys(value); for (var i = 0; i < keys.length; i++) { var found = findObject(value[keys[i]], key); if (found) return found; } return null; }
   function findArray(value, key) { if (!value || typeof value !== 'object') return null; if (!Array.isArray(value) && Array.isArray(value[key])) return value[key]; var keys = Object.keys(value); for (var i = 0; i < keys.length; i++) { var found = findArray(value[keys[i]], key); if (found) return found; } return null; }
   // Match the Go core's HEIC alternative without changing the signed original.
@@ -1756,12 +1788,23 @@
     }).filter(Boolean);
   }
   function normalizeRelatedDramas(value, currentID) {
-    var seen = {};
-    return arraysByKeys(value, ['related_list', 'videoList', 'related', 'detail_page_more_related', 'related_video', 'rawRelatedVideo'], []).map(function (raw) {
+    var seen = Object.create(null), rows = [];
+    // Prefer the dedicated drama list, not the mixed relatedItems UI rows.
+    ['relatedDramas', 'related_list', 'videoList', 'related', 'detail_page_more_related', 'related_video', 'rawRelatedVideo'].forEach(function (key) {
+      var found = findArray(value, key);
+      if (found) rows.push.apply(rows, found);
+    });
+    return rows.map(function (raw) {
       if (raw && raw.model && typeof raw.model === 'object') raw = raw.model;
-      return normalize(raw);
+      var item = normalize(raw);
+      if (!item || item.title === '未命名短剧') return null;
+      var object = raw && raw.video_data && typeof raw.video_data === 'object' ? raw.video_data : raw;
+      if (object.playable !== undefined && !bool(object.playable) || bool(object.disable_play) || bool(object.upcoming) || item.content_type === '1007') return null;
+      var count = /^共([0-9]{1,5})集$/.exec(first(object.episode_right_text));
+      if (!item.episode_count && count) item.episode_count = Number(count[1]);
+      return item;
     }).filter(function (item) {
-      if (!item || item.series_id === currentID || seen[item.series_id]) return false;
+      if (!item || !validID(item.series_id) || /^0+$/.test(item.series_id) || item.series_id === currentID || seen[item.series_id]) return false;
       seen[item.series_id] = true;
       return true;
     });
@@ -2135,7 +2178,10 @@
       if (drama.series_id !== seriesID) throw fail('详情返回的剧集与请求不一致', 502, 'DETAIL_IDENTITY_MISMATCH');
       drama.episodes = (drama.vid_list || []).map(function (vid, index) { var inferred = index >= drama.accessible_episode_cnt; return { index: index + 1, video_id: vid, title: '第' + (index + 1) + '集', locked: inferred, locked_inferred: inferred }; });
       var actors = normalizeSeriesActors(raw); if (!actors.length) actors = normalizeSeriesActors(router);
-      drama.actors = actors; drama.related = normalizeRelatedDramas(router, seriesID); drama.reviews = normalizeSeriesReviews(router);
+      var detailPage = findObject(router, 'detail_page') || router;
+      drama.actors = actors; drama.related = normalizeRelatedDramas(detailPage, seriesID);
+      if (!drama.related.length) drama.related = normalizeRelatedDramas(extractDeferredRecommendations(html), seriesID);
+      drama.reviews = normalizeSeriesReviews(router);
       web = drama;
     }).catch(function (error) {
       if (error.code === 'DETAIL_IDENTITY_MISMATCH') throw error;

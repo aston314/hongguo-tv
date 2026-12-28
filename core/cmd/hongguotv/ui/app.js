@@ -5315,11 +5315,27 @@
         if (!canContinuePlayback(playback)) { deferContinuation(playback); return; }
         if (epoch !== accountEpoch) return;
         if (!Array.isArray(series.items)) throw new Error(uiText('content.seriesInvalid', '系列剧响应无效'));
-        if (!series.items.length && series.source === 'related-no-seasons') {
+        function finishWithoutNextSeason(allowFeedAdvance) {
           setPlayerStatus(''); revealControls();
-          // This scene confirms no season relation, not a complete catalog.
-          // Leave the viewer in control instead of starting another drama.
-          offerEndRecommendations(playback, detail, true);
+          // Keep the recommendation channel's separate feed navigation policy.
+          if (pageMode() === 'recommend') {
+            if (!allowFeedAdvance) return;
+            if (feedItems.length > 1) {
+              playFeedItem(feedIndex + 1, undefined, undefined, null, null, null, newRecommendationOrientationContext());
+              return;
+            }
+          }
+          function showTerminalRecommendations() {
+            // A follow prompt can close after the account/playback changed.
+            if (!canContinuePlayback(playback) || epoch !== accountEpoch || playback.owner !== accountEpoch) return;
+            if (!offerEndRecommendations(playback, detail)) showNotice(uiText('content.seriesFinished', '本剧已播放完，暂无可播放的下一季'));
+          }
+          if (!offerFollowAtEnd(playback, detail, showTerminalRecommendations)) showTerminalRecommendations();
+        }
+        if (!series.items.length && series.source === 'related-no-seasons') {
+          // A successful no-relation query is a valid end for this playback.
+          // Unlike an error, it can offer the normal thirty-second countdown.
+          finishWithoutNextSeason(false);
           return;
         }
         if (!series.items.length) throw new Error(uiText('content.seriesInvalid', '系列剧响应无效'));
@@ -5367,18 +5383,10 @@
             refreshDetailAfterSeason(playback.item.series_id, successor);
             showNotice(uiText('content.continueSeason', '继续播放第{season}季', { season: successor.season_index }));
           } else {
-            setPlayerStatus(''); revealControls();
-            if (series.source === 'related-seasons') {
-              offerEndRecommendations(playback, detail, true);
-              return;
-            }
-            if (pageMode() === 'recommend' && feedItems.length > 1) playFeedItem(feedIndex + 1, undefined, undefined, null, null, null, newRecommendationOrientationContext());
-            else {
-              var recommendations = false;
-              var followPrompt = offerFollowAtEnd(playback, detail, function () { offerEndRecommendations(playback, detail); });
-              if (!followPrompt) recommendations = offerEndRecommendations(playback, detail);
-              if (!followPrompt && !recommendations) showNotice(uiText('content.seriesFinished', '本剧已播放完，暂无可播放的下一季'));
-            }
+            // Both a complete selector and a validated related-season catalog
+            // can end normally. Missing/conflicting season data above still
+            // throws, and the catch below permits only manual recommendations.
+            finishWithoutNextSeason(series.source !== 'related-seasons');
           }
         }
         if (current && current.season_index > 0) {
