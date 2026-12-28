@@ -8,8 +8,13 @@ final class PlaybackRoutePreferencePolicy {
         return "auto".equals(mode) || "media3".equals(mode);
     }
 
-    static String normalize(String mode) {
-        return valid(mode) ? mode : "auto";
+    static String defaultMode(String variant) {
+        return "standard".equals(variant) ? "media3" : "auto";
+    }
+
+    static String normalize(String mode, String variant) {
+        // Preserve every explicit valid preference, including an older HTML5 choice.
+        return valid(mode) ? mode : defaultMode(variant);
     }
 
     static boolean supported(String engine, boolean available) {

@@ -10609,8 +10609,17 @@
     render: function (data) {
       var card = document.getElementById('playback-route-settings');
       card.classList.toggle('is-hidden', !data.supported);
+      var nativeDefault = data.defaultMode === 'media3';
+      var description = document.getElementById('playback-route-description');
+      var descriptionKey = nativeDefault ? 'settings.nativePlaybackDefaultDescription' : 'settings.playbackRouteDescription';
+      description.setAttribute('data-i18n', descriptionKey);
+      description.textContent = uiText(descriptionKey, nativeDefault ? '默认优先使用原生播放器（Media3），失败后尝试 HTML5；可手动选择 HTML5 优先，下次播放或切集时生效。' : '自动优先使用 HTML5；播放不流畅时可尝试原生播放器（Media3）。失败后仍会尝试另一种方式，下次播放或切集时生效。');
       card.querySelectorAll('.playback-route-action').forEach(function (button) {
+        var native = button.getAttribute('data-mode') === 'media3';
         var selected = button.getAttribute('data-mode') === data.mode;
+        var key = native ? (nativeDefault ? 'settings.nativePlaybackPriorityDefault' : 'settings.nativePlaybackPriority') : (nativeDefault ? 'settings.html5PlaybackPriority' : 'settings.autoDecodeDefault');
+        button.setAttribute('data-i18n', key);
+        button.textContent = uiText(key, native ? (nativeDefault ? '原生播放器优先（默认）' : '原生播放器优先') : (nativeDefault ? 'HTML5 优先' : '自动（默认）'));
         button.classList.toggle('account-primary', selected);
         button.setAttribute('aria-pressed', selected ? 'true' : 'false');
       });

@@ -120,7 +120,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         portraitBackdrop=new PortraitBackdropCapture(web);
         preferences=web.getContext().getSharedPreferences("doudou_playback",Context.MODE_PRIVATE);
         diagnostic=preferences.getString("last_diagnostics","{}");
-        // Standard Android playback starts on WebView; Media3 is the bounded fallback.
+        // Native surface supports either primary route; the standard package defaults to Media3.
         surface=new SurfaceView(web.getContext());texture=null;renderView=surface;
         renderView.setFocusable(false);holder.addView(renderView,new FrameLayout.LayoutParams(-1,-1));
         holder.setVisibility(View.GONE);handler.postDelayed(progress,500);
@@ -631,8 +631,11 @@ final class PlayerBridge implements NativePlayerAdapter {
     @JavascriptInterface public boolean supportsPlaybackMode(){
         return PlaybackRoutePreferencePolicy.supported(engine(),isAvailable());
     }
+    @JavascriptInterface public String defaultPlaybackMode(){
+        return PlaybackRoutePreferencePolicy.defaultMode(BuildConfig.VARIANT_ID);
+    }
     @JavascriptInterface public String playbackMode(){
-        return PlaybackRoutePreferencePolicy.normalize(preferences.getString("playback_route","auto"));
+        return PlaybackRoutePreferencePolicy.normalize(preferences.getString("playback_route",null), BuildConfig.VARIANT_ID);
     }
     @JavascriptInterface public void setPlaybackMode(String mode){
         if(!supportsPlaybackMode()||!PlaybackRoutePreferencePolicy.valid(mode))

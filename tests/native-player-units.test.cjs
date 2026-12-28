@@ -36,7 +36,7 @@ FakeClock.prototype.advance = function (duration) {
 };
 
 function fixture(engine = 'webview_media3', options = {}) {
-  let playbackMode = options.playbackMode || 'auto';
+  let playbackMode = options.playbackMode || options.defaultPlaybackMode || 'auto';
   const listeners = {};
   const frameCallbacks = [];
   const classNames = new Set();
@@ -96,6 +96,7 @@ function fixture(engine = 'webview_media3', options = {}) {
     engine() { return engine; },
     primaryPlayback() { return engine === 'media3' || engine === 'webview_media3' && playbackMode === 'media3'; },
     supportsPlaybackMode() { return engine === 'webview_media3'; },
+    defaultPlaybackMode() { return options.defaultPlaybackMode || 'auto'; },
     playbackMode() { return playbackMode; },
     setPlaybackMode(value) { playbackMode = value; },
     diagnostics() { return JSON.stringify(this.diagnostic || {}); },
@@ -1078,4 +1079,23 @@ test('optional portrait capture is bound to the active native source and never s
   f.document.getElementById('hero-video').src='/media/new.mp4';
   assert.equal(adapter.capturePortraitBackdrop(id,'5'),false);
   assert.equal(received.length,1);
+});
+
+test('standard default is Media3, retains bounded HTML5 fallback and explicit HTML5 preference', async () => {
+  const f=fixture('webview_media3',{defaultPlaybackMode:'media3'}),v=f.document.getElementById('hero-video'),a=f.context.window.HongguoNativePlaybackAdapter;
+  const states=[],settings=createPlaybackRoute({bridge:f.bridge,render:s=>states.push(s)});
+  assert.equal(states[0].mode,'media3');
+  assert.equal(states[0].defaultMode,'media3');
+  v.src='/media/first.mp4';await v.play();
+  assert.equal(a.isNative(),true);assert.equal(f.bridge.plays,1);
+  f.context.window.HongguoNativePlayback.progress(f.bridge.lastId,12500,48000);
+  f.context.window.HongguoNativePlayback.event(f.bridge.lastId,'error',{kind:'decoder'});
+  assert.equal(a.isNative(),false);assert.equal(v.currentTime,12.5);assert.equal(v.src,'/media/first.mp4');
+  f.emit('error');assert.equal(f.bridge.plays,1,'no repeated cycle');
+  v.src='/media/second.mp4';await v.play();assert.equal(a.isNative(),true);assert.equal(f.bridge.plays,2);
+  assert.equal(settings.choose('auto'),true);assert.equal(a.isNative(),true,'new preference waits until source boundary');
+  v.src='/media/third.mp4';await v.play();assert.equal(a.isNative(),false);assert.equal(f.bridge.plays,2);
+  assert.equal(states.at(-1).defaultMode,'media3');
+  assert.equal(states.at(-1).mode,'auto');
+  assert.match(states.at(-1).message,/HTML5 优先/);
 });

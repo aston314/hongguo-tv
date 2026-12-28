@@ -100,3 +100,14 @@ test('a failed playback route write preserves the previous selection and reports
   assert.match(f.states.at(-1).message,/未能保存/);
   f.bridge.setPlaybackMode=()=>{throw Error('write failed')};assert.equal(f.settings.choose('media3'),false);
 });
+
+test('standard Media3 default is separate from the stored user route and legacy default',()=>{
+  const f=routeFixture('webview_media3',true,'auto');
+  f.bridge.defaultPlaybackMode=()=> 'media3';
+  const states=[],controller=createPlaybackRoute({bridge:f.bridge,render:s=>states.push(s)});
+  assert.equal(states[0].mode,'auto','retain explicit HTML5 choice');
+  assert.equal(states[0].defaultMode,'media3');
+  assert.equal(controller.choose('media3'),true);assert.equal(states.at(-1).mode,'media3');
+  assert.equal(controller.choose('auto'),true);assert.match(states.at(-1).message,/HTML5 优先/);
+  assert.equal(f.states[0].defaultMode,'auto','old bridge retains the legacy label');
+});

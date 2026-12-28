@@ -4,15 +4,28 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PlaybackRoutePreferencePolicyTest {
+    @Test public void standardDefaultsToMedia3ButExplicitChoicesSurviveUpgrade() {
+        assertEquals("media3", PlaybackRoutePreferencePolicy.defaultMode("standard"));
+        for (String mode : new String[]{null, "", "unknown"}) {
+            assertEquals("media3", PlaybackRoutePreferencePolicy.normalize(mode, "standard"));
+        }
+        assertEquals("auto", PlaybackRoutePreferencePolicy.normalize("auto", "standard"));
+        assertEquals("media3", PlaybackRoutePreferencePolicy.normalize("media3", "standard"));
+        assertEquals("auto", PlaybackRoutePreferencePolicy.defaultMode("android5"));
+        assertEquals("auto", PlaybackRoutePreferencePolicy.normalize(null, "android5"));
+        assertTrue(PlaybackRoutePreferencePolicy.primary("webview_media3", true,
+                PlaybackRoutePreferencePolicy.normalize(null, "standard")));
+    }
+
     @Test public void missingAndInvalidPreferencesPreserveAutomaticPlayback() {
         for (String mode : new String[]{null, "", "html5", "mpv", "software", "MEDIA3"}) {
             assertFalse(PlaybackRoutePreferencePolicy.valid(mode));
-            assertEquals("auto", PlaybackRoutePreferencePolicy.normalize(mode));
+            assertEquals("auto", PlaybackRoutePreferencePolicy.normalize(mode,"android5"));
             assertFalse(PlaybackRoutePreferencePolicy.primary("webview_media3", true, mode));
         }
         assertTrue(PlaybackRoutePreferencePolicy.valid("auto"));
         assertTrue(PlaybackRoutePreferencePolicy.valid("media3"));
-        assertEquals("media3", PlaybackRoutePreferencePolicy.normalize("media3"));
+        assertEquals("media3", PlaybackRoutePreferencePolicy.normalize("media3","android5"));
     }
 
     @Test public void manualPrimaryRouteRequiresAnAvailableStandardPlayer() {

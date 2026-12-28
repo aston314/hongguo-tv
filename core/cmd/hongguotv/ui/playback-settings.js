@@ -58,9 +58,10 @@
     } };
   }
   function createPlaybackRoute(options) {
-    var bridge = options.bridge, supported = false, mode = 'auto', message = '';
+    var bridge = options.bridge, supported = false, mode = 'auto', defaultMode = 'auto', message = '';
     function text(key, fallback, params) {
-      return root.HongguoI18n && typeof root.HongguoI18n.t === 'function' ? root.HongguoI18n.t(key, params, fallback) : fallback;
+      if (root.HongguoI18n && typeof root.HongguoI18n.t === 'function') return root.HongguoI18n.t(key, params, fallback);
+      return params ? String(fallback).replace(/\{([A-Za-z0-9_]+)\}/g, function (token, name) { return params[name] === undefined ? token : params[name]; }) : fallback;
     }
     function read() {
       if (!bridge || typeof bridge.engine !== 'function' || bridge.engine() !== 'webview_media3' ||
@@ -68,9 +69,12 @@
           typeof bridge.playbackMode !== 'function' || typeof bridge.setPlaybackMode !== 'function') return false;
       var value = bridge.playbackMode();
       if (value !== 'auto' && value !== 'media3') return false;
-      mode = value; return true;
+      mode = value;
+      try { defaultMode = typeof bridge.defaultPlaybackMode === 'function' && bridge.defaultPlaybackMode() === 'media3' ? 'media3' : 'auto'; }
+      catch (ignoredDefault) { defaultMode = 'auto'; }
+      return true;
     }
-    function render() { options.render({ supported: supported, mode: mode, message: message }); }
+    function render() { options.render({ supported: supported, mode: mode, defaultMode: defaultMode, message: message }); }
     try { supported = read(); } catch (ignored) { supported = false; }
     render();
     return { choose: function (value) {
@@ -79,7 +83,7 @@
         bridge.setPlaybackMode(value);
         if (!read() || mode !== value) throw new Error('Preference not saved');
         message = text('settings.playbackRouteApplied', '已选择{mode}，下次播放或切集时生效。', {
-          mode: mode === 'media3' ? text('settings.nativePlaybackPriority', '原生播放器优先') : text('settings.autoDecodeDefault', '自动（默认）')
+          mode: mode === 'media3' ? text('settings.nativePlaybackPriority', '原生播放器优先') : defaultMode === 'media3' ? text('settings.html5PlaybackPriority', 'HTML5 优先') : text('settings.autoDecodeDefault', '自动（默认）')
         });
         render(); return true;
       } catch (ignoredSave) {
