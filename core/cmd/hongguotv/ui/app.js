@@ -5825,12 +5825,13 @@
     var toggle = document.getElementById('webos-mse-toggle'), background = document.getElementById('webos-badge-background');
     function select(button, selected) { button.classList.toggle('account-primary', selected); button.setAttribute('aria-pressed', selected ? 'true' : 'false'); }
     function render() {
-      select(toggle, mse.isEnabled()); toggle.textContent = mse.isEnabled() ? '连续播放已开启' : '连续播放已关闭';
-      select(background, playbackPreferences.webos_badge_background); background.textContent = playbackPreferences.webos_badge_background ? '角标背景已开启' : '角标背景已关闭';
+      select(toggle, mse.isEnabled()); toggle.textContent = mse.isEnabled() ? uiText('webos.continuityOn','连续播放已开启') : uiText('webos.continuityOff','连续播放已关闭');
+      select(background, playbackPreferences.webos_badge_background); background.textContent = playbackPreferences.webos_badge_background ? uiText('webos.badgeBackgroundOn','角标背景已开启') : uiText('webos.badgeBackgroundOff','角标背景已关闭');
       document.querySelectorAll('.webos-prefetch-count').forEach(function (button) { select(button, Number(button.getAttribute('data-count')) === playbackPreferences.webos_prefetch_count); });
       document.querySelectorAll('.webos-badge-position').forEach(function (button) { select(button, button.getAttribute('data-position') === playbackPreferences.webos_episode_badge); });
       updateWebOSBadge(activePlayback);
     }
+    if (window.HongguoI18n && window.HongguoI18n.onChange) window.HongguoI18n.onChange(render);
     toggle.addEventListener('click', function () { mse.setEnabled(!mse.isEnabled()); episodePrefetch.cancel(); cancelWebOSLookahead(); render(); });
     background.addEventListener('click', function () { playbackPreferences.webos_badge_background = !playbackPreferences.webos_badge_background; savePlaybackPreferences(); render(); });
     document.querySelectorAll('.webos-prefetch-count').forEach(function (button) { button.addEventListener('click', function () { playbackPreferences.webos_prefetch_count = Number(button.getAttribute('data-count')); savePlaybackPreferences(); episodePrefetch.cancel(); cancelWebOSLookahead(); render(); }); });

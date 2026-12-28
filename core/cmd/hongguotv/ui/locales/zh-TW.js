@@ -2,6 +2,24 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "webos.continuity": "連續播放與預下載",
+    "webos.continuityHint": "僅 webOS：單一播放器連續播放；不支援時自動使用原播放器。",
+    "webos.prefetchCount": "預下載集數",
+    "webos.badgeTitle": "播放集數角標",
+    "webos.badgeHint": "隱藏播放控制列時顯示，適合 OLED 螢幕。",
+    "webos.optionOff": "關閉",
+    "webos.prefetch1": "1 集",
+    "webos.prefetch2": "2 集",
+    "webos.prefetch3": "3 集",
+    "webos.topLeft": "左上",
+    "webos.topRight": "右上",
+    "webos.bottomLeft": "左下",
+    "webos.bottomRight": "右下",
+    "webos.continuityOn": "連續播放已開啟",
+    "webos.continuityOff": "連續播放已關閉",
+    "webos.badgeBackgroundOn": "角標背景已開啟",
+    "webos.badgeBackgroundOff": "角標背景已關閉",
+
     "account.profilesTitle": "帳號管理",
     "account.addProfile": "新增帳號 / 使用訪客",
     "account.profilesHint": "可直接切換已登入帳號，各帳號的記錄獨立儲存。",

@@ -5,6 +5,24 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "webos.continuity": "连续播放与预下载",
+    "webos.continuityHint": "仅 webOS：单播放器连续播放；不支持时自动使用原播放器。",
+    "webos.prefetchCount": "预下载集数",
+    "webos.badgeTitle": "播放集数角标",
+    "webos.badgeHint": "隐藏播放控制栏时显示，适合 OLED 屏幕。",
+    "webos.optionOff": "关闭",
+    "webos.prefetch1": "1 集",
+    "webos.prefetch2": "2 集",
+    "webos.prefetch3": "3 集",
+    "webos.topLeft": "左上",
+    "webos.topRight": "右上",
+    "webos.bottomLeft": "左下",
+    "webos.bottomRight": "右下",
+    "webos.continuityOn": "连续播放已开启",
+    "webos.continuityOff": "连续播放已关闭",
+    "webos.badgeBackgroundOn": "角标背景已开启",
+    "webos.badgeBackgroundOff": "角标背景已关闭",
+
     "account.profilesTitle": "账号管理",
     "account.addProfile": "添加账号 / 使用访客",
     "account.profilesHint": "可直接切换已登录账号，各账号的记录独立保存。",

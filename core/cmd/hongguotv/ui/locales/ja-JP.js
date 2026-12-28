@@ -2,6 +2,24 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "webos.continuity": "連続再生と先読み",
+    "webos.continuityHint": "webOS のみ：単一プレーヤーで連続再生。非対応の場合は通常再生に戻ります。",
+    "webos.prefetchCount": "先読み話数",
+    "webos.badgeTitle": "再生話数バッジ",
+    "webos.badgeHint": "操作バーを非表示にすると表示します。OLED 画面向けです。",
+    "webos.optionOff": "オフ",
+    "webos.prefetch1": "1 話",
+    "webos.prefetch2": "2 話",
+    "webos.prefetch3": "3 話",
+    "webos.topLeft": "左上",
+    "webos.topRight": "右上",
+    "webos.bottomLeft": "左下",
+    "webos.bottomRight": "右下",
+    "webos.continuityOn": "連続再生オン",
+    "webos.continuityOff": "連続再生オフ",
+    "webos.badgeBackgroundOn": "バッジ背景オン",
+    "webos.badgeBackgroundOff": "バッジ背景オフ",
+
     "account.profilesTitle": "アカウント管理",
     "account.addProfile": "アカウントを追加 / ゲストとして使用",
     "account.profilesHint": "ログイン済みのアカウントを切り替えられます。履歴はアカウントごとに保存されます。",

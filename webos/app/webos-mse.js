@@ -493,8 +493,8 @@
         }).then(function (seg) {
           if (sid !== state.sessionId || !seg) return;
           state.statusText = seg.episode
-            ? "已 0ms 无缝缓冲第 " + seg.episode + " 集"
-            : "下一集已 0ms 无缝缓冲";
+            ? "已连续缓冲第 " + seg.episode + " 集"
+            : "下一集已连续缓冲";
           notifyStatusChange();
         });
       })
@@ -554,7 +554,7 @@
     window.HongguoWebOS.trackMseSource(videoEl, mediaPath);
     state.nextFetchToken = "";
     state.suppressLoadUntil = Date.now() + 180;
-    state.statusText = nextSeg && nextSeg.episode ? "已 0ms 无缝切至第 " + nextSeg.episode + " 集" : "MSE 无缝引擎运行中";
+    state.statusText = nextSeg && nextSeg.episode ? "已连续切至第 " + nextSeg.episode + " 集" : "MSE 无缝引擎运行中";
     notifyStatusChange();
 
     // Free old episode bytes from SourceBuffer to keep LG C4 TV RAM flat
