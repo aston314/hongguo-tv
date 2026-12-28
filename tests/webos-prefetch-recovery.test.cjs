@@ -1212,10 +1212,18 @@ test('mixed network error resets server weak-ETag counter; oversized (>16 MiB) a
 test('service enforces a single active speculative full task, prioritizes other foreground playback, and supports same-episode foreground handoff and budget upgrade', async () => {
   const mp4 = makeEncryptedMp4Fixture();
 
-  // 1) Two tokens racing speculative full: second supersedes and aborts first
+  // 1) Two tokens racing speculative full with delayed close/cleanup on old task:
+  //    - new background task MUST NOT start until old write finishes closing, .part is removed, and lease is freed
+  //    - peak concurrent active background downloads/writes MUST stay <= 1
+  //    - unrelated foreground playback MUST NOT wait for the delayed background cleanup
   const signals = [];
-  const fDual = fixture(Array.from({ length: 12 }, () => ({})), null, [], { code: 100103 }, [], {
-    open() {
+  let activeDownloads = 0, peakActiveDownloads = 0;
+  let releaseOldClose = null, oldPartFile = '';
+  const fDual = fixture(Array.from({ length: 14 }, () => ({})), null, [], { code: 100103 }, [], {
+    open(count) {
+      if (count === 11) {
+        return Promise.resolve({ prefix: Buffer.alloc(16), samples: [], key: Buffer.alloc(16), length: 128, etag: '"fg-fast"' });
+      }
       const e = Error('上游没有稳定的强 ETag');
       e.code = 'RANGE_WEAK_ETAG';
       e.requiresFullFile = true;
@@ -1223,10 +1231,22 @@ test('service enforces a single active speculative full task, prioritizes other 
     },
     download(target, destination, n, options) {
       signals.push(options.signal);
+      activeDownloads++;
+      if (activeDownloads > peakActiveDownloads) peakActiveDownloads = activeDownloads;
       if (n === 1) {
-        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => setImmediate(() => reject(cancel.error(options.signal)))));
+        oldPartFile = destination;
+        fs.writeFileSync(destination, 'partial-bytes');
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => {
+            releaseOldClose = () => {
+              activeDownloads--;
+              reject(cancel.error(options.signal));
+            };
+          });
+        });
       }
       fs.writeFileSync(destination, mp4);
+      activeDownloads--;
       return Promise.resolve();
     }
   });
@@ -1235,10 +1255,24 @@ test('service enforces a single active speculative full task, prioritizes other 
     for (let i = 0; i < 4; i++) await observe(fDual.provider.prepare('123', '789', '', true, 'range', true));
     const first = observe(fDual.provider.prepare('123', '456', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true }));
     await until(() => signals.length === 1);
-    const second = await fDual.provider.prepare('123', '789', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
+    const secondPromise = fDual.provider.prepare('123', '789', '', true, 'range', true, null, '1004', { allowUnversionedFullPrefetch: true });
+    await until(() => releaseOldClose !== null);
     assert.equal((await first).error.name, 'AbortError');
-    assert.equal(signals[0].aborted, true, 'starting a second speculative full must abort the first');
+    assert.equal(signals[0].aborted, true, 'first speculative full must receive abort');
+    await pause(30);
+    assert.equal(fDual.downloads, 1, 'second background download MUST NOT start while first is still closing/cleaning up');
+    assert.equal(peakActiveDownloads, 1, 'peak concurrent background writes must never exceed 1');
+    // Unrelated foreground playback must NOT block on delayed background cleanup
+    const fgFast = await fDual.provider.prepare('123', '888', '', true, 'range', false);
+    assert.equal(fgFast.mode, 'range', 'different-token foreground must not wait for background cleanup');
+    assert.equal(fDual.downloads, 1, 'second background download still waits until first closes');
+    // Now finish closing/cleanup of first task
+    releaseOldClose();
+    const second = await secondPromise;
     assert.equal(second.mode, 'full');
+    assert.equal(fDual.downloads, 2);
+    assert.equal(peakActiveDownloads, 1, 'peak concurrent background downloads/writes stayed strictly 1');
+    assert.equal(fs.existsSync(oldPartFile), false, 'aborted .part file must be cleaned up');
   } finally { fDual.close(); }
 
   // 2) Different foreground episode aborts active speculative full

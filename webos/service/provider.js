@@ -1280,24 +1280,44 @@
   }
 
   function abortActiveSpeculativeFull(reason) {
-    if (activeSpeculativeFull && activeSpeculativeFull.record && !activeSpeculativeFull.record.foregroundUsers) {
-      var slot = activeSpeculativeFull;
-      activeSpeculativeFull = null;
-      slot.record.resolveCancel.abort(reason || 'PLAYBACK_PREPARATION_CANCELLED');
-    }
+    var slot = activeSpeculativeFull;
+    if (!slot || slot.released || (slot.record && slot.record.foregroundUsers > 0)) return null;
+    slot.cancelling = true;
+    slot.record.resolveCancel.abort(reason || 'PLAYBACK_PREPARATION_CANCELLED');
+    return slot.done;
   }
 
-  function claimSpeculativeFullSlot(record, jobKey) {
-    if (activeSpeculativeFull && activeSpeculativeFull.record !== record) {
-      abortActiveSpeculativeFull('SPECULATIVE_PREFETCH_SUPERSEDED');
+  function acquireSpeculativeFullSlot(record, jobKey) {
+    function tryAcquire() {
+      if (record.resolveCancel.signal.aborted) return Promise.reject(preparationCancelled());
+      var current = activeSpeculativeFull;
+      if (current && current.record !== record && !current.released) {
+        if (current.record && current.record.foregroundUsers > 0) {
+          current.release();
+        } else {
+          var waitForCleanup = abortActiveSpeculativeFull('SPECULATIVE_PREFETCH_SUPERSEDED') || current.done;
+          return waitForCleanup.then(tryAcquire);
+        }
+      }
+      var resolveDone;
+      var done = new Promise(function (resolve) { resolveDone = resolve; });
+      var slot = {
+        key: jobKey,
+        record: record,
+        done: done,
+        released: false,
+        cancelling: false,
+        release: function () {
+          if (slot.released) return;
+          slot.released = true;
+          if (activeSpeculativeFull === slot) activeSpeculativeFull = null;
+          resolveDone();
+        }
+      };
+      activeSpeculativeFull = slot;
+      return Promise.resolve(slot);
     }
-    var slot = { key: jobKey, record: record };
-    activeSpeculativeFull = slot;
-    return slot;
-  }
-
-  function releaseSpeculativeFullSlot(slot) {
-    if (activeSpeculativeFull === slot) activeSpeculativeFull = null;
+    return tryAcquire();
   }
 
   function pruneSpeculativeFullReady() {
@@ -1351,7 +1371,7 @@
         record.foreground = true;
         record.foregroundUsers++;
         lastForegroundPreparation = record.report;
-        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull = null;
+        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull.release();
       }
       return new Promise(function (resolve, reject) {
         var done = false;
@@ -1481,6 +1501,12 @@
       var qualities = options.map(function (x) { return x.quality; }).filter(Boolean);
       function prepareFull(rangeError, fullOptions) {
         var maxBytes = fullOptions && fullOptions.maxBytes > 0 ? fullOptions.maxBytes : MAX_MEDIA;
+        var settledCalled = false;
+        function notifyUnderlyingSettled() {
+          if (settledCalled) return;
+          settledCalled = true;
+          if (fullOptions && typeof fullOptions.onSettled === 'function') fullOptions.onSettled();
+        }
         record.report.media_mode = 'full';
         rememberPreparation(fullToken, record.report);
         if (rangeError) record.report.media_range_fallback = String(rangeError.message || '按需读取不可用，已使用整集播放模式').replace(/https?:\/\/\S+/gi, '[redacted]').slice(0, 180);
@@ -1493,6 +1519,7 @@
         }
         if (fileExists(fullFile)) {
           mediaCache.touch(fullToken, true);
+          notifyUnderlyingSettled();
           return Promise.resolve(withFallback({ path: '/minireel-proxy/media/' + fullToken + '.mp4', quality: selected.quality, qualities: qualities, vid: vid, mode: 'full' }));
         }
         function joinDownload(shared) {
@@ -1516,9 +1543,10 @@
         if (existing) {
           // An abandoned write must close before a retry reuses its path/lease.
           if (existing.cancel.signal.aborted) return existing.promise.catch(function () {}).then(function () {
-            if (record.resolveCancel.signal.aborted) throw preparationCancelled();
+            if (record.resolveCancel.signal.aborted) { notifyUnderlyingSettled(); throw preparationCancelled(); }
             return prepareFull(rangeError, fullOptions);
           });
+          existing.promise.then(notifyUnderlyingSettled, notifyUnderlyingSettled);
           return joinDownload(existing).catch(function (error) {
             if (error && error.code === 'MEDIA_TOO_LARGE' && existing.maxBytes < maxBytes && !record.resolveCancel.signal.aborted) {
               return prepareFull(rangeError, fullOptions);
@@ -1553,11 +1581,13 @@
           shared.settled = true;
           if (fullDownloads[fullToken] === shared) delete fullDownloads[fullToken];
           mediaCache.finishDownload(fullToken); releaseDownload(); mediaCache.prune(true);
+          notifyUnderlyingSettled();
           return result;
         }, function (error) {
           shared.settled = true;
           if (fullDownloads[fullToken] === shared) delete fullDownloads[fullToken];
           mediaCache.finishDownload(fullToken); releaseDownload(); mediaCache.prune(true);
+          notifyUnderlyingSettled();
           throw error;
         });
         shared.promise = sharedDownload;
@@ -1575,29 +1605,36 @@
             return Promise.reject(fail('后台整集预取超过 16 MiB 限制', 413, 'MEDIA_TOO_LARGE'));
           }
           if (!record.speculativeFullRecovery) {
-            var slot = claimSpeculativeFullSlot(record, jobKey);
             record.speculativeFullActive = true;
-            record.speculativeFullRecovery = prepareFull(error, { maxBytes: MAX_PREFETCH_FULL_MEDIA }).then(function (result) {
+            record.speculativeFullRecovery = acquireSpeculativeFullSlot(record, jobKey).then(function (slot) {
+              if (record.resolveCancel.signal.aborted) {
+                slot.release();
+                throw preparationCancelled();
+              }
+              return prepareFull(error, { maxBytes: MAX_PREFETCH_FULL_MEDIA, onSettled: slot.release }).then(function (result) {
+                record.speculativeFullActive = false;
+                speculativeFullReady[token] = {
+                  fullToken: fullToken, path: result.path, quality: result.quality, qualities: result.qualities,
+                  vid: vid, preparedAt: Date.now(), rangeFallback: result.range_fallback || '',
+                  preparationTiming: Object.assign({}, record.report)
+                };
+                pruneSpeculativeFullReady();
+                if (!record.fullRecovery) record.cleanup();
+                return result;
+              }, function (mediaError) {
+                record.speculativeFullActive = false;
+                if (!record.fullRecovery && !record.foregroundUsers) record.cleanup();
+                throw mediaError;
+              });
+            }, function (slotError) {
               record.speculativeFullActive = false;
-              releaseSpeculativeFullSlot(slot);
-              speculativeFullReady[token] = {
-                fullToken: fullToken, path: result.path, quality: result.quality, qualities: result.qualities,
-                vid: vid, preparedAt: Date.now(), rangeFallback: result.range_fallback || '',
-                preparationTiming: Object.assign({}, record.report)
-              };
-              pruneSpeculativeFullReady();
-              if (!record.fullRecovery) record.cleanup();
-              return result;
-            }, function (mediaError) {
-              record.speculativeFullActive = false;
-              releaseSpeculativeFullSlot(slot);
               if (!record.fullRecovery && !record.foregroundUsers) record.cleanup();
-              throw mediaError;
+              throw slotError;
             });
           }
           return record.speculativeFullRecovery;
         }
-        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull = null;
+        if (activeSpeculativeFull && activeSpeculativeFull.record === record) activeSpeculativeFull.release();
         record.recoveryCancel = record.resolveCancel;
         if (record.speculativeFullRecovery) {
           record.fullRecovery = record.speculativeFullRecovery.catch(function (mediaError) {
