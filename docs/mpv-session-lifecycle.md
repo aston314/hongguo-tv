@@ -6,7 +6,7 @@ MPV 版在页面之间切换剧集时复用同一个 `libmpv` 客户端和 Andro
 
 MPV 明确选择“软件解码”时有一个受限的快速路径：如果当前会话和目标会话都是 `MpvDecodeMode.SOFTWARE`，当前会话已经出画面，同一个 `libmpv` 客户端仍绑定同一个有效 `SurfaceView`，且没有 stop fence、后台或失败状态，则在原客户端上直接执行 `loadfile ... replace`。新会话仍先暂停，等 `FILE_LOADED` 和新的播放重启信号后才释放加载状态；切换期间旧会话的迟到 `END_FILE` 被忽略。相同 URL 的 reload、解码模式变化、Surface 换代、播放器不健康或生命周期状态不满足时，仍使用完整 stop fence 路径。
 
-调试构建另有受控硬解换源实验：仅 NVIDIA SHIELD、Android 10+、实际 mediacodec-copy、健康同 Surface/会话、完整预取已就绪的同编码同尺寸下一集。117 第二轮硬解原地换源三次总耗时 346/304/303 ms，原生出画 182/184/176 ms，但取消封面时实录出现约 418 ms 黑屏；因此恢复现有目标集遮罩，保留快切路径，不把 Surface 复用当作旧画面保留。六秒未出画或换源失败即禁用本进程实验，恢复完整 stop fence，并保留播放意图。此实验不进入正式版自动硬解路径。
+调试构建另有受控硬解换源实验：仅 NVIDIA SHIELD、Android 10+、实际 mediacodec-copy、健康同 Surface/会话、完整预取已就绪的同编码同尺寸下一集。117 第二轮硬解原地换源三次总耗时 346/304/303 ms，原生出画 182/184/176 ms，但取消封面时实录出现约 418 ms 黑屏；因此恢复现有目标集遮罩，保留快切路径，不把 Surface 复用当作旧画面保留。六秒未出画或换源失败即禁用本进程实验，恢复完整 stop fence，并保留播放意图。第三轮 117 恢复遮罩后原地换源总耗时 328/316 ms，静音逐帧抽查无黑闪。正式版仅启用 darcy SHIELD Android 11、同编码同尺寸 HEVC 1080P（1920/1924×1080）的受限路径，其他设备/格式保留 stop fence；调试构建仍可做更广的受控验证。
 
 旧会话的 JavaScript 和 MPV 回调仍然必须经过当前会话检查。回调投递时会绑定当时的会话代次，不能在稍后读取可变的当前会话；未完成 `FILE_LOADED` 的 `END_FILE` 也会被视为换源过程中的 stop 事件而忽略。只有当前会话可以更新进度、首帧、结束和错误状态。若 `SurfaceView` 在 stop fence 期间销毁，先等待 stop 回复和事件队列排空（最多等待现有超时），再按 Surface 代次决定复用或释放旧客户端；不能在 `surfaceDestroyed` 回调中提前打断 fence。Surface 换代后等待新 Surface 可用，再创建客户端并恢复待播源和位置。
 

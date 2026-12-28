@@ -35,13 +35,13 @@ public final class MpvSourceTransitionPolicyTest {
     }
     private boolean experiment(boolean debug,int sdk,String maker,String model,boolean disabled,
             boolean soft,boolean prepared,String decoder,String from,String to,int nextW,int nextH) {
-        return MpvSourceTransitionPolicy.experimentalHardwareEligible(debug,sdk,maker,model,disabled,soft,
+        return MpvSourceTransitionPolicy.experimentalHardwareEligible(debug,sdk,maker,model,"darcy",disabled,soft,
             prepared,decoder,from,to,1924,1080,nextW,nextH);
     }
-    @Test public void onlyPreparedEqualFormatDebugShieldCopyCanTryHardwareReplacement() {
+    @Test public void onlyPreparedEqualFormatShieldCopyCanTryHardwareReplacement() {
         assertTrue(experiment(true,30,"NVIDIA","SHIELD Android TV",false,false,true,
             "mediacodec-copy","hevc","bytevc1",1924,1080));
-        assertFalse(experiment(false,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","bytevc1",1924,1080));
+        assertTrue(experiment(false,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","bytevc1",1924,1080));
         assertFalse(experiment(true,28,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","bytevc1",1924,1080));
         assertFalse(experiment(true,30,"other","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","bytevc1",1924,1080));
         assertFalse(experiment(true,30,"NVIDIA","Other",false,false,true,"mediacodec-copy","hevc","bytevc1",1924,1080));
@@ -51,6 +51,16 @@ public final class MpvSourceTransitionPolicyTest {
         assertFalse(experiment(true,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec","hevc","bytevc1",1924,1080));
         assertFalse(experiment(true,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","avc",1924,1080));
         assertFalse(experiment(true,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","hevc","bytevc1",1282,720));
+    }
+
+    @Test public void releaseIsLimitedToVerifiedShieldDeviceOsAndHevc1080p() {
+        assertTrue(MpvSourceTransitionPolicy.experimentalHardwareEligible(false,30,"NVIDIA","SHIELD Android TV","darcy",false,false,true,"mediacodec-copy","hevc","hvc1",1920,1080,1920,1080));
+        assertFalse(MpvSourceTransitionPolicy.experimentalHardwareEligible(false,30,"NVIDIA","SHIELD Android TV","mdarcy",false,false,true,"mediacodec-copy","hevc","hevc",1924,1080,1924,1080));
+        assertFalse(MpvSourceTransitionPolicy.experimentalHardwareEligible(false,29,"NVIDIA","SHIELD Android TV","darcy",false,false,true,"mediacodec-copy","hevc","hevc",1924,1080,1924,1080));
+        assertFalse(experiment(false,30,"NVIDIA","SHIELD Android TV",false,false,true,"mediacodec-copy","avc","h264",1924,1080));
+        assertFalse(MpvSourceTransitionPolicy.experimentalHardwareEligible(false,30,"NVIDIA","SHIELD Android TV","darcy",false,false,true,"mediacodec-copy","hevc","hevc",3840,2160,3840,2160));
+        assertFalse(experiment(false,30,"NVIDIA","SHIELD Android TV",true,false,true,"mediacodec-copy","hevc","hevc",1924,1080));
+        assertFalse(experiment(false,30,"NVIDIA","SHIELD Android TV",false,false,false,"mediacodec-copy","hevc","hevc",1924,1080));
     }
 
     @Test public void debugHardwareStillRequiresHealthyBindingAndNoFenceOrBackground() {

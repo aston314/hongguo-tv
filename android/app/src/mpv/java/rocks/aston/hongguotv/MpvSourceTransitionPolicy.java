@@ -1,6 +1,6 @@
 package rocks.aston.hongguotv;
 
-/** The stable path remains software-only; controlled debug-device experiments are separate. */
+/** Software reuse is general; hardware reuse is restricted to verified device/format combinations. */
 final class MpvSourceTransitionPolicy {
     private MpvSourceTransitionPolicy() {}
 
@@ -20,16 +20,21 @@ final class MpvSourceTransitionPolicy {
             && !stopFenceActive
             && !background;
     }
-    /** Only the authorized Shield fixture, debug builds, copy hardware, prepared local successor. */
-    static boolean experimentalHardwareEligible(boolean debug,int sdk,String manufacturer,String model,
+    /** Shield copy hardware, healthy prepared local successor; release is narrower than debug. */
+    static boolean experimentalHardwareEligible(boolean debug,int sdk,String manufacturer,String model,String device,
             boolean disabled,boolean softwareFallback,boolean prepared,String hwdec,
             String previousCodec,String nextCodec,int previousWidth,int previousHeight,int nextWidth,int nextHeight) {
-        if(!debug||sdk<29||disabled||softwareFallback||!prepared||!"NVIDIA".equalsIgnoreCase(manufacturer)
+        if(sdk<29||disabled||softwareFallback||!prepared||!"NVIDIA".equalsIgnoreCase(manufacturer)
                 ||model==null||!model.toLowerCase(java.util.Locale.ROOT).contains("shield")
                 ||!"mediacodec-copy".equals(hwdec)||previousWidth<=0||previousHeight<=0
                 ||previousWidth!=nextWidth||previousHeight!=nextHeight)return false;
         String previous=family(previousCodec), next=family(nextCodec);
-        return !previous.isEmpty()&&previous.equals(next);
+        if(previous.isEmpty()||!previous.equals(next))return false;
+        // Physical validation was on the darcy SHIELD, Android 11, HEVC
+        // landscape 1080p. Keep the stable path within that device/format.
+        return debug || sdk==30 && "darcy".equalsIgnoreCase(device)
+                && "SHIELD Android TV".equalsIgnoreCase(model) && "hevc".equals(previous)
+                && previousHeight==1080 && (previousWidth==1920||previousWidth==1924);
     }
     private static String family(String value) {
         if(value==null||value.length()>128)return "";

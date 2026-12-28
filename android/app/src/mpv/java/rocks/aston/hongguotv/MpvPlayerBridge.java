@@ -207,7 +207,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             generation++;
             Session next=new Session(generation,id,source,data,nextMode);
             next.experimentalHardwareReplace=true;
-            android.util.Log.i("HongguoTV-MPV","Debug prepared hardware in-place transition");
+            android.util.Log.i("HongguoTV-MPV","Prepared hardware in-place transition");
             replaceInPlace(old,next);
             return;
         }
@@ -218,7 +218,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if(old.player==null||old.mode!=MpvDecodeMode.AUTOMATIC||nextMode!=old.mode)return false;
         try{
             boolean allowed=MpvSourceTransitionPolicy.experimentalHardwareEligible(BuildConfig.DEBUG,android.os.Build.VERSION.SDK_INT,
-                android.os.Build.MANUFACTURER,android.os.Build.MODEL,hardwareInPlaceDisabled,old.softwareFallback,
+                android.os.Build.MANUFACTURER,android.os.Build.MODEL,android.os.Build.DEVICE,hardwareInPlaceDisabled,old.softwareFallback,
                 data.optBoolean("prepared_episode",false),property(old.player,"hwdec-current"),
                 property(old.player,"video-codec"),data.optString("video_codec",""),
                 old.output.width,old.output.height,data.optInt("video_width"),data.optInt("video_height"));
@@ -628,7 +628,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if (!target.outputReady) {
             target.outputReady = true;
             target.outputReadyAt = SystemClock.uptimeMillis();
-            if(target.experimentalHardwareReplace)android.util.Log.i("HongguoTV-MPV","Debug hardware in-place output ready ms="+(target.outputReadyAt-target.loadRequestedAt));
+            if(target.experimentalHardwareReplace)android.util.Log.i("HongguoTV-MPV","Hardware in-place output ready ms="+(target.outputReadyAt-target.loadRequestedAt));
             handler.removeCallbacks(target.timeout);
             JSONObject detail = new JSONObject();
             try { detail.put("width", target.output.width).put("height", target.output.height)
@@ -799,7 +799,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
                 JSONObject payload=new JSONObject(target.data.toString());
                 payload.put("start_position",target.position/1000.0).put("paused",!target.wantsPlay)
                     .put("prepared_episode",false);
-                android.util.Log.i("HongguoTV-MPV","Debug hardware transition fallback: "+kind);
+                android.util.Log.i("HongguoTV-MPV","Hardware transition fallback: "+kind);
                 requestStop(target.id,target.source,payload,false,"hardware_replace_retry");
                 return;
             }catch(Exception ignored){}
