@@ -21,7 +21,7 @@ test('TV poster labels have two reserved lines without altering poster sizing or
   assert.match(html, /compat\.css[^>]*>\s*<link rel="stylesheet" href="\/tv-visual-polish\.css">/);
   const titleBlock = css.match(/(?:html:not\(\.desktop-shell\) \.search-result-card-title,[^]*?)\{([^}]+)\}/);
   assert.ok(titleBlock);
-  for (const name of ['search-result-card-title', 'new-card-title', 'library-card-title', 'actor-work-title', 'follow-card-copy strong', 'related-card strong', 'end-recommendation-card strong']) {
+  for (const name of ['search-result-card-title', 'new-card-title', 'library-card-title', 'actor-work-title', 'related-card strong', 'end-recommendation-card strong']) {
     assert.ok(titleBlock[0].includes('html:not(.desktop-shell) .' + name));
   }
   assert.match(titleBlock[1], /height: 46px;/);

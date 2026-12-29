@@ -769,7 +769,7 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .library-toolbar-button:disabled { opacity: .4; }
 .library-toolbar-button.is-focused, .library-toolbar-button:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; background: #343540; color: #fff; }
 .library-count { margin-bottom: 20px; }
-.library-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 28px 20px; padding-bottom: 24px; }
+.library-grid, .follow-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 28px 20px; padding-bottom: 24px; }
 .library-tile { min-width: 0; }
 .library-card { display: block; position: relative; width: 100%; padding: 0 0 10px; color: #fff; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 11px; scroll-margin: 14px; }
 .library-card img { display: block; width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 10px; background: #2d2e36; }
@@ -943,7 +943,7 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
   .search-results { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .page-workspace { padding-left: 22px; padding-right: 22px; }
   .new-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
-  .library-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
+  .library-grid, .follow-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
   .rank-layout { gap: 18px; }
   .rank-subnav { flex-basis: 140px; }
   .rank-row { grid-template-columns: 34px 98px minmax(0,1fr); gap: 12px; }
@@ -1088,7 +1088,8 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 /* Public interaction statistics share the current episode; no extra focus nodes. */
 .round-action .action-count { display: block; margin-top: 3px; font-size: 19px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .right-actions { top: 50%; transform: translateY(-50%); gap: 12px; }
-.support-page { display: flex; flex-direction: column; align-items: center; padding-top: 28px; }
+.support-page { display: flex; flex-direction: column; align-items: center; padding-top: 28px; padding-bottom: 16px; }
+.support-heading, .support-methods, .support-thanks { flex-shrink: 0; }
 .support-heading { width: 100%; max-width: 980px; text-align: center; }
 .support-heading h1 { font-size: 34px; }
 .support-heading p { margin: 14px 0 0; color: #b9bac6; font-size: 17px; line-height: 1.75; }
@@ -1133,6 +1134,18 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
   .support-card > p { margin-top: 12px; }
   .support-thanks { margin-top: 16px; }
 }
+/* TV short viewports must show the complete QR cards, focus ring and footer
+   together; keep the QR enlargement action for smaller screens. */
+@media (max-height: 600px) {
+  .support-page { padding-top: 12px; padding-bottom: 10px; }
+  .support-heading p { margin-top: 6px; line-height: 1.5; }
+  .support-methods { margin-top: 12px; }
+  .support-card { padding: 12px 18px; }
+  .support-card-head { margin-bottom: 9px; }
+  .support-qr-frame { height: 246px; height: calc(100vh - 294px); min-height: 160px; max-height: 246px; }
+  .support-card > p { margin-top: 9px; }
+  .support-thanks { margin-top: 12px; }
+}
 .app-shell[data-mode="support"] .top-bar, .app-shell[data-mode="account"] .top-bar { background: #111217; }
 
 /* In native Android playback the Media3/MPV surface is behind the WebView. Keep
@@ -1155,15 +1168,19 @@ html.native-playback .hero-video { display: none !important; }
 .follow-actions { display: flex; align-items: center; gap: 10px; }
 .follow-action { position: relative; }
 .follow-notification-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 19px; height: 19px; margin-left: 7px; padding: 0 5px; color: #fff; background: #f35d7b; border-radius: 10px; font-size: 12px; line-height: 1; }
-.follow-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 16px; }
-.follow-card { display: block; min-width: 0; padding: 0 0 10px; color: #fff; background: #1d1e27; border: 1px solid #30313c; border-radius: 10px; overflow: hidden; text-align: left; }
-.follow-card .drama-poster { height: 220px; background: #30313a; }
-.follow-card-image { display: block; width: 100%; height: 100%; object-fit: cover; }
-.follow-card-copy { display: block; padding: 10px 12px 0; }
-.follow-card-copy strong, .follow-card-copy > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.follow-card-copy strong { font-size: 17px; }
-.follow-card-copy > span:not(.follow-card-status) { margin-top: 6px; color: #bdbec9; font-size: 14px; }
-.follow-card-status { margin-top: 7px; color: #f58ca2; font-size: 13px; }
+/* Match the library poster density and transparent treatment. Do not
+   reserve an empty title line on the sparse follow list. */
+.follow-grid { align-items: start; }
+.follow-card { display: block; position: relative; width: 100%; min-width: 0; padding: 0 0 10px; color: #fff; background: transparent; border: 1px solid transparent; border-radius: 11px; text-align: left; scroll-margin: 14px; }
+.follow-card .drama-poster { width: 100%; aspect-ratio: 2/3; background: #2d2e36; }
+.follow-card-image { display: block; width: 100%; height: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 10px; }
+.follow-card-copy { display: block; padding: 8px 4px 0; }
+.follow-card-copy strong { display: block; display: -webkit-box; max-height: 46px; line-height: 23px; overflow: hidden; font-size: 17px; font-weight: 700; white-space: normal; word-wrap: break-word; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.follow-card-copy > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.follow-card-copy > span:not(.follow-card-status) { margin-top: 3px; color: #bdbec9; font-size: 14px; }
+.follow-card-status { margin-top: 3px; color: #f58ca2; font-size: 13px; }
+.desktop-shell .follow-card-copy strong { font-size: 15px; line-height: 20px; max-height: 40px; }
+
 
 .follow-notification-view { min-height: 0; }
 /* Keep the tabs/header visible; the reminder list owns its vertical scrolling. */
@@ -1267,8 +1284,7 @@ html.native-playback .hero-video { display: none !important; }
 }
 @media (max-width: 1080px) { .rank-heading-row { flex-wrap: wrap; gap: 14px; } .rank-heading-row .rank-view-switch { margin-left: auto; } }
 @media (max-width: 700px) { .radar-heading { align-items: flex-start; flex-direction: column; } .rank-heading-row .rank-view-switch { margin-left: 0; } }
-@media (max-width: 1400px) { .follow-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-@media (max-width: 1080px) { .follow-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .detail-related-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1080px) { .detail-related-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .follow-heading, .follow-notification-heading { align-items: flex-start; flex-direction: column; } .follow-title-line, .library-title-line { align-items: flex-start; flex-direction: column; gap: 8px; } .follow-tabs, .library-tabs { gap: 18px; } .follow-actions { width: 100%; } .follow-actions .follow-action { flex: 1 1 auto; } .notification-popup { right: 14px; bottom: 14px; width: calc(100% - 28px); } }
 @media (max-width: 700px) { .follow-notification-row { min-height: 104px; } .follow-notification-play-content { grid-template-columns: 60px minmax(0, 1fr); gap: 4px 12px; } .follow-notification-image { grid-row: 1 / 3; } .follow-notification-time { grid-column: 2; text-align: left; } }
 .desktop-update-notes { max-width: 70rem; margin: 1rem 0; white-space: pre-wrap; overflow-wrap: break-word; font: inherit; color: #bfc1ce; line-height: 1.6; }

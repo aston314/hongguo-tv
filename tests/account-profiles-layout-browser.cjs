@@ -8,7 +8,7 @@ let chromeLog='';proc.stderr.on('data',chunk=>{chromeLog=(chromeLog+chunk).slice
 let ws;
 const http=require('node:http'); const root=path.resolve(__dirname,'../core/cmd/hongguotv/ui');
 const A={uid:'1234567890123456781',name:'Fixture A',phone:'***11'}, B={uid:'1234567890123456782',name:'Fixture B',phone:'***22'};
-let active=A, saved=[B], qrStarts=0, completeQR=false;
+let active=A, saved=[B], qrStarts=0, completeQR=false, followItems=[];
 const state=()=>({logged_in:!!active,profile:active,qr_login_available:true,phase:active?'logged_in':'phone',profiles_supported:true,profiles:(active?[{...active,active:true}]:[]).concat(saved.map(p=>({...p,active:false}))),sync:{state:active?'pending':'idle',pending:active?1:0}});
 const server=http.createServer(async(req,res)=>{let p=new URL(req.url,'http://localhost').pathname;if(p.startsWith('/api/')){res.setHeader('Content-Type','application/json');
 let body={}; if(req.method==='POST'){let buf='';for await(const chunk of req)buf+=chunk;body=JSON.parse(buf||'{}');}
@@ -19,7 +19,7 @@ if(p==='/api/v1/account/qr/start') qrStarts++;
 if(p==='/api/v1/account/qr/status'&&completeQR){active={uid:'1234567890123456799',name:'Fixture New',phone:'***99'};completeQR=false;data=state();}
 if(p.includes('/account/qr/')) data.qr_login={id:'fixture',state:'pending',image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAWUlEQVR4nO3RuQ0AIAwEweu/aZNAATzSIISTizzJpjYvH+hAkj5TexOw8DyMZwBfwQO+ggd8BQ/4Ch7wFTzgK3jAV/CAr+ABX8EDvoIHfAUP+AongNX7QFUD+bZESQkXV5sAAAAASUVORK5CYII=',expires_at:Date.now()+90000};
 if(p==='/api/v1/library') data={owner_id:active?active.uid:'',entries:[]};
-if(p==='/api/v1/follow') data={items:[],has_more:false};
+if(p==='/api/v1/follow') data={items:followItems,has_more:false};
 res.end(JSON.stringify({ok:true,data}));return;}
 p=p==='/'?'/index.html':p;let f=path.join(root,p);if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.html')?'text/html':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream');res.end(fs.readFileSync(f))});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
@@ -38,7 +38,7 @@ const until=async predicate=>{for(let i=0;i<80;i++){if(await ev(predicate))retur
 const key=code=>ev('window.HongguoTV.remoteKey('+code+',false)');
 const focus=()=>ev('document.activeElement.dataset.focus');
 for(const [width,height,desktop] of [[960,540,false],[1280,720,false],[1920,1080,false],[1280,720,true]]){
- active=A;saved=[B];qrStarts=0;completeQR=false;
+ active=A;saved=[B];qrStarts=0;completeQR=false;followItems=[];
  await c('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  await c('Network.setUserAgentOverride',{userAgent:desktop?'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36':'Mozilla/5.0 (Linux; Android 11; Xiaomi TV) AppleWebKit/537.36 Chrome/100.0.0.0 Safari/537.36 HongguoTV-Android'});
  await c('Page.navigate',{url:endpoint+'/'+(desktop?'?platform=desktop':'')});
@@ -86,6 +86,41 @@ for(const [width,height,desktop] of [[960,540,false],[1280,720,false],[1920,1080
  await until("!!document.querySelector('#follow-grid .record-empty-state')");
  const empty=await ev(`(()=>{let e=document.querySelector('#follow-grid .record-empty-state');return{border:getComputedStyle(e).borderTopStyle,text:e.innerText,paragraphs:e.querySelectorAll('p').length}})()`);
  assert.equal(empty.border,'none');assert.equal(empty.paragraphs,0);assert.ok(empty.text.length<20,JSON.stringify(empty));
+ // A populated follow list uses the exact library grid density, portrait
+ // poster and compact text rather than a fixed-height opaque card.
+ active=A;followItems=[{series_id:'1234567890123456789',title:'清风问道',episode_count:30,latest_watched_episode:30,has_watched_latest_episode:true,series_status:'ongoing',following_update:true},{series_id:'1234567890123456790',title:'这是一部需要显示两行完整剧名的测试短剧',episode_count:20,latest_watched_episode:8,series_status:'ongoing',following_update:true}];
+ await c('Page.navigate',{url:endpoint+'/'+(desktop?'?platform=desktop':'')});await until('!!window.HongguoTV');await delay(500);await onPage('recommend');
+ await ev("document.querySelector('.side-item[data-page=follows]').click();document.getElementById('follow-tab-follow').click()");
+ await until("document.querySelectorAll('#follow-grid .follow-card').length===2");
+ const follow=await ev(`(()=>{const g=document.getElementById('follow-grid'),l=document.getElementById('library-grid'),c=g.querySelector('.follow-card'),p=c.querySelector('.drama-poster'),t=c.querySelector('strong'),m=c.querySelector('.follow-card-copy > span'),r=p.getBoundingClientRect(),d=getComputedStyle(c);return {columns:getComputedStyle(g).gridTemplateColumns.split(' ').length,gap:getComputedStyle(g).columnGap,libraryStyle:getComputedStyle(l).columnGap,ratio:r.height/r.width,background:d.backgroundColor,titleHeight:t.getBoundingClientRect().height,line:parseFloat(getComputedStyle(t).lineHeight),metaGap:m.getBoundingClientRect().top-t.getBoundingClientRect().bottom,footer:document.getElementById('follow-pagination').innerText,text:c.innerText};})()`);
+ assert.equal(follow.columns,width<=1400?5:7,JSON.stringify(follow));
+ assert.equal(follow.background,'rgba(0, 0, 0, 0)');
+ assert.ok(Math.abs(follow.ratio-1.5)<.035,JSON.stringify(follow));
+ assert.ok(Math.abs(follow.titleHeight-follow.line)<2&&follow.metaGap<=6,JSON.stringify(follow));
+ assert.equal(follow.footer,'');assert.match(follow.text,/已看第30集/);assert.match(follow.text,/已追平/);
+ await ev("document.documentElement.classList.add('legacy-grid','legacy-aspect')");
+ const legacy=await ev(`(()=>{const g=document.getElementById('follow-grid'),c=g.querySelector('.follow-card'),r=c.querySelector('.drama-poster').getBoundingClientRect(),s=getComputedStyle(c);return{ratio:r.height/r.width,columns:Math.round(g.clientWidth/(c.offsetWidth+parseFloat(s.marginRight))),bg:s.backgroundColor};})()`);
+ assert.ok(Math.abs(legacy.ratio-1.5)<.04&&legacy.columns===(width<=1400?5:7),JSON.stringify(legacy));
+ assert.equal(legacy.bg,'rgba(0, 0, 0, 0)');
+ await ev("document.documentElement.classList.remove('legacy-grid','legacy-aspect')");
+ await key(20);assert.equal(await focus(),'follow-1234567890123456789');
+ await key(22);assert.equal(await focus(),'follow-1234567890123456790');
+ await key(21);assert.equal(await focus(),'follow-1234567890123456789');
+ const ring=await ev(`(()=>{const a=document.activeElement,p=a.querySelector('.drama-poster'),r=p.getBoundingClientRect(),b=document.getElementById('follow-page').getBoundingClientRect(),s=getComputedStyle(p);return {visible:r.left-4>=b.left&&r.right+4<=b.right&&r.top-4>=b.top,shadow:s.boxShadow,outer:getComputedStyle(a).boxShadow};})()`);
+ assert.ok(ring.visible&&ring.shadow.includes('rgb(255, 255, 255)')&&ring.outer==='none',JSON.stringify(ring));
+ if(width===960&&process.env.FOLLOW_LAYOUT_SCREENSHOT){await delay(150);fs.writeFileSync(process.env.FOLLOW_LAYOUT_SCREENSHOT,Buffer.from((await c('Page.captureScreenshot',{format:'png'})).data,'base64'));}
+
+
+
+ // The support page is not a scrolling card list: both QR cards, their
+ // focus ring and the final copy must fit on short TV viewports.
+ await ev("document.querySelector('.side-item[data-page=support]').click()");
+ await until("!document.getElementById('support-page').classList.contains('is-hidden')");
+ await ev("document.querySelector('[data-focus=support-wechat]').focus()");
+ await delay(150);
+ const tip=await ev(`(()=>{let page=document.getElementById('support-page'),r=page.getBoundingClientRect(),f=page.querySelector('.support-thanks').getBoundingClientRect(),cards=[...page.querySelectorAll('.support-card')].map(x=>x.getBoundingClientRect());return {footer:f.bottom,edge:Math.min(r.bottom,innerHeight),cards:cards.map(x=>[x.left,x.right,x.top,x.bottom]),page:[r.left,r.right,r.top,r.bottom]}})()`);
+ assert.ok(tip.footer<=tip.edge-4&&tip.cards.every(x=>x[0]-3>=tip.page[0]&&x[1]+3<=tip.page[1]&&x[2]-3>=tip.page[2]&&x[3]+3<=tip.edge),JSON.stringify(tip));
+ if(width===960&&process.env.SUPPORT_LAYOUT_SCREENSHOT){fs.writeFileSync(process.env.SUPPORT_LAYOUT_SCREENSHOT,Buffer.from((await c('Page.captureScreenshot',{format:'png'})).data,'base64'));}
  console.log(JSON.stringify({width,height,desktop,scrollBottom:bottom[0],focus:await focus(),qrStarts}));
 }
 }finally{server.close();if(ws)ws.close();proc.kill();setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}},500)}

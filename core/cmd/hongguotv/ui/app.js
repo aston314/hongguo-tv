@@ -708,7 +708,7 @@
     } else {
       var oldRetry = node.querySelector('button');
       if (oldRetry && document.activeElement === oldRetry && pager.busy) { oldRetry.disabled = true; return; }
-      node.textContent = pager.busy ? uiText('common.loading', '正在加载…') : pager.loaded && !pager.hasMore() && pager.items.length ? uiText('content.allShown', '已显示全部') : '';
+      node.textContent = pager.busy ? uiText('common.loading', '正在加载…') : id !== 'follow-pagination' && pager.loaded && !pager.hasMore() && pager.items.length ? uiText('content.allShown', '已显示全部') : '';
     }
     node.setAttribute('aria-busy', String(pager.busy));
   }
@@ -8352,7 +8352,7 @@
       var watched = item.latest_watched_episode || (libraryEntry(item.series_id) || {}).episode || 0;
       var meta = document.createElement('span'); meta.textContent = watched ? uiText('ui.watchedEpisode', '已看第{episode}集', { episode: watched }) : item.episode_count ? uiText('content.episodeCount', '全{count}集', { count: item.episode_count }) : uiText('common.updating', '更新中');
       var status = document.createElement('span'); status.className = 'follow-card-status';
-    status.textContent = item.follow_album_title ? uiText('ui.followAlbum', '合集：{title}', { title: contentText(item.follow_album_title) }) : followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中');
+      status.textContent = item.follow_album_title ? uiText('ui.followAlbum', '合集：{title}', { title: contentText(item.follow_album_title) }) : followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中');
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(status); card.appendChild(dramaPoster(image, item)); card.appendChild(copy);
       card.addEventListener('click', function () { startPlayer(item, card); });
       card.addEventListener('focus', function () { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });

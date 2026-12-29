@@ -22,8 +22,9 @@
 .legacy-grid .rank-row > * + * { margin-left: 18px; }
 .legacy-grid #player-options-list { display: flex; flex-wrap: wrap; margin-right: -12px; }
 .legacy-grid #player-options-list > .player-option { width: calc(50% - 12px); margin: 0 12px 12px 0; }
-.legacy-grid .follow-grid { display: flex; flex-wrap: wrap; margin-right: -16px; }
-.legacy-grid .follow-grid > .follow-card { flex: 0 0 calc(100% / 6 - 16px); margin: 0 16px 22px 0; }
+.legacy-grid .follow-grid { display: flex; flex-wrap: wrap; margin-right: -20px; }
+.legacy-grid .follow-grid > .follow-card { flex: 0 0 auto; width: calc(100% / 7 - 20px); margin: 0 20px 28px 0; }
+.legacy-grid .follow-grid > .record-empty-state { width: 100%; }
 .legacy-grid .follow-notification-play-content { display: flex; align-items: center; }
 .legacy-grid .follow-notification-image, .legacy-grid .follow-notification-time { flex: 0 0 auto; }
 .legacy-grid .follow-notification-copy-block { flex: 1 1 auto; }
@@ -62,6 +63,7 @@
 /* Intrinsic images may be landscape or vary in size. Reserve a 2:3 box. */
 .legacy-aspect .drama-poster { padding-top: 150%; }
 .legacy-aspect .drama-poster > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legacy-aspect .follow-card .drama-poster { aspect-ratio: auto; height: 0; }
 .legacy-aspect .new-card-poster { padding-top: 150%; }
 .legacy-aspect .new-card-poster > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .legacy-aspect .rank-row > .drama-poster { padding-top: 0; height: 150px; }
@@ -182,7 +184,7 @@
   .legacy-grid .rank-row > * + * { margin-left: 12px; }
   .legacy-flex-gap .rank-main, .legacy-flex-gap .rank-subnav + .rank-main { margin-left: 18px; }
   .legacy-flex-gap .bottom-controls > * + * { margin-top: 6px; }
-  .legacy-grid .follow-grid > .follow-card { flex-basis: calc(100% / 5 - 16px); }
+  .legacy-grid .follow-grid > .follow-card { width: calc(100% / 5 - 20px); }
   .legacy-grid .follow-notification-play-content > * + * { margin-left: 12px; }
   .legacy-grid .detail-related-list > .related-card { flex-basis: calc(100% / 5 - 14px); }
 }
@@ -191,7 +193,6 @@
   .legacy-flex-gap .rank-heading-row { margin: 0 -14px -14px 0; }
   .legacy-flex-gap .rank-heading-row > * { margin: 0 14px 14px 0; }
   .legacy-flex-gap .rank-heading-row > * + * { margin-left: 0; }
-  .legacy-grid .follow-grid > .follow-card { flex-basis: calc(25% - 16px); }
   .legacy-grid .detail-related-list > .related-card { flex-basis: calc(25% - 14px); }
 }
 @media (max-width: 700px) {
