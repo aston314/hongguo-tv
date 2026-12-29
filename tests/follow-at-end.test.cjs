@@ -9,8 +9,9 @@ const start = source.indexOf('  function offerFollowAtEnd(');
 const end = source.indexOf('  function cancelEndRecommendationAutoplay(', start);
 const implementation = source.slice(start, end);
 
-function fixture({ loggedIn = true, status = 'ongoing', following = false, fail = false } = {}) {
+function fixture({ loggedIn = true, status = 'ongoing', following = false, fail = false, deferred = false } = {}) {
   const requests = [];
+  let finish;
   const notices = [];
   const nodes = Object.create(null);
   function node(id) {
@@ -42,13 +43,13 @@ function fixture({ loggedIn = true, status = 'ongoing', following = false, fail 
     followPager: { loaded: true },
     canContinuePlayback: value => value === playback, pageMode: () => 'player', isPlaybackPage: () => true,
     followState: value => value.series_status, followIsActive: value => !!value.followed,
-    fetchData: async (url, options) => { requests.push([url, JSON.parse(options.body)]); if (fail) throw new Error('network down'); return {confirmed:true}; },
+    fetchData: async (url, options) => { requests.push([url, JSON.parse(options.body)]); if (fail) throw new Error('network down'); if (deferred) return new Promise(resolve => { finish = resolve; }); return {confirmed:true}; },
     updateDetailActions() {}, showNotice: value => notices.push(value),
     localizedError: error => error.message, uiText, goFocus() {}
   });
   require('./helpers/app-text.cjs').installContentText(context);
   vm.runInContext(implementation, context);
-  return { context, item, playback, requests, notices, nodes };
+  return { context, item, playback, requests, notices, nodes, finish: result => finish(result) };
 }
 
 test('the end prompt is only offered for a logged-in ongoing drama not already followed', () => {
@@ -90,5 +91,35 @@ test('a failed follow request keeps the prompt open with a retryable error', asy
   assert.equal(await f.context.confirmOperation(), false);
   assert.equal(f.context.confirmOpen, true);
   assert.match(f.nodes['confirm-copy'].textContent, /追更未完成：network down/);
+  assert.equal(f.item.followed, false);
+});
+
+test('pending follow shows immediate loading and suppresses repeated submissions until confirmed', async () => {
+  const f = fixture({ deferred: true });
+  f.context.offerFollowAtEnd(f.playback, {});
+  const button = f.nodes['confirm-accept'];
+  const pending = f.context.confirmOperation();
+  assert.equal(button.attributes['aria-busy'], 'true');
+  assert.equal(button.textContent, '正在追更…');
+  assert.equal(f.item.followed, false);
+  assert.equal(await f.context.confirmOperation(), false);
+  assert.equal(f.requests.length, 1);
+  f.finish({ confirmed: true });
+  assert.equal(await pending, true);
+  assert.equal(button.attributes['aria-busy'], 'false');
+  assert.equal(button.textContent, '追更');
+  assert.equal(f.item.followed, true);
+});
+
+test('a stale completion cannot overwrite a reopened confirmation button', async () => {
+  const f = fixture({ deferred: true });
+  f.context.offerFollowAtEnd(f.playback, {});
+  const pending = f.context.confirmOperation();
+  f.context.confirmationGeneration++;
+  f.nodes['confirm-accept'].textContent = '其他操作';
+  f.nodes['confirm-accept'].setAttribute('aria-busy', 'false');
+  f.finish({confirmed:true});
+  assert.equal(await pending, false);
+  assert.equal(f.nodes['confirm-accept'].textContent, '其他操作');
   assert.equal(f.item.followed, false);
 });

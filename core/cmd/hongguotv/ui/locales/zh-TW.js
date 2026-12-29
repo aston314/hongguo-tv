@@ -589,6 +589,7 @@
   "settings.recommendationAutoCinemaDescription": "開啟後，推薦影片清屏時自動進入全螢幕，按返回鍵退出。",
   "settings.recommendationAutoCinemaState": "僅適用於 Android TV，預設關閉。",
   "content.followOnEndTitle": "追更這部短劇？",
+  "content.followOnEndSubmitting": "正在追更…",
   "content.followOnEndCopy": "《{title}》仍在更新。追更後可在「我的 → 追更」中查看更新。",
   "content.followOnEndLater": "暫不追更",
   "content.followOnEndStateChanged": "追更未確認成功：播放或帳號狀態已變化，請重試。",

@@ -797,6 +797,12 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 14px; margin-top: 26px; }
 .confirm-button { min-width: 100px; min-height: 46px; padding: 0 22px; background: #3a3b47; border-radius: 1rem; }
 .confirm-danger { background: #9c354e; }
+/* Follow readback can take several requests. Keep the original action shape,
+   replace its icon with a CSS spinner and display the pending text immediately. */
+.confirm-button[aria-busy="true"] { opacity: 1; }
+.confirm-button[aria-busy="true"] .action-button-content > svg { display: none; }
+.confirm-button[aria-busy="true"] .action-button-content:before { content: ''; display: block; flex: 0 0 18px; width: 18px; height: 18px; margin-right: 6px; border: 2px solid rgba(255,255,255,.42); border-top-color: currentColor; border-radius: 50%; animation: player-spin .8s linear infinite; }
+
 .confirm-button.is-focused, .confirm-button:focus:not(.pointer-focus-muted) { outline: none; box-shadow: 0 0 0 3px #fff; }
 .new-date-strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 20px; scrollbar-width: none; }
 .new-date-strip::-webkit-scrollbar { display: none; }

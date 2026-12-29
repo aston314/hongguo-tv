@@ -589,6 +589,7 @@
   "settings.recommendationAutoCinemaDescription": "オンにすると、おすすめ動画の操作表示が消えた際に全画面になります。戻るキーで解除できます。",
   "settings.recommendationAutoCinemaState": "Android TV のみ対応。初期設定はオフです。",
   "content.followOnEndTitle": "この作品をフォローしますか？",
+  "content.followOnEndSubmitting": "フォロー中…",
   "content.followOnEndCopy": "《{title}》は更新中です。フォローすると「マイページ → フォロー」で更新を確認できます。",
   "content.followOnEndLater": "今はしない",
   "content.followOnEndStateChanged": "フォローできませんでした。再生またはアカウントの状態が変わりました。もう一度お試しください。",

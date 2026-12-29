@@ -4475,8 +4475,11 @@
     confirmOperation = null;
     document.getElementById('confirm-modal').classList.add('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'true');
-    document.getElementById('confirm-accept').classList.remove('confirm-reserve');
-    document.getElementById('confirm-accept').classList.add('confirm-danger');
+    var accept = document.getElementById('confirm-accept');
+    accept.disabled = false;
+    accept.setAttribute('aria-busy', 'false');
+    accept.classList.remove('confirm-reserve');
+    accept.classList.add('confirm-danger');
     setActionButton(document.getElementById('confirm-cancel'), uiText('common.cancel', '取消'), 'icon-close', 'common.cancel');
     var target = confirmReturnFocus;
     confirmReturnFocus = null;
@@ -5360,16 +5363,22 @@
     document.getElementById('confirm-title').textContent = uiText('content.followOnEndTitle', '追更这部短剧？');
     document.getElementById('confirm-copy').textContent = uiText('content.followOnEndCopy', '《{title}》仍在更新。追更后可在“我的 → 追更”中查看更新。', { title: contentText(title) });
     var accept = document.getElementById('confirm-accept');
+    var followSubmitting = false;
+    accept.setAttribute('aria-busy', 'false');
     setActionButton(accept, uiText('ui.follow', '追更'), 'icon-bell', 'ui.follow');
     accept.classList.add('confirm-reserve'); accept.classList.remove('confirm-danger');
     setActionButton(document.getElementById('confirm-cancel'), uiText('content.followOnEndLater', '暂不追更'), 'icon-close', 'content.followOnEndLater');
     document.getElementById('confirm-modal').classList.remove('is-hidden');
     document.getElementById('confirm-modal').setAttribute('aria-hidden', 'false');
     confirmOperation = function () {
+      if (followSubmitting) return Promise.resolve(false);
       if (epoch !== accountEpoch || playback.owner !== accountEpoch || activePlayback !== playback || !isPlaybackPage()) {
         document.getElementById('confirm-copy').textContent = uiText('content.followOnEndStateChanged', '追更未确认成功：播放或账号状态已变化，请重试。');
         return Promise.resolve(false);
       }
+      followSubmitting = true;
+      accept.setAttribute('aria-busy', 'true');
+      setActionButton(accept, uiText('content.followOnEndSubmitting', '正在追更…'), 'icon-bell', 'content.followOnEndSubmitting');
       return fetchData('/api/v1/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: playback.item.series_id, enabled: true }) }).then(function (result) {
         if (epoch !== accountEpoch || generation !== confirmationGeneration) return false;
         if (!result || result.confirmed !== true) throw new Error(uiText('ui.followUnconfirmed', '追更状态尚未确认，请稍后核对'));
@@ -5385,6 +5394,13 @@
           document.getElementById('confirm-copy').textContent = uiText('content.followOnEndFailed', '追更未完成：{error}。可以重试，或选择暂不追更。', { error: localizedError(error, 'common.operationFailed', '操作未完成，请重试。') });
         }
         return false;
+      }).then(function (ok) {
+        followSubmitting = false;
+        if (generation === confirmationGeneration && confirmOpen) {
+          accept.setAttribute('aria-busy', 'false');
+          setActionButton(accept, uiText('ui.follow', '追更'), 'icon-bell', 'ui.follow');
+        }
+        return ok;
       });
     };
     goFocus(document.getElementById('confirm-cancel'));
@@ -10070,7 +10086,7 @@
     var button = this;
     var generation = confirmationGeneration;
     button.disabled = true;
-    confirmOperation().then(function (ok) { button.disabled = false; if (ok && confirmOpen && generation === confirmationGeneration) closeConfirmation(); });
+    confirmOperation().then(function (ok) { if (generation !== confirmationGeneration) return; button.disabled = false; if (ok && confirmOpen) closeConfirmation(); });
   });
   document.getElementById('hero-feed-focus').addEventListener('click', toggleVideo);
   installRecommendationGestures();
