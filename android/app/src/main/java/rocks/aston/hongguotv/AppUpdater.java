@@ -30,8 +30,9 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,7 +54,7 @@ final class AppUpdater {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicInteger generation = new AtomicInteger();
     private final File directory, partial, apk;
-    private volatile HttpURLConnection connection;
+    private final UpdateTransport transport = new UpdateTransport("HongguoTV/" + BuildConfig.VERSION_NAME);
     private volatile boolean destroyed;
     private volatile String snapshot = "{}";
     private boolean started, checking, downloading, promptAllowed, manualPrompt, promptCheckPending;
@@ -173,13 +174,32 @@ final class AppUpdater {
             Manifest result = null;
             String error = "暂时无法连接更新服务，请稍后重试";
             String origin = UpdatePolicy.manifestUrl(BuildConfig.VARIANT_ID) + "?check=" + System.currentTimeMillis();
-            for (String source : UpdatePolicy.sources(origin)) {
+            String recent = recentRoute("manifest");
+            UpdateTransport.Guard guard = () -> ensureValid(epoch);
+            UpdateTransport.Work<Manifest> read = attempt -> {
+                Manifest candidate = new Manifest(new JSONObject(readManifest(attempt)), activity.getPackageName());
+                if (candidate.code < minExpectedCode) throw new IOException("更新信息尚未刷新，请稍后重试");
+                return candidate;
+            };
+            for (List<String> batch : UpdateRoutes.batches(origin, recent)) {
                 if (!valid(epoch)) return;
                 try {
-                    Manifest candidate = new Manifest(new JSONObject(readManifest(source, epoch)), activity.getPackageName());
-                    if (candidate.code < minExpectedCode) throw new IOException("更新信息尚未刷新，请稍后重试");
-                    result = candidate;
-                    break;
+                    // Single remembered route first, otherwise race only bounded metadata bodies.
+                    List<UpdateTransport.Result<Manifest>> values;
+                    if (batch.size() == 1 && (origin.equals(batch.get(0)) ||
+                            (recent + origin).equals(batch.get(0)))) {
+                        values = java.util.Collections.singletonList(
+                                transport.request(batch.get(0), guard, UpdateRoutes.MANIFEST_MS, read));
+                    } else {
+                        values = transport.batch(batch, guard, UpdateRoutes.MANIFEST_MS, true, read);
+                    }
+                    if (!values.isEmpty()) {
+                        UpdateTransport.Result<Manifest> candidate = values.get(0);
+                        if (!valid(epoch)) return;
+                        rememberRoute("manifest", origin, candidate.source);
+                        result = candidate.value;
+                        break;
+                    }
                 } catch (Exception failure) { error = friendly(failure); }
             }
             final Manifest response = result;
@@ -199,44 +219,59 @@ final class AppUpdater {
         });
     }
 
-    private String readManifest(String source, int epoch) throws Exception {
-        HttpURLConnection request = open(source, epoch);
-        try (InputStream stream = request.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+    private String recentRoute(String kind) {
+        return UpdateRoutes.recent(preferences.getString("update_route_" + kind, ""),
+                preferences.getLong("update_route_time_" + kind, 0), System.currentTimeMillis());
+    }
+
+    // Remember only a fully verified result. Direct success never moves direct ahead of proxies.
+    private void rememberRoute(String kind, String origin, String source) {
+        preferences.edit().putString("update_route_" + kind, UpdateRoutes.prefix(origin, source))
+                .putLong("update_route_time_" + kind, System.currentTimeMillis()).apply();
+    }
+
+    private String readManifest(UpdateTransport.Attempt attempt) throws Exception {
+        HttpURLConnection request = attempt.open();
+        try (InputStream stream = attempt.stream(request); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096]; int count;
             while ((count = stream.read(buffer)) != -1) {
-                ensureValid(epoch);
+                attempt.check();
                 if (output.size() + count > 65536) throw new IOException("版本信息超过大小限制");
                 output.write(buffer, 0, count);
             }
+            attempt.check();
             return output.toString("UTF-8");
-        } finally { request.disconnect(); if (connection == request) connection = null; }
+        }
     }
 
-    private HttpURLConnection open(String source, int epoch) throws Exception {
-        URL url = new URL(source);
-        for (int redirect = 0; redirect < 6; redirect++) {
-            ensureValid(epoch);
-            if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null) throw new IOException("更新连接必须使用 HTTPS");
-            HttpURLConnection request = (HttpURLConnection) url.openConnection();
-            connection = request;
-            request.setConnectTimeout(8000); request.setReadTimeout(15000);
-            request.setInstanceFollowRedirects(false); request.setUseCaches(false);
-            request.setRequestProperty("Cache-Control", "no-cache");
-            request.setRequestProperty("Accept-Encoding", "identity");
-            request.setRequestProperty("User-Agent", "HongguoTV/" + BuildConfig.VERSION_NAME);
-            int code;
-            try { code = request.getResponseCode(); }
-            catch (Exception failure) { request.disconnect(); throw failure; }
-            ensureValid(epoch);
-            if (code >= 300 && code <= 399) {
-                String location = request.getHeaderField("Location"); request.disconnect();
-                if (location == null) throw new IOException("下载重定向缺少地址");
-                url = new URL(url, location); continue;
+    private void checkPackageLength(HttpURLConnection request, long expected) throws IOException {
+        String lengthHeader = request.getHeaderField("Content-Length");
+        if (lengthHeader != null && Long.parseLong(lengthHeader) != expected)
+            throw new IOException("安装包大小不匹配");
+    }
+
+    // Use the same plain GET as the full request, not HEAD or a Range that mirrors may handle differently.
+    // Read at most 32 KiB and disconnect; a successful probe only ranks the route, not the APK.
+    private Boolean probePackage(UpdateTransport.Attempt attempt, Manifest target) throws Exception {
+        HttpURLConnection request = attempt.open();
+        checkPackageLength(request, target.bytes);
+        int expected = (int) Math.min(target.bytes, UpdateRoutes.PROBE_BYTES);
+        if (expected < 4) throw new IOException("安装包大小不匹配");
+        byte[] prefix = new byte[expected];
+        try (InputStream stream = attempt.stream(request)) {
+            int total = 0;
+            while (total < expected) {
+                int n = stream.read(prefix, total, expected - total);
+                if (n < 0) throw new IOException("更新线路未返回完整探测数据");
+                if (n > 0) total += n;
             }
-            if (code != 200) { request.disconnect(); throw new IOException("更新服务返回 HTTP " + code); }
-            return request;
+            // Explicitly terminate the response before closing a partially read stream.
+            attempt.endProbeResponse();
         }
-        throw new IOException("更新连接重定向次数过多");
+        if (prefix[0] != 'P' || prefix[1] != 'K' || prefix[2] != 3 || prefix[3] != 4)
+            throw new IOException("更新线路没有返回安装包数据");
+        attempt.check();
+        return true;
     }
 
     private boolean canShow() {
@@ -310,40 +345,64 @@ final class AppUpdater {
                 verifyArchive(target, apk); completed(target, epoch); return;
             }
             apk.delete();
-            String[] sources = UpdatePolicy.sources(target.url);
-            for (int sourceIndex = 0; sourceIndex < sources.length; sourceIndex++) {
-                String source = sources[sourceIndex];
+            String recent = recentRoute("apk");
+            UpdateTransport.Guard guard = () -> ensureValid(epoch);
+            boolean first = true;
+            for (List<String> batch : UpdateRoutes.batches(target.url, recent)) {
                 ensureValid(epoch);
-                partial.delete();
-                final boolean fallback = sourceIndex > 0;
-                activity.runOnUiThread(() -> {
-                    if (!valid(epoch)) return;
-                    downloaded = 0; message = fallback ? "当前线路失败，正在尝试下一条更新线路…" : "正在连接更新服务…"; publish();
-                    if (progress != null) progress.setIndeterminate(true);
-                    if (progressText != null) progressText.setText(message);
-                });
-                try {
-                    HttpURLConnection request = open(source, epoch);
-                    try (InputStream stream = request.getInputStream()) {
-                        long length = -1;
-                        String lengthHeader = request.getHeaderField("Content-Length");
-                        if (lengthHeader != null) length = Long.parseLong(lengthHeader);
-                        if (length > 0 && length != target.bytes) throw new IOException("安装包大小不匹配");
-                        UpdateFiles.copyChecked(stream, partial, target.bytes, target.sha256, new UpdateFiles.Monitor() {
-                            private long lastProgress;
-                            public void check() throws IOException { ensureValid(epoch); }
-                            public void progress(long bytes) {
-                                long now = android.os.SystemClock.elapsedRealtime();
-                                if (now - lastProgress > 250) { updateProgress(bytes, target.bytes, epoch); lastProgress = now; }
-                            }
-                        });
-                    } finally { request.disconnect(); if (connection == request) connection = null; }
+                List<String> sources = new ArrayList<>();
+                if (batch.size() == 1 && (target.url.equals(batch.get(0)) ||
+                        (recent + target.url).equals(batch.get(0)))) {
+                    sources.add(batch.get(0));
+                } else {
+                    progressStatus(epoch, "正在检测可用更新线路…");
+                    try {
+                        List<UpdateTransport.Result<Boolean>> probed =
+                                transport.batch(batch, guard, UpdateRoutes.FIRST_BYTE_MS, false,
+                                        attempt -> probePackage(attempt, target));
+                        for (UpdateTransport.Result<Boolean> item : probed) sources.add(item.source);
+                    } catch (Exception failure) {
+                        ensureValid(epoch);
+                        error = friendly(failure);
+                    }
+                }
+                for (String source : sources) {
                     ensureValid(epoch);
-                    verifyArchive(target, partial);
-                    if (!partial.renameTo(apk)) throw new IOException("无法保存更新安装包");
-                    verifiedApkCode = target.code;
-                    completed(target, epoch); return;
-                } catch (Exception failure) { partial.delete(); error = friendly(failure); }
+                    partial.delete();
+                    progressStatus(epoch, target.url.equals(source)
+                            ? "代理线路已尝试完毕，正在直连 GitHub…"
+                            : first ? "正在连接更新服务…" : "当前线路失败，正在尝试下一条更新线路…");
+                    first = false;
+                    try {
+                        // At most one full APK transfer at a time. Re-open the route from byte zero.
+                        transport.request(source, guard, 0, attempt -> {
+                            HttpURLConnection request = attempt.open();
+                            checkPackageLength(request, target.bytes);
+                            try (InputStream stream = attempt.stream(request)) {
+                                UpdateFiles.copyChecked(stream, partial, target.bytes, target.sha256, new UpdateFiles.Monitor() {
+                                    private long lastProgress;
+                                    private final UpdateRoutes.SpeedWindow speed = new UpdateRoutes.SpeedWindow();
+                                    public void check() throws IOException { attempt.check(); }
+                                    public void progress(long bytes) throws IOException {
+                                        long now = android.os.SystemClock.elapsedRealtime();
+                                        speed.received(bytes, now);
+                                        if (now - lastProgress > 250) { updateProgress(bytes, target.bytes, epoch); lastProgress = now; }
+                                    }
+                                });
+                            }
+                            ensureValid(epoch);
+                            verifyArchive(target, partial);
+                            return true;
+                        });
+                        ensureValid(epoch);
+                        if (!partial.renameTo(apk)) throw new IOException("无法保存更新安装包");
+                        rememberRoute("apk", target.url, source);
+                        verifiedApkCode = target.code;
+                        completed(target, epoch); return;
+                    } catch (Exception failure) {
+                        partial.delete(); error = friendly(failure);
+                    }
+                }
             }
             throw new IOException(error);
         } catch (Exception failure) {
@@ -356,6 +415,15 @@ final class AppUpdater {
                 showFailure(message);
             });
         }
+    }
+
+    private void progressStatus(int epoch, String text) {
+        activity.runOnUiThread(() -> {
+            if (!valid(epoch)) return;
+            downloaded = 0; message = text; publish();
+            if (progress != null) progress.setIndeterminate(true);
+            if (progressText != null) progressText.setText(message);
+        });
     }
 
     private void completed(Manifest target, int epoch) {
@@ -798,7 +866,7 @@ final class AppUpdater {
 
     private void cancelDownload() {
         generation.incrementAndGet();
-        HttpURLConnection active = connection; if (active != null) active.disconnect();
+        transport.cancel();
         downloading = false; state = latest == null ? "idle" : "available"; message = "已取消下载";
         if (latest != null) defer(latest);
         publish();
@@ -839,7 +907,7 @@ final class AppUpdater {
 
     void destroy() {
         destroyed = true; generation.incrementAndGet();
-        HttpURLConnection active = connection; if (active != null) active.disconnect();
+        transport.shutdown();
         if (installResultReceiverRegistered) {
             try { activity.unregisterReceiver(installResultReceiver); } catch (Exception ignored) { }
             installResultReceiverRegistered = false;

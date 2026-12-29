@@ -8,7 +8,7 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 
 final class UpdateFiles {
-    interface Monitor { void check() throws IOException; void progress(long bytes); }
+    interface Monitor { void check() throws IOException; void progress(long bytes) throws IOException; }
     static void copyChecked(InputStream input, File partial, long size, String sha, Monitor monitor) throws Exception {
         boolean complete = false;
         try (FileOutputStream output = new FileOutputStream(partial)) {

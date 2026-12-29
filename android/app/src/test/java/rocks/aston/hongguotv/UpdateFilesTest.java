@@ -41,6 +41,19 @@ public class UpdateFilesTest {
         } catch (IOException expected) { assertFalse(file.exists()); }
         finally { file.delete(); }
     }
+    @Test public void lowSpeedMonitorFailureDiscardsPartialImmediately() throws Exception {
+        File file = File.createTempFile("update", ".part");
+        try {
+            UpdateFiles.copyChecked(new ByteArrayInputStream(content), file, content.length, digest(content), new UpdateFiles.Monitor() {
+                public void check() { }
+                public void progress(long bytes) throws IOException { throw new IOException("low speed"); }
+            });
+            fail("slow transfer accepted");
+        } catch (IOException expected) {
+            assertEquals("low speed", expected.getMessage());
+            assertFalse(file.exists());
+        } finally { file.delete(); }
+    }
     @Test public void retryAfterAStreamFailureWritesACompleteNewFile() throws Exception {
         File file = File.createTempFile("update", ".part");
         try {
