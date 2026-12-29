@@ -104,8 +104,8 @@ async function run() {
   }
   var stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hongguo-update-routes-'));
   try {
-    var fixtureRoutes = transport();
-    var dynamic = createChecker({ requestJSON: fixtureRoutes.read, dataDir: stateDir, currentVersion: '0.2.117' });
+    var fixtureRoutes = transport(), stamp = 100000000, now = function () { return stamp; };
+    var dynamic = createChecker({ requestJSON: fixtureRoutes.read, dataDir: stateDir, currentVersion: '0.2.117', now: now });
     var cold = dynamic.check(); assert.strictEqual(cold, dynamic.check(), 'single-flight returns the existing check');
     await tick(); assert.deepStrictEqual(fixtureRoutes.calls.map(function (x) { return x.route; }), prefixes.slice(0, 2));
     fixtureRoutes.calls[0].pass({ platform: 'android' }); await tick();
@@ -115,7 +115,7 @@ async function run() {
     assert.strictEqual(fixtureRoutes.calls[1].cancelled, true, 'the slower live request is cancelled on validated success');
     assert.strictEqual(fixtureRoutes.active(), 0); assert.strictEqual(fixtureRoutes.peak(), 2);
     var persisted = JSON.parse(fs.readFileSync(path.join(stateDir, 'update-route.json'), 'utf8'));
-    assert.deepStrictEqual(persisted, { route: prefixes[2], version: '0.2.118' });
+    assert.deepStrictEqual(persisted, { route: prefixes[2], version: '0.2.118', success_at: stamp });
     var warm = dynamic.check(); await tick();
     assert.strictEqual(fixtureRoutes.calls.length, 4); assert.strictEqual(fixtureRoutes.calls[3].route, prefixes[2]);
     fixtureRoutes.calls[3].pass(sample('0.2.119')); await warm;
@@ -123,7 +123,7 @@ async function run() {
     // Restart reads the same hint and refuses stale validated JSON, then
     // exhausts all other proxies before direct; direct never becomes first.
     var restoredRoutes = transport();
-    var restored = createChecker({ requestJSON: restoredRoutes.read, dataDir: stateDir, currentVersion: '0.2.117' });
+    var restored = createChecker({ requestJSON: restoredRoutes.read, dataDir: stateDir, currentVersion: '0.2.117', now: now });
     var fallback = restored.check(); await tick();
     assert.deepStrictEqual(restoredRoutes.calls.map(function (x) { return x.route; }), [prefixes[2]]);
     restoredRoutes.calls[0].pass(sample('0.2.118')); await tick();
@@ -134,7 +134,7 @@ async function run() {
     restoredRoutes.calls[2].fail(); await tick(); assert.strictEqual(restoredRoutes.calls[4].route, '');
     assert.strictEqual(restoredRoutes.active(), 1); restoredRoutes.calls[4].pass(sample('0.2.120'));
     assert.strictEqual((await fallback).version_name, '0.2.120'); assert.strictEqual(restoredRoutes.peak(), 2);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(stateDir, 'update-route.json'), 'utf8')), { route: '', version: '0.2.120' });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(stateDir, 'update-route.json'), 'utf8')), { route: '', version: '0.2.120', success_at: 0 });
 
     var afterDirect = restored.check(); await tick();
     assert.deepStrictEqual(restoredRoutes.calls.slice(5).map(function (x) { return x.route; }), prefixes.slice(0, 2));
@@ -142,6 +142,48 @@ async function run() {
     await restored.close(); await interrupted;
     assert.strictEqual(restoredRoutes.active(), 0); assert.strictEqual(restoredRoutes.calls.length, 7, 'shutdown does not start fallback routes');
   } finally { fs.rmSync(stateDir, { recursive: true, force: true }); }
+
+  // Remembered-route freshness is separate from the highest validated
+  // version, including after restart and wall-clock rollback.
+  var expiryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hongguo-update-expiry-'));
+  try {
+    var hintPath = path.join(expiryDir, 'update-route.json'), routeStamp = 100000000;
+    var ttl = 24 * 60 * 60 * 1000, wall = routeStamp + ttl - 1;
+    function clock() { return wall; }
+    fs.writeFileSync(hintPath, JSON.stringify({ route: prefixes[3], version: '0.2.120', success_at: routeStamp }));
+    var beforeExpiry = transport();
+    var expiry = createChecker({ requestJSON: beforeExpiry.read, dataDir: expiryDir, currentVersion: '0.2.117', now: clock });
+    var almost = expiry.check(); await tick();
+    assert.deepStrictEqual(beforeExpiry.calls.map(function (x) { return x.route; }), [prefixes[3]], 'hint fresh strictly before 24h');
+    var almostCancelled = assert.rejects(almost); await expiry.close(); await almostCancelled;
+    wall = routeStamp + ttl;
+    var expired = expiry.check(); await tick();
+    assert.deepStrictEqual(beforeExpiry.calls.slice(1).map(function (x) { return x.route; }), prefixes.slice(0, 2), '24h old hint expires in the running service');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(hintPath, 'utf8')), { route: '', version: '0.2.120', success_at: 0 });
+    beforeExpiry.calls[1].pass(sample('0.2.119')); await tick();
+    assert.strictEqual(beforeExpiry.calls[3].route, prefixes[2], 'expired route retains highest validated version');
+    beforeExpiry.calls[3].pass(sample('0.2.121')); await expired;
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(hintPath, 'utf8')), { route: prefixes[2], version: '0.2.121', success_at: wall });
+    wall--;
+    var rolledBack = transport();
+    var restarted = createChecker({ requestJSON: rolledBack.read, dataDir: expiryDir, currentVersion: '0.2.117', now: clock });
+    var rolled = restarted.check(); await tick();
+    assert.deepStrictEqual(rolledBack.calls.map(function (x) { return x.route; }), prefixes.slice(0, 2), 'rollback invalidates future-dated persisted preference');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(hintPath, 'utf8')), { route: '', version: '0.2.121', success_at: 0 });
+    rolledBack.calls[0].pass(sample('0.2.120')); await tick();
+    assert.strictEqual(rolledBack.calls[2].route, prefixes[2], 'clock rollback retains version floor');
+    rolledBack.calls[2].pass(sample('0.2.121')); await rolled;
+
+    // Old state files without a timestamp are safe to migrate: no preferred
+    // route is trusted without age, but valid highest version is retained.
+    fs.writeFileSync(hintPath, JSON.stringify({ route: prefixes[3], version: '0.2.122' }));
+    var legacyRoutes = transport();
+    var legacyHint = createChecker({ requestJSON: legacyRoutes.read, dataDir: expiryDir, currentVersion: '0.2.117', now: clock });
+    var legacyCheck = legacyHint.check(); await tick();
+    assert.deepStrictEqual(legacyRoutes.calls.map(function (x) { return x.route; }), prefixes.slice(0, 2));
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(hintPath, 'utf8')), { route: '', version: '0.2.122', success_at: 0 });
+    var legacyCancelled = assert.rejects(legacyCheck); await legacyHint.close(); await legacyCancelled;
+  } finally { fs.rmSync(expiryDir, { recursive: true, force: true }); }
 
   // Exercise actual HTTPS transport: a good response is more than headers;
   // invalid data, oversize bodies, stalled body and redirect loops have

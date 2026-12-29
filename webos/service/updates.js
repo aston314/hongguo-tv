@@ -9,6 +9,7 @@ var PROXIES = ['https://gh-proxy.com/', 'https://v4.gh-proxy.org/', 'https://gh-
 var FIRST_BYTE_DEADLINE = 5000;
 var MANIFEST_DEADLINE = 10000;
 var MANIFEST_LIMIT = 65536;
+var ROUTE_TTL = 24 * 60 * 60 * 1000;
 
 // A manifest probe is a complete, bounded JSON GET. HEAD/HTTP status alone
 // cannot establish a usable route, and webOS never downloads an IPK itself.
@@ -84,7 +85,7 @@ function requestJSON(target, control, firstByteMs, totalMs) {
   });
 }
 
-// Store just the validated route prefix and highest observed version in the
+// Store just the validated route prefix, success time and highest observed version in the
 // existing service data directory. A missing/unwritable hint never prevents
 // checks. Direct success is not remembered as a preferred proxy.
 function readRouteState(file) {
@@ -92,7 +93,8 @@ function readRouteState(file) {
     if (!file || fs.statSync(file).size > 1024) return {};
     var saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     manifest.compare(saved.version, saved.version);
-    return { version: saved.version, route: PROXIES.indexOf(saved.route) >= 0 ? saved.route : '' };
+    return { version: saved.version, route: PROXIES.indexOf(saved.route) >= 0 ? saved.route : '',
+      successAt: typeof saved.success_at === 'number' && isFinite(saved.success_at) && saved.success_at > 0 ? saved.success_at : 0 };
   } catch (ignored) { return {}; }
 }
 function saveRouteState(file, state) {
@@ -110,18 +112,24 @@ function failedCheck(cancelled) {
 
 module.exports = function (options) {
   options = options || {};
-  var read = options.requestJSON || requestJSON, pending = null, cancelPending = null;
+  var read = options.requestJSON || requestJSON, now = options.now || Date.now, pending = null, cancelPending = null;
   var file = options.dataDir ? path.join(options.dataDir, 'update-route.json') : '';
-  var saved = readRouteState(file), preferred = saved.route || '', latestVersion = saved.version || '';
+  var saved = readRouteState(file), preferred = saved.route || '', latestVersion = saved.version || '', successAt = saved.successAt || 0;
   if (options.currentVersion && (!latestVersion || manifest.compare(options.currentVersion, latestVersion) > 0)) latestVersion = options.currentVersion;
   function remember(route, version) {
     preferred = route;
     latestVersion = version;
-    saveRouteState(file, { route: preferred, version: latestVersion });
+    successAt = route ? now() : 0;
+    saveRouteState(file, { route: preferred, version: latestVersion, success_at: successAt });
   }
   function check() {
     if (pending) return pending;
-    var address = CHANNEL + '?check=' + Date.now(), settled = false, active = [], index = 0, directTried = false;
+    var stamp = now();
+    // Clear an expired, un-timestamped or future-dated hint permanently so a
+    // wall-clock rollback cannot revive it later. Keep the independent version
+    // floor even when the route is no longer fresh.
+    if (preferred && (!successAt || stamp < successAt || stamp - successAt >= ROUTE_TTL)) remember('', latestVersion);
+    var address = CHANNEL + '?check=' + stamp, settled = false, active = [], index = 0, directTried = false;
     var remembered = preferred;
     var proxies = PROXIES.filter(function (route) { return route !== remembered; });
     var operation = new Promise(function (resolve, reject) {
