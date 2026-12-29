@@ -990,7 +990,15 @@
     replyPagers.forEach(function (pager) { pager.cancel(); }); replyPagers = [];
     discussionOpen = false; discussionComposeAnchor = null; discussionPager.cancel(); shell.classList.remove('is-discussion-open');
     document.getElementById('discussion-panel').classList.add('is-hidden'); document.getElementById('discussion-panel').setAttribute('aria-hidden', 'true');
-    if (restore !== false) { goFocus(discussionReturn || document.getElementById('hero-feed-focus')); scheduleControlsHide(); }
+    if (restore !== false) {
+      var target = isFocusTarget(discussionReturn) ? discussionReturn : firstVisible('#hero-feed-focus') || activeSidebar();
+      goFocus(target);
+      // A disappearing drawer must never retain DOM editor focus if the
+      // original player control vanished during a host/layout transition.
+      var active = document.activeElement;
+      if (active && active.closest && active.closest('#discussion-panel')) active.blur();
+      scheduleControlsHide();
+    }
     discussionReturn = null;
   }
   function newDiscussionInput(anchor) {
@@ -2645,6 +2653,34 @@
       event.preventDefault(); event.stopPropagation(); return;
     }
     var current = event.remoteNavigation ? remoteFocusTarget() || document.activeElement : document.activeElement;
+    // A comment editor is both a native text field and a focus-graph node.
+    // Handle its escape routes before the generic desktop editor early return.
+    // Do not intercept IME confirmation, caret movement or text deletion.
+    if (discussionOpen && current && current.id === 'discussion-input') {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (typeof desktopShell !== 'undefined' && desktopShell) {
+        if (key === 'Escape') handleBack();
+        else if ((key === 'ArrowUp' || key === 'ArrowDown') &&
+            !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          goFocus(moveFrom(current, key === 'ArrowUp' ? 'up' : 'down'));
+        } else if (key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          if (!event.repeat) sendDiscussion();
+        } else if (key !== 'Tab') return;
+        if (key !== 'Tab') {
+          event.preventDefault(); event.stopPropagation(); return;
+        }
+      }
+    }
+    // Tab must stay within the visible comment modal, including its composer.
+    // A confirmation modal (for example delete) retains its own key handling.
+    if (typeof desktopShell !== 'undefined' && desktopShell && discussionOpen && !confirmOpen && key === 'Tab') {
+      var discussionTargets = focusables().filter(function (node) { return !!node.closest('#discussion-panel'); });
+      var discussionIndex = discussionTargets.indexOf(current);
+      var nextDiscussionIndex = discussionIndex < 0 ? (event.shiftKey ? discussionTargets.length - 1 : 0) :
+        (discussionIndex + (event.shiftKey ? -1 : 1) + discussionTargets.length) % discussionTargets.length;
+      if (discussionTargets.length) goFocus(discussionTargets[nextDiscussionIndex]);
+      event.preventDefault(); event.stopPropagation(); return;
+    }
     if (typeof desktopShell !== 'undefined' && desktopShell && window.HongguoDesktopUI.editing(current)) {
       if (event.isComposing || event.keyCode === 229) return;
       if (current.id === 'search-input') {
