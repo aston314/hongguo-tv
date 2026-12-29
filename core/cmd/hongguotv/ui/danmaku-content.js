@@ -41,8 +41,8 @@
     image.src = 'emoji/hongguo/' + code + '.webp';
     parent.appendChild(image);
   }
-  function appendContent(document, parent, value) {
-    var text = typeof value === 'string' ? value.slice(0, 120) : '';
+  function appendContent(document, parent, value, limit) {
+    var text = typeof value === 'string' ? (typeof limit === 'number' ? value.slice(0, limit) : value) : '';
     // Do not cut a Unicode emoji's surrogate pair at the existing text limit.
     if (text.length && /[\uD800-\uDBFF]/.test(text.charAt(text.length - 1))) text = text.slice(0, -1);
     var pattern = /\[[^\[\]\r\n]{1,12}\]/g, match, offset = 0;
@@ -56,7 +56,7 @@
   }
   function createLine(document, item, formatCount) {
     var line = document.createElement('span'); line.className = 'danmaku-line';
-    appendContent(document, line, item.text);
+    appendContent(document, line, item.text, 120);
     var count = item.likes;
     if (typeof count === 'number' && isFinite(count) && count > 0 && Math.floor(count) === count) {
       var badge = document.createElement('span'); badge.className = 'danmaku-likes';
@@ -72,5 +72,7 @@
     }
     return line;
   }
-  return { createLine: createLine };
+  // Comments preserve their full original text; the 120-character limit is
+  // only for animated danmaku. Both use the same local assets and fallback.
+  return { createLine: createLine, appendComment: appendContent };
 }));

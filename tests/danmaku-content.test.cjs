@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const {createLine} = require('../core/cmd/hongguotv/ui/danmaku-content.js');
+const {createLine, appendComment} = require('../core/cmd/hongguotv/ui/danmaku-content.js');
 const {countText} = require('../core/cmd/hongguotv/ui/engagement.js');
 
 function element(tag, value) {
@@ -99,4 +99,19 @@ test('all 53 canonical emoji render their original offline assets before the sha
   assert.equal(fs.existsSync(path.join(ui, 'emoji/noto')), false);
   const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
   assert.ok(html.indexOf('src="/danmaku-content.js"') < html.indexOf('src="/app.js"'));
+});
+
+
+test('player comments and nested replies reuse the same images without truncating long comments', () => {
+  const comment = element('p');
+  const long = '长'.repeat(180);
+  appendComment(document, comment, long + '[捂脸][白眼]未知[新表情]<img src=x onerror=alert(1)>😂');
+  const images = descendants(comment).filter(n => n.tag === 'img');
+  assert.deepEqual(images.map(n => n.src), ['emoji/hongguo/25.webp', 'emoji/hongguo/14.webp']);
+  assert.equal(textOf(comment), long + '未知[新表情]<img src=x onerror=alert(1)>😂');
+  images[0].events.error();
+  assert.equal(textOf(comment), long + '[捂脸]未知[新表情]<img src=x onerror=alert(1)>😂');
+  const source = fs.readFileSync(path.resolve(__dirname, '../core/cmd/hongguotv/ui/app.js'), 'utf8');
+  assert.match(source, /HongguoDanmakuContent\.appendComment\(document, copy, item\.text\)/);
+  assert.match(source, /HongguoDanmakuContent\.appendComment\(document, text, reply\.text\)/);
 });

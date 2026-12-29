@@ -869,7 +869,7 @@
       avatar.addEventListener('error', function () { avatar.removeAttribute('src'); });
       var content = document.createElement('div'); content.className = 'discussion-copy';
       var author = document.createElement('strong'); author.textContent = item.author || uiText('content.user', '红果用户');
-      var copy = document.createElement('p'); copy.textContent = item.text;
+      var copy = document.createElement('p'); HongguoDanmakuContent.appendComment(document, copy, item.text);
       var meta = document.createElement('small'); meta.textContent = commentAge(item.created);
       var actions = document.createElement('div'); actions.className = 'discussion-actions';
       actions.appendChild(discussionAction(uiText('content.reply', '回复'), 'reply-' + item.comment_id, function () { selectDiscussionReply(item); }, 'icon-reply'));
@@ -934,7 +934,7 @@
         render: function (replies, append) {
           if (!append) list.innerHTML = '';
           if (!replies.length && !list.children.length) renderMessage(list, 'list-empty', uiText('content.noReplies', '暂无回复'));
-          replies.forEach(function (reply) { var node = document.createElement('div'); node.className = 'discussion-reply'; node.tabIndex = 0; node.dataset.focus = 'reply-row-' + reply.comment_id; var name = document.createElement('strong'); name.textContent = reply.author || uiText('content.user', '红果用户'); var text = document.createElement('p'); text.textContent = reply.text; node.appendChild(name); node.appendChild(text); node.addEventListener('focus', function () { node.scrollIntoView({ block: 'nearest' }); }); list.appendChild(node); });
+          replies.forEach(function (reply) { var node = document.createElement('div'); node.className = 'discussion-reply'; node.tabIndex = 0; node.dataset.focus = 'reply-row-' + reply.comment_id; var name = document.createElement('strong'); name.textContent = reply.author || uiText('content.user', '红果用户'); var text = document.createElement('p'); HongguoDanmakuContent.appendComment(document, text, reply.text); node.appendChild(name); node.appendChild(text); node.addEventListener('focus', function () { node.scrollIntoView({ block: 'nearest' }); }); list.appendChild(node); });
         }, status: function (p) { listStatus(p, statusNode.id); }, after: queueTailCheck });
       pager.container = list; pager.selector = '.discussion-reply'; pager.statusID = statusNode.id; row.__replyPager = pager; replyPagers.push(pager);
       pager.reset(Object.assign({}, discussionSession, { comment_id: item.comment_id }));
