@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -77,6 +76,9 @@ type desktopUpdater struct {
 	stateFile    string
 	busy         bool
 	cacheOnce    sync.Once
+	routeOnce    sync.Once
+	routeHistory desktopRouteHistory
+	routeTiming  desktopRouteTiming
 	lastAttempt  time.Time
 	notifiedCode int
 	ctx          context.Context
@@ -86,15 +88,15 @@ type desktopUpdater struct {
 func newDesktopUpdater(code int, dataDir, downloads, platform string) *desktopUpdater {
 	ctx, cancel := context.WithCancel(context.Background())
 	u := &desktopUpdater{currentCode: code, platform: platform, downloads: downloads, stateFile: filepath.Join(dataDir, "desktop-update-v2-check.json"), ctx: ctx, cancel: cancel,
-		client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 20 * time.Second}).DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 5 * time.Second}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 8 {
 				return errors.New("too many redirects")
 			}
-			if req.URL.Scheme != "https" {
+			if req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil {
 				return errors.New("HTTPS required")
 			}
 			return nil
-		}}, status: updateStatus{Supported: true, Desktop: true, State: "idle", CurrentVersion: desktopVersion, Message: "每小时自动检查一次；播放时不打扰。下载后请自行解压替换。"}}
+		}}, routeTiming: defaultDesktopRouteTiming(), status: updateStatus{Supported: true, Desktop: true, State: "idle", CurrentVersion: desktopVersion, Message: "每小时自动检查一次；播放时不打扰。下载后请自行解压替换。"}}
 	if platform != "macos-universal" && platform != "windows-amd64" {
 		u.status.Supported = false
 		u.status.State = "unsupported"
@@ -112,7 +114,7 @@ func desktopPlatform() string {
 	return runtime.GOOS + "-" + runtime.GOARCH
 }
 func (u *desktopUpdater) snapshot() updateStatus { u.mu.Lock(); defer u.mu.Unlock(); return u.status }
-func (u *desktopUpdater) close()                 { u.cancel() }
+func (u *desktopUpdater) close()                 { u.cancel(); u.client.CloseIdleConnections() }
 func readUpdateCache(path string, limit int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -262,51 +264,6 @@ func validateDesktopManifest(m desktopManifest) error {
 	}
 	return nil
 }
-func (u *desktopUpdater) withResponse(ctx context.Context, url string, read func(*http.Response) error) error {
-	var last error
-	addresses := make([]string, 0, len(desktopProxies)+1)
-	seen := map[string]bool{}
-	for _, proxy := range desktopProxies {
-		address := proxy + url
-		if !seen[address] {
-			seen[address] = true
-			addresses = append(addresses, address)
-		}
-	}
-	addresses = append(addresses, url)
-	for _, address := range addresses {
-		limit := 7 * time.Minute
-		if url == desktopManifestURL {
-			limit = 35 * time.Second
-		}
-		attempt, cancel := context.WithTimeout(ctx, limit)
-		req, err := http.NewRequestWithContext(attempt, "GET", address, nil)
-		if err != nil {
-			cancel()
-			return err
-		}
-		req.Header.Set("User-Agent", "HongguoDesktop/"+desktopVersion)
-		req.Header.Set("Accept-Encoding", "identity")
-		resp, err := u.client.Do(req)
-		if err == nil {
-			if resp.StatusCode != http.StatusOK {
-				err = fmt.Errorf("HTTP %d", resp.StatusCode)
-			} else {
-				err = read(resp)
-			}
-			resp.Body.Close()
-		}
-		cancel()
-		if err == nil {
-			return nil
-		}
-		last = err
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-	}
-	return last
-}
 func (u *desktopUpdater) fail(message string, keepTarget bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -324,7 +281,7 @@ func (u *desktopUpdater) fail(message string, keepTarget bool) {
 }
 func (u *desktopUpdater) download() {
 	u.mu.Lock()
-	if !u.status.Supported || u.busy || u.target == nil || u.target.Code <= u.currentCode {
+	if !u.status.Supported || u.busy || u.ctx.Err() != nil || u.target == nil || u.target.Code <= u.currentCode {
 		u.mu.Unlock()
 		return
 	}
@@ -339,9 +296,9 @@ func (u *desktopUpdater) download() {
 	u.mu.Unlock()
 	go func() {
 		defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
-		ctx, cancel := context.WithTimeout(u.ctx, 15*time.Minute)
-		defer cancel()
-		file, err := u.downloadPackage(ctx, p)
+		// Each route has its own bounded deadline; an aggregate deadline
+		// must not prevent reaching the last eligible proxy or direct URL.
+		file, err := u.downloadPackage(u.ctx, p)
 		if err != nil {
 			if u.ctx.Err() == nil {
 				u.fail("下载或校验失败，请重试。现有程序和数据不受影响。", true)
@@ -465,6 +422,14 @@ func (u *desktopUpdater) downloadPackage(ctx context.Context, p desktopPackage) 
 			return err
 		}
 		temp = f.Name()
+		verified := false
+		defer func() {
+			if !verified {
+				_ = f.Close()
+				_ = os.Remove(temp)
+				temp = ""
+			}
+		}()
 		if resp.ContentLength >= 0 && resp.ContentLength != p.Size {
 			f.Close()
 			return errors.New("content length differs")
@@ -511,9 +476,16 @@ func (u *desktopUpdater) downloadPackage(ctx context.Context, p desktopPackage) 
 		if err = f.Close(); err != nil {
 			return err
 		}
-		return verifyDownloaded(temp, p, u.platform)
+		if err = verifyDownloaded(temp, p, u.platform); err != nil {
+			return err
+		}
+		verified = true
+		return nil
 	})
 	if err != nil {
+		return "", err
+	}
+	if err = ctx.Err(); err != nil {
 		return "", err
 	}
 	// Publish with an exclusive destination, never overwrite a user's existing file.

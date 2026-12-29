@@ -123,8 +123,19 @@ func TestDesktopCheckProxyFallbackVersionCodeAndHourlyLimit(t *testing.T) {
 		t.Fatal(u.snapshot())
 	}
 	mu.Lock()
-	if len(calls) != len(desktopProxies)+1 || !strings.HasPrefix(calls[0], desktopProxy) || calls[len(calls)-1] != desktopManifestURL {
+	if len(calls) != len(desktopProxies)+1 || calls[len(calls)-1] != desktopManifestURL {
 		t.Fatal(calls)
+	}
+	for _, proxy := range desktopProxies {
+		found := false
+		for _, call := range calls {
+			if call == proxy+desktopManifestURL {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing proxy attempt", proxy, calls)
+		}
 	}
 	mu.Unlock()
 	u.automatic()
@@ -152,6 +163,9 @@ func TestDesktopDownloadChecksumFallbackPartialCleanupAndSafeReuse(t *testing.T)
 			var calls []string
 			var mu sync.Mutex
 			u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("Range") != "" {
+					return response(r, 200, b), nil
+				}
 				mu.Lock()
 				calls = append(calls, r.URL.String())
 				mu.Unlock()
@@ -272,8 +286,9 @@ func TestDesktopZIPRejectsLegacyEnglishApplicationPath(t *testing.T) {
 func TestDesktopCheckCancellationStopsRequests(t *testing.T) {
 	u := newDesktopUpdater(1, t.TempDir(), t.TempDir(), "windows-amd64")
 	started := make(chan struct{})
+	var once sync.Once
 	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
-		close(started)
+		once.Do(func() { close(started) })
 		<-r.Context().Done()
 		return nil, r.Context().Err()
 	})
@@ -294,7 +309,9 @@ func TestDesktopPeriodicCheckAndPersistedNotification(t *testing.T) {
 	defer u.close()
 	calls := 0
 	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
-		calls++
+		if r.Header.Get("Range") == "" {
+			calls++
+		}
 		return response(r, 200, b), nil
 	})
 	u.automatic()
