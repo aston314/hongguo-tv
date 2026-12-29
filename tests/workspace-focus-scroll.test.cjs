@@ -38,7 +38,7 @@ function runtime(mode = 'account') {
   const sidebar = node('sidebar', ['side-item']);
   const button = node('playback-repair-toggle', ['repair-action', 'account-action'], 325);
   const context = vm.createContext({
-    document, coreConnectionModalOpen: false, supportModalOpen: false,
+    document, accountPage:page, requestAnimationFrame:fn=>fn(), remoteFocusTarget:()=>document.activeElement, coreConnectionModalOpen: false, supportModalOpen: false,
     accountCountryModalOpen: false, detailModalOpen: false, confirmOpen: false,
     playerOptionsOpen: false, rankFilterOpen: false, discussionOpen: false,
     scanModalOpen: () => false, accountKeypadOpen: () => false,
@@ -51,7 +51,7 @@ function runtime(mode = 'account') {
     focusables: () => [logout],
     window: { getComputedStyle: value => ({ visibility: 'visible', overflowY: value === page ? 'auto' : 'visible' }) }
   });
-  vm.runInContext(['revealSidebarFocus', 'revealMediaPosterFocus', 'zoneOf', 'goFocus', 'moveFrom'].map(fn).join('\n'), context);
+  vm.runInContext(['revealSidebarFocus', 'revealAccountFocus', 'revealMediaPosterFocus', 'zoneOf', 'goFocus', 'moveFrom'].map(fn).join('\n'), context);
   return { context, document, nodes, page, logout, sync, merge, sidebar, button };
 }
 

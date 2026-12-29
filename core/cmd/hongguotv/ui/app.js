@@ -417,6 +417,27 @@
   var accountStatusInitialized = false;
   var accountQR = null;
   var accountLoginMethod = 'qr';
+  var accountLoginRequested = null;
+  var accountAddOrigin = '';
+  var accountReturnPage = '';
+  function accountSavedCount(data) { return window.HongguoAccountProfiles ? window.HongguoAccountProfiles.savedProfiles(data).length : 0; }
+  function accountLoginView(data) {
+    data = data || {};
+    if (data.logged_in) return false;
+    if (data.phase === 'mfa' || data.phase === 'code') return true;
+    return !data.profiles_supported || accountLoginRequested === true || (accountLoginRequested !== false && !accountSavedCount(data));
+  }
+  function returnFromAccount(startup) {
+    if (pageMode() !== 'account') return;
+    var page = startup ? startupPageSettings.page() : accountReturnPage || startupPageSettings.page();
+    var target = page !== 'account' && page !== 'player' && document.querySelector('.side-item[data-page="' + page + '"]');
+    if (!target) target = document.querySelector('.side-item[data-page="recommend"]');
+    accountLoginRequested = null; accountAddOrigin = ''; accountReturnPage = '';
+    if (target) activatePage(target);
+  }
+  function finishAccountEntry() {
+    if (accountData && accountData.logged_in && pageMode() === 'account') returnFromAccount(false);
+  }
   var pendingAccountHomeProgram = null;
   var accountBusy = false;
   var accountNotice = '';
@@ -1336,6 +1357,20 @@
     }
   }
 
+  function revealAccountFocus(element) {
+    if (!element || !element.closest('#account-page')) return;
+    var page = accountPage;
+    // At the logical first/last controls reveal the full heading/footer as
+    // well as the focus ring, not only the button's rectangular bounds.
+    var first = firstVisible('#account-logout') || firstVisible('#account-method-qr') || firstVisible('#account-method-phone') || firstVisible('#account-profiles .account-profile-switch') || firstVisible('#account-add-profile');
+    if (element === first && page.scrollTop) {
+      var r = element.getBoundingClientRect(), v = page.getBoundingClientRect();
+      if (r.bottom + page.scrollTop <= v.top + page.clientHeight - 6) page.scrollTop = 0;
+    }
+    if (element.id === 'account-add-profile' || element.id === 'account-use-guest' || element.id === 'account-login-back') page.scrollTop = Math.max(0, page.scrollHeight - page.clientHeight);
+    revealSidebarFocus(element);
+  }
+
   function revealMediaPosterFocus(element) {
     if (!element || !element.classList || !['catalog-card', 'search-result-card', 'new-card', 'library-card', 'end-recommendation-card', 'follow-card', 'related-card', 'actor-work-card'].some(function (name) { return element.classList.contains(name); })) return;
     var node = element.parentElement, inset = 10;
@@ -1505,6 +1540,12 @@
       // Reveal only clipped focus targets. Aligning a whole card to the bottom
       // scrolls even visible controls and can push the page heading offscreen.
       revealSidebarFocus(element);
+      if (pageMode() === 'account') {
+        // WebView can apply its default focus scrolling after focus() returns.
+        // Recheck the same focused control next frame; never pull back a new focus.
+        revealAccountFocus(element);
+        requestAnimationFrame(function () { if (pageMode() === 'account' && remoteFocusTarget() === element) revealAccountFocus(element); });
+      }
       if (pageMode() === 'settings' && typeof settingsNavigation !== 'undefined' && settingsNavigation) settingsNavigation.revealEdge(element);
     }
     if (accountCountryModalOpen && element.classList.contains('account-country-item')) {
@@ -1532,7 +1573,7 @@
     var remembered = lastPageFocus[pageMode()];
     if (isFocusTarget(remembered)) return remembered;
     if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');
-    if (pageMode() === 'account') return firstVisible('#account-profiles .account-profile-switch') || firstVisible('#account-method-qr[aria-pressed="true"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');
+    if (pageMode() === 'account') return firstVisible('#account-profiles .account-profile-switch') || firstVisible('#account-logout') || firstVisible('#account-add-profile') || firstVisible('#account-qr-refresh') || firstVisible('#account-method-phone') || firstVisible('#account-page .account-input') || firstVisible('#account-page .account-action');
     if (pageMode() === 'settings') return firstVisible('.announcement-action') || firstVisible('#playback-repair-toggle') || selectedSidebarDisplay() || selectedLocale() || firstVisible('.recommendation-direction-action[aria-pressed="true"]') || firstVisible('.recommendation-direction-action') || firstVisible('.auto-cinema-action') || firstVisible('.webos-audio-action') || firstVisible('.portrait-background-action[aria-pressed="true"]') || firstVisible('.portrait-background-action') || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action') || activeSidebar();
     if (pageMode() === 'support') return firstVisible('.support-card');
     if (pageMode() === 'apps') return firstVisible('.recommended-app-action') || activeSidebar();
@@ -2245,7 +2286,7 @@
       if (current.closest('#account-profiles')) {
         var nextProfile = moveGrid(profileSelector, current, direction);
         if (nextProfile) return nextProfile;
-        if (direction === 'up') return firstVisible('#account-logout') || firstVisible('#account-qr-cancel') || firstVisible('#account-login') || firstVisible('#account-send-code') || firstVisible('#account-verify') || firstVisible('#account-method-phone') || activeSidebar();
+        if (direction === 'up') return firstVisible('#account-logout') || activeSidebar();
         if (direction === 'right') return firstVisible('#account-sync') || firstVisible('#account-import-history');
         return direction === 'left' ? activeSidebar() : null;
       }
@@ -2267,7 +2308,7 @@
       if (direction === 'up' && (current.id === 'account-phone' || current.id === 'account-country')) return firstVisible('#account-method-phone') || activeSidebar();
       if (current.id === 'account-sms-qr') return direction === 'down' ? firstVisible('#account-verify') || firstVisible('#account-cancel') : direction === 'left' || direction === 'up' ? activeSidebar() : null;
       if (accountData && accountData.phase === 'mfa' && direction === 'up' && (current.id === 'account-verify' || current.id === 'account-cancel')) return firstVisible('#account-sms-qr') || activeSidebar();
-      var leftSelector = '#account-profiles .account-action, #account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
+      var leftSelector = '#account-profiles .account-action, #account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action, #account-login-back';
       if (current.id === 'account-sync' || current.id === 'account-import-history') {
         if (direction === 'left') return focusables(leftSelector).indexOf(accountLeftFocus) >= 0 ? accountLeftFocus : firstVisible(leftSelector) || activeSidebar();
         if (direction === 'down') return current.id === 'account-sync' ? firstVisible('#account-import-history') : null;
@@ -3818,8 +3859,11 @@
     else if (detailModalOpen) closeDetail();
     else if (discussionOpen) closeDiscussion();
     else if (pageMode() === 'history' && typeof watchStatisticsView !== 'undefined' && watchStatisticsView && watchStatisticsView.isOpen()) closeWatchStatistics();
+    else if (pageMode() === 'account' && accountBusy) return true;
+    else if (pageMode() === 'account' && accountLoginView(accountData) && accountData && accountData.profiles_supported) { cancelAccountLogin(); }
     else if (pageMode() === 'account' && accountQR && accountQR.snapshot().active) { cancelAccountQR(true); }
     else if (pageMode() === 'account' && accountData && accountData.phase === 'mfa') { cancelAccountVerification(true); }
+    else if (pageMode() === 'account') { returnFromAccount(false); }
     else if (shell.classList.contains('is-cinema')) {
       exitCinema(false);
       revealControls();
@@ -3884,7 +3928,14 @@
     episodePrefetch.cancelPending();
   }
   function resumeFromBackground() {
+    var wasBackground = applicationInBackground;
     applicationInBackground = false;
+    // A resumed idle account-management page is not the configured startup page.
+    // Preserve an explicit, ongoing verification flow and all playback pages.
+    if (wasBackground && pageMode() === 'account' && !accountBusy && !confirmOpen && !(accountData && (accountData.phase === 'code' || accountData.phase === 'mfa'))) {
+      if (accountAddOrigin && accountData && !accountData.logged_in) cancelAccountLogin().then(function (ok) { if (ok && pageMode() === 'account') returnFromAccount(true); });
+      else returnFromAccount(true);
+    }
     if (typeof syncPhoneSearch === 'function') syncPhoneSearch();
     updatePlaybackControls();
     resumePendingContinuation(activePlayback);
@@ -4318,7 +4369,9 @@
     document.getElementById('library-clear').disabled = !entries.length;
     document.getElementById('library-empty').classList.toggle('is-hidden', entries.length > 0);
     document.getElementById('library-empty-title').textContent = libraryError ? uiText('ui.libraryReadFailed', '读取本机记录失败') : !libraryLoaded ? uiText('ui.readingLocalLibrary', '正在读取本机记录…') : kind === 'history' ? filter === 'finished' ? uiText('ui.noFinished', '还没有已看完的短剧') : filter === 'unfinished' ? uiText('ui.noUnfinished', '没有未看完的短剧') : uiText('ui.noHistory', '还没有观看记录') : uiText('ui.noLibraryItems', '还没有{label}的短剧', { label: label });
-    document.getElementById('library-empty-copy').textContent = libraryError || (kind === 'history' ? filter === 'finished' ? uiText('ui.libraryFinishedHint', '看到最后一集的短剧会显示在这里') : filter === 'unfinished' ? uiText('ui.libraryUnfinishedHint', '可以切换到“全部”查看观看记录') : uiText('ui.libraryStartHint', '开始播放后，会自动保存集数和进度') : uiText('ui.libraryActionHint', '在播放页点{label}，以后可从这里继续观看', { label: label }));
+    var emptyCopy = document.getElementById('library-empty-copy');
+    emptyCopy.textContent = libraryError || '';
+    emptyCopy.classList.toggle('is-hidden', !libraryError);
     if (currentTile && !document.contains(current)) {
       var cards = focusables('.library-card');
       goFocus(cards[Math.min(priorIndex, cards.length - 1)] || firstVisible('.history-filter.is-active') || firstVisible('[data-action="library-discover"]'));
@@ -4432,7 +4485,7 @@
       libraryQueue.catch(function () {}).then(loadLibrary);
     }
     renderAccount();
-    if (pageMode() === 'account' && accountQR && accountLoginMethod === 'qr' && accountQR.snapshot().state === 'idle') startAccountQR();
+    if (pageMode() === 'account' && accountQR && accountLoginRequested !== true && accountLoginView(data) && data.phase !== 'mfa' && data.phase !== 'code' && accountLoginMethod === 'qr' && accountQR.snapshot().state === 'idle') startAccountQR();
     if (!wasInitialized) startPendingAccountHomeProgram();
   }
   function renderAccountProfile(data) {
@@ -4466,12 +4519,15 @@
     var data = accountData || { phase: 'phone', logged_in: false, sync: { state: 'local' } };
     if (accountKeypadOpen() && (data.logged_in || data.phase !== accountKeypadPhase || accountBusy)) numericKeypad.close('context');
     var logged = !!data.logged_in;
+    var loginView = accountLoginView(data);
+    accountPage.classList.toggle('is-account-manager', !loginView);
+    accountPage.classList.toggle('is-account-guest', !logged);
     var mfa = !logged && data.phase === 'mfa';
     var canSubmitAppCode = !!data.app_code_available;
     var codePhase = data.phase === 'code' || canSubmitAppCode;
     var verification = smsVerification ? smsVerification.snapshot() : { state: 'idle', remaining: 0 };
     var mfaExpired = mfa && (verification.state === 'expired' || data.mfa_expires_at && Date.now() >= data.mfa_expires_at);
-    document.getElementById('account-login-form').classList.toggle('is-hidden', logged || mfa);
+    document.getElementById('account-login-form').classList.toggle('is-hidden', logged || mfa || !loginView);
     document.getElementById('account-profile').classList.toggle('is-hidden', !logged);
     document.getElementById('account-mfa').classList.toggle('is-hidden', !mfa);
     document.getElementById('account-code-field').classList.toggle('is-hidden', !codePhase);
@@ -4506,7 +4562,9 @@
     document.getElementById('account-import-history').disabled = !logged || accountBusy || !(guestHistory.available > 0);
     document.getElementById('account-import-detail').textContent = !logged ? uiText('ui.mergeLocalHistory', '登录后可将本机观看历史合并到当前账号。') : guestHistory.available > 0 ? uiText('ui.mergeAvailable', '有 {value} 部登录前观看的短剧可合并。', { value: guestHistory.available }) : guestHistory.total > 0 ? uiText('ui.mergeNone', '没有待合并的新记录；已合并、删除或较旧的进度不会重复加入。') : uiText('ui.noGuestHistory', '本机暂无登录前的观看历史。');
     renderAccountProfile(data);
-    if (typeof accountProfiles !== 'undefined' && accountProfiles && accountProfiles.render(data, accountBusy) && pageMode() === 'account' && !confirmOpen && !accountBusy) goFocus(firstContentFocus());
+    var accountRowRemoved = typeof accountProfiles !== 'undefined' && accountProfiles && accountProfiles.render(data, accountBusy, loginView);
+    document.getElementById('account-guest-state').classList.toggle('is-hidden', logged || loginView);
+    document.getElementById('account-login-back').classList.toggle('is-hidden', !loginView || !data.profiles_supported || accountLoginMethod === 'qr' && data.qr_login_available && !mfa);
     document.getElementById('account-sms-number').textContent = data.sms_number || '';
     document.getElementById('account-sms-content').textContent = data.sms_content || '';
     var smsImage = document.getElementById('account-sms-qr-image');
@@ -4530,6 +4588,7 @@
     document.getElementById('account-sync-detail').textContent = !syncActive && syncError ? localizedError(syncError, 'ui.syncIncomplete', '同步暂未完成') + (awaiting > 0 ? uiText('ui.awaitingCloudConfirmation', ' 其中 {value} 项观看进度已上传，等待云端读回确认。', { value: awaiting }) : '') : (logged ? syncDetail + (sync.last_sync ? uiText('ui.lastSync', ' 最近同步：{value}', { value: new Date(sync.last_sync).toLocaleTimeString() }) : '') : uiText('ui.loginSyncCopy', '收藏、点赞、观看历史和播放进度会与红果账号同步。'));
     renderAccountQR();
     renderAccountMessages(data, canSubmitAppCode);
+    if (accountRowRemoved && pageMode() === 'account' && !confirmOpen && !accountBusy) goFocus(firstContentFocus());
     document.querySelector('.side-item[data-page="account"] span:last-child').textContent = uiText('nav.account', '我的');
     if (pageMode() === 'account') document.getElementById('page-context').textContent = uiText('nav.account', '我的');
     var current = document.activeElement;
@@ -4538,7 +4597,7 @@
   }
   function renderAccountQR() {
     var data = accountData || {}, qr = accountQR ? accountQR.snapshot() : { active: false };
-    var available = !!data.qr_login_available && !data.logged_in;
+    var available = !!data.qr_login_available && accountLoginView(data) && data.phase !== 'mfa' && data.phase !== 'code';
     var visible = available && accountLoginMethod === 'qr';
     document.getElementById('account-login-methods').classList.toggle('is-hidden', !available);
     document.getElementById('account-qr-panel').classList.toggle('is-hidden', !visible);
@@ -4565,7 +4624,7 @@
     if (restoreFocus && pageMode() === 'account') goFocus(document.getElementById(accountLoginMethod === 'qr' ? 'account-method-qr' : 'account-method-phone'));
   }
   function startAccountQR() {
-    if (!accountQR || accountBusy || !accountData || !accountData.qr_login_available || accountData.logged_in) return;
+    if (!accountQR || accountBusy || !accountData || !accountData.qr_login_available || accountData.logged_in || pageMode() !== 'account') return;
     if (smsVerification) smsVerification.stop();
     if (accountKeypadOpen()) numericKeypad.close('context');
     accountLoginMethod = 'qr';
@@ -4675,7 +4734,7 @@
       if (!ok) { if (pageMode() === 'account') goFocus(document.getElementById('account-code')); return; }
       document.getElementById('account-code').value = '';
       renderAccountNumber(document.getElementById('account-code'));
-      if (pageMode() === 'account') goFocus(accountData.logged_in ? document.getElementById('account-logout') : document.getElementById('account-verify'));
+      if (pageMode() === 'account') { if (accountData.logged_in) finishAccountEntry(); else goFocus(document.getElementById('account-verify')); }
     });
   }
   function cancelAccountVerification(returnToSidebar) {
@@ -4691,22 +4750,53 @@
     if (smsVerification) smsVerification.start();
   }
   function switchSavedAccount(uid) {
-    if (accountBusy || !accountData || !accountData.profiles_supported) return;
+    if (accountBusy || !accountData || !accountData.profiles_supported) return Promise.resolve(false);
     if (smsVerification) smsVerification.stop();
     if (accountQR) accountQR.cancel();
     if (accountKeypadOpen()) numericKeypad.close('context');
-    // Desktop has direct text input; no phone scan is required to add an account.
-    if (!uid && desktopShell) accountLoginMethod = 'phone';
     return accountRequest('switch', { uid: uid }).then(function (ok) {
       if (!ok) return false;
       document.querySelectorAll('.account-input').forEach(function (field) { field.value = ''; renderAccountNumber(field); });
-      if (pageMode() === 'account') {
-        if (uid) goFocus(firstVisible('#account-logout') || firstContentFocus());
-        else if (accountLoginMethod === 'qr' && accountData.qr_login_available) startAccountQR();
-        else goFocus(firstVisible('#account-method-phone') || firstVisible('#account-phone') || firstContentFocus());
-      }
       return true;
     });
+  }
+  function chooseSavedAccount(uid) {
+    accountLoginRequested = false;
+    return switchSavedAccount(uid).then(function (ok) { if (ok) finishAccountEntry(); return ok; });
+  }
+  function beginAccountAdd() {
+    if (accountBusy || !accountData) return;
+    var origin = accountData.logged_in && accountData.profile && accountData.profile.uid || '';
+    accountLoginRequested = true;
+    accountLoginMethod = desktopShell ? 'phone' : 'qr';
+    var promise = origin ? switchSavedAccount('') : Promise.resolve(true);
+    promise.then(function (ok) {
+      if (!ok) { accountLoginRequested = false; renderAccount(); return; }
+      accountAddOrigin = origin;
+      if (!accountData.qr_login_available) accountLoginMethod = 'phone';
+      if (pageMode() !== 'account') { accountLoginRequested = false; return; }
+      accountPage.scrollTop = 0;
+      renderAccount();
+      if (accountLoginMethod === 'qr') startAccountQR();
+      else goFocus(firstVisible('#account-phone') || firstVisible('#account-method-phone'));
+    });
+  }
+  function useGuestAccount() {
+    accountLoginRequested = false; accountAddOrigin = '';
+    return switchSavedAccount('').then(function (ok) { if (ok) returnFromAccount(false); return ok; });
+  }
+  function cancelAccountLogin() {
+    if (accountBusy || pageMode() !== 'account') return;
+    if (accountQR) accountQR.cancel();
+    if (smsVerification) smsVerification.stop();
+    if (accountKeypadOpen()) numericKeypad.close('context');
+    var origin = accountAddOrigin;
+    accountLoginRequested = false; accountAddOrigin = '';
+    var pending = accountData && (accountData.phase === 'code' || accountData.phase === 'mfa') ? accountRequest('cancel') : Promise.resolve(true);
+    return pending.then(function (ok) {
+      if (!ok) { accountLoginRequested = true; accountAddOrigin = origin; renderAccount(); return false; }
+      return origin ? switchSavedAccount(origin) : true;
+    }).then(function (ok) { if (pageMode() === 'account') { accountPage.scrollTop = 0; renderAccount(); goFocus(firstContentFocus()); } return ok; });
   }
   function confirmForgetAccount(uid) {
     if (accountBusy || !accountData || !accountData.profiles_supported) return;
@@ -4730,7 +4820,8 @@
         if (ok) {
           document.querySelectorAll('.account-input').forEach(function (field) { field.value = ''; renderAccountNumber(field); });
           if (accountQR) accountQR.cancel();
-          if (accountLoginMethod === 'qr') confirmAfterClose = function () { if (pageMode() === 'account') startAccountQR(); };
+          accountLoginRequested = false; accountAddOrigin = '';
+          confirmAfterClose = function () { if (pageMode() === 'account') { renderAccount(); accountPage.scrollTop = 0; goFocus(firstContentFocus()); } };
         }
         return ok;
       });
@@ -8143,7 +8234,7 @@
     if (!append) followGrid.innerHTML = '';
     if (!followPager.items.length && !followPager.hasMore()) {
       var logged = accountData && accountData.logged_in;
-      renderRecordEmpty(followGrid, logged ? uiText('ui.followEmpty', '还没有追更中的短剧。') : uiText('ui.followLogin', '登录红果账号后查看追更。'), logged ? uiText('follow.description', '在详情页点“追更”，即可添加。') : '', 'bell');
+      renderRecordEmpty(followGrid, logged ? uiText('ui.followEmpty', '暂无追更') : uiText('ui.followLogin', '登录后查看追更'), '', 'bell');
       return;
     }
     (items || []).forEach(function (item) {
@@ -9446,6 +9537,17 @@
 
   function activatePage(item, restoring) {
     cancelSearchSuggestionActivation();
+    var priorPage = pageMode();
+    if (priorPage === 'account' && item.dataset.page !== 'account' && accountBusy) return;
+    if (priorPage === 'account' && item.dataset.page !== 'account' && accountAddOrigin && accountData && !accountData.logged_in) {
+      cancelAccountLogin().then(function (ok) { if (ok && pageMode() === 'account') activatePage(item, restoring); });
+      return;
+    }
+    if (item.dataset.page === 'account' && priorPage !== 'account') {
+      accountReturnPage = priorPage; accountLoginRequested = null; accountAddOrigin = '';
+      accountLoginMethod = 'qr'; delete lastPageFocus.account;
+    }
+    if (priorPage === 'account' && item.dataset.page !== 'account') { accountLoginRequested = null; accountAddOrigin = ''; }
     if (item.dataset.page === 'apps' && (typeof recommendedApps === 'undefined' || !recommendedApps || !recommendedApps.supported)) return;
     if (typeof phoneSearch !== 'undefined' && phoneSearch) phoneSearch.stop();
     if (typeof watchStatisticsCollector !== 'undefined' && watchStatisticsCollector) watchStatisticsCollector.stop(true);
@@ -9529,8 +9631,9 @@
     } else if (item.dataset.page === 'account') {
       mainSurface.classList.add('has-workspace');
       accountPage.classList.remove('is-hidden');
+      accountPage.scrollTop = 0;
       renderAccount();
-      if (accountQR && accountLoginMethod === 'qr' && accountQR.snapshot().state === 'idle') startAccountQR();
+      if (accountQR && accountLoginView(accountData) && accountLoginMethod === 'qr' && (!accountData || accountData.phase !== 'mfa' && accountData.phase !== 'code') && ['idle','cancelled','expired','failed'].indexOf(accountQR.snapshot().state) >= 0) startAccountQR();
       pollAccount();
     } else if (item.dataset.page === 'settings') {
       mainSurface.classList.add('has-workspace');
@@ -9620,6 +9723,7 @@
     markFocus(event.target);
     queueTailCheck();
     var zone = zoneOf(event.target);
+    if (pageMode() === 'account' && event.target.closest('#account-page')) revealAccountFocus(event.target);
     if (zone === 'controls' && event.target.closest('.playback-buttons')) lastPlaybackControl = event.target;
     if (zone === 'sidebar') clearTimeout(controlsTimer);
     else if (isPlaybackPage() && ['controls', 'timeline', 'actions', 'channels'].indexOf(zone) >= 0) revealControls();
@@ -9810,12 +9914,13 @@
     },
     onStatus: function (data) { acceptAccountStatus(data); },
     onChange: function () { renderAccount(); },
-    onComplete: function () { if (pageMode() === 'account') goFocus(document.getElementById('account-logout')); }
+    onComplete: finishAccountEntry
   });
-  document.getElementById('account-method-qr').addEventListener('click', startAccountQR);
-  document.getElementById('account-method-phone').addEventListener('click', function () { accountLoginMethod = 'phone'; cancelAccountQR(true); });
+  document.getElementById('account-method-qr').addEventListener('click', function () { accountLoginRequested = true; startAccountQR(); });
+  document.getElementById('account-method-phone').addEventListener('click', function () { accountLoginRequested = true; accountLoginMethod = 'phone'; cancelAccountQR(true); });
   document.getElementById('account-qr-refresh').addEventListener('click', startAccountQR);
-  document.getElementById('account-qr-cancel').addEventListener('click', function () { cancelAccountQR(true); });
+  document.getElementById('account-qr-cancel').addEventListener('click', function () { if (accountData && accountData.profiles_supported) cancelAccountLogin(); else cancelAccountQR(true); });
+  document.getElementById('account-login-back').addEventListener('click', cancelAccountLogin);
   window.addEventListener('pagehide', function () { if (accountQR && accountQR.snapshot().active) accountQR.cancel(); });
   document.getElementById('account-login').addEventListener('click', accountLogin);
   document.getElementById('account-country-close').addEventListener('click', function () { closeAccountCountryModal(false); });
@@ -9823,7 +9928,7 @@
   document.getElementById('account-cancel').addEventListener('click', cancelAccountVerification);
   document.getElementById('account-change-phone').addEventListener('click', cancelAccountVerification);
   var accountProfiles = window.HongguoAccountProfiles ? window.HongguoAccountProfiles.create({
-    document: document, text: uiText, switchTo: switchSavedAccount, forget: confirmForgetAccount
+    document: document, text: uiText, switchTo: chooseSavedAccount, add: beginAccountAdd, guest: useGuestAccount, forget: confirmForgetAccount
   }) : null;
   document.getElementById('account-logout').addEventListener('click', confirmAccountLogout);
   document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync'); });
@@ -10650,6 +10755,7 @@
     request: function () {
       var controller = new AbortController();
       return { abort: function () { controller.abort(); }, promise: accountRequest('verify', {}, controller.signal).then(function (ok) {
+        if (ok && accountData && accountData.logged_in) finishAccountEntry();
         return { confirmed: ok && accountData && accountData.logged_in, active: ok && accountData && accountData.phase === 'mfa', error: !ok };
       }) };
     },

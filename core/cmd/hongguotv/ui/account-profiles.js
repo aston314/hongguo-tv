@@ -22,6 +22,7 @@
     var panel = doc.getElementById('account-profiles');
     var list = doc.getElementById('account-profile-list');
     var add = doc.getElementById('account-add-profile');
+    var guest = doc.getElementById('account-use-guest');
     var rows = [];
     function make(profile) {
       var row = doc.createElement('div'); row.className = 'account-profile-row';
@@ -36,13 +37,14 @@
       row.appendChild(button); row.appendChild(forget);
       return { uid: profile.uid, row: row, button: button, name: name, phone: phone, forget: forget };
     }
-    function render(data, busy) {
+    function render(data, busy, loginView) {
       var profiles = savedProfiles(data);
       var supported = !!(data && data.profiles_supported === true);
       var logged = !!(data && data.logged_in);
-      panel.classList.toggle('is-hidden', !supported || !logged && profiles.length === 0);
-      add.classList.toggle('is-hidden', !logged);
-      add.disabled = !!busy || !logged;
+      panel.classList.toggle('is-hidden', !supported || !!loginView);
+      add.classList.toggle('is-hidden', false);
+      add.disabled = !!busy;
+      if (guest) { guest.classList.toggle('is-hidden', !logged); guest.disabled = !!busy || !logged; }
       var previousFocus = doc.activeElement;
       var oldRow = rows.filter(function (r) { return r.button === previousFocus || r.forget === previousFocus; })[0];
       var next = [];
@@ -63,7 +65,8 @@
       rows = next;
       return oldRow && rows.indexOf(oldRow) < 0 ? true : false;
     }
-    add.addEventListener('click', function () { if (!add.disabled) options.switchTo(''); });
+    add.addEventListener('click', function () { if (!add.disabled) options.add(); });
+    if (guest) guest.addEventListener('click', function () { if (!guest.disabled) options.guest(); });
     return { render: render };
   }
   var api = { create: create, savedProfiles: savedProfiles };

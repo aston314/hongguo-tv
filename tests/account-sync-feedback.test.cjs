@@ -40,7 +40,7 @@ function fixture(locale = 'zh-CN', desktopShell = false) {
   };
   class Clock extends Date { static now() { return now; } }
   const context = vm.createContext({setActionButton: (button, text) => { if (button) button.textContent = text; },
-    document, Date: Clock, desktopShell,
+    document, Date: Clock, desktopShell, accountPage: document.getElementById('account-page'), accountLoginRequested:null,
     accountData: status(), accountStatusInitialized: true, accountBusy: false,
     accountNotice: '', accountNoticeIsError: false, accountSyncRequestPending: false, accountSyncRequestError: '',
     accountPollBusy: false, accountPollStartedAt: 0, accountRequestGeneration: 0, accountEpoch: 0,
@@ -72,7 +72,7 @@ function fixture(locale = 'zh-CN', desktopShell = false) {
     vm.runInContext(fs.readFileSync(require.resolve(ui + file), 'utf8'), context);
   }
   context.HongguoI18n.setLocale(locale);
-  vm.runInContext(['renderAccountProfile', 'renderAccount', 'accountRequest', 'pollAccount'].map(fn).join('\n'), context);
+  vm.runInContext(['accountSavedCount', 'accountLoginView', 'renderAccountProfile', 'renderAccount', 'accountRequest', 'pollAccount'].map(fn).join('\n'), context);
   vm.runInContext(source.split('\n').find(line => line.includes("document.getElementById('account-sync').addEventListener('click'")), context);
   const timer = source.slice(source.indexOf('  accountPollTimer = setInterval('), source.indexOf('\n  openStartupPage();'));
   vm.runInContext(timer, context);

@@ -20,9 +20,9 @@ function fixture() {
     addEventListener(k,fn) { this.listeners[k] = fn; }
     click() { if (this.listeners.click) this.listeners.click(); }
   }
-  ['account-profiles','account-profile-list','account-add-profile'].forEach(id => nodes[id] = new Node('div'));
+  ['account-profiles','account-profile-list','account-add-profile','account-use-guest'].forEach(id => nodes[id] = new Node('div'));
   const switched = [], forgotten = [];
-  const machine = create({ document: doc, text: (k,f,v) => f.replace('{name}',v && v.name || ''), switchTo: uid => switched.push(uid), forget: uid => forgotten.push(uid) });
+  const machine = create({ document: doc, text: (k,f,v) => f.replace('{name}',v && v.name || ''), switchTo: uid => switched.push(uid), add: () => switched.push('add'), guest: () => switched.push('guest'), forget: uid => forgotten.push(uid) });
   return { doc, nodes, machine, switched, forgotten };
 }
 function status(active, others) { return { profiles_supported: true, logged_in: !!active, profile: active ? { uid: active } : null, profiles: [{ uid: active, active: true }, ...others.map(uid => ({ uid, name: '账户'+uid.slice(-1), phone:'138****0000' }))] }; }
@@ -41,14 +41,17 @@ test('polling preserves profile nodes, busy blocks clicks and actions use saved 
   f.machine.render(status(a,[b,c]),false);
   assert.equal(list.children[0],row); assert.equal(f.doc.activeElement,switchBtn);
   switchBtn.click();forgetBtn.click();f.nodes['account-add-profile'].click();
-  assert.deepEqual(f.switched,[b,'']); assert.deepEqual(f.forgotten,[b]);
+  assert.deepEqual(f.switched,[b,'add']); assert.deepEqual(f.forgotten,[b]);
   f.machine.render(status(a,[b,c]),true);switchBtn.click();forgetBtn.click();f.nodes['account-add-profile'].click();
-  assert.deepEqual(f.switched,[b,'']); assert.deepEqual(f.forgotten,[b]);
+  assert.deepEqual(f.switched,[b,'add']); assert.deepEqual(f.forgotten,[b]);
   assert.equal(f.machine.render(status(b,[a,c]),false),true);
   assert.equal(list.children[0].children[0].attributes.get('data-focus'),'account-switch-'+a);
   f.machine.render(status(null,[a,b]),false);
   assert.equal(f.nodes['account-profiles'].classes.has('is-hidden'),false);
-  assert.equal(f.nodes['account-add-profile'].classes.has('is-hidden'),true);
+  assert.equal(f.nodes['account-add-profile'].classes.has('is-hidden'),false);
+  assert.equal(f.nodes['account-use-guest'].classes.has('is-hidden'),true);
+  f.machine.render(status(null,[a,b]),false,true);
+  assert.equal(f.nodes['account-profiles'].classes.has('is-hidden'),true);
   f.machine.render({profiles_supported:false},false);
   assert.equal(f.nodes['account-profiles'].classes.has('is-hidden'),true);
   assert.equal(list.children.length,0);
