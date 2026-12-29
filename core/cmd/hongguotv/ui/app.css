@@ -1084,7 +1084,6 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .right-actions { top: 50%; transform: translateY(-50%); gap: 12px; }
 .support-page { display: flex; flex-direction: column; align-items: center; padding-top: 28px; }
 .support-heading { width: 100%; max-width: 980px; text-align: center; }
-.support-kicker { display: block; margin-bottom: 10px; color: #f58ca2; font-size: 14px; letter-spacing: .12em; }
 .support-heading h1 { font-size: 34px; }
 .support-heading p { margin: 14px 0 0; color: #b9bac6; font-size: 17px; line-height: 1.75; }
 .support-methods { display: flex; align-items: stretch; width: 100%; max-width: 940px; margin-top: 28px; }

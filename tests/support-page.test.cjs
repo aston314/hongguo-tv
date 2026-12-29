@@ -16,3 +16,8 @@ test('support page exposes both donation cards with the cleaned QR assets', () =
   assert.match(supportPage, /src="\/images\/support-wechat\.png"/);
   assert.match(supportPage, /src="\/images\/support-alipay\.png"/);
 });
+
+test('support heading does not reserve a redundant top thank-you row', () => {
+  assert.doesNotMatch(supportPage, /support-kicker|data-i18n="support.thanks"/);
+  assert.match(supportPage, /id="support-title"/);
+});
