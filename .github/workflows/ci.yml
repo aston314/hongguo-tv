@@ -142,6 +142,9 @@ jobs:
       - name: Verify reservation confirmation and localized rank retry
         timeout-minutes: 2
         run: node tests/reservation-browser.cjs
+      - name: Verify radar and new-list remote recovery at 540p
+        timeout-minutes: 2
+        run: node tests/radar-retry-browser.cjs
       - name: Verify webOS service bootstrap, media routing and staged app
         run: bash scripts/verify_webos.sh
       - name: Build Android native binaries

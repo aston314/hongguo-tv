@@ -683,6 +683,11 @@
     if (!node) return;
     // Keep the retry node stable while it owns focus.
     if (pager.error) {
+      // A failed first request must not leave a contradictory loading
+      // placeholder above its retry. Existing rows survive pagination errors.
+      if (!pager.loaded && pager.container && pager.container.querySelectorAll) {
+        pager.container.querySelectorAll('.list-empty').forEach(function (loading) { loading.remove(); });
+      }
       var text = node.querySelector('span');
       if (!text) { node.innerHTML = ''; text = document.createElement('span'); node.appendChild(text); }
       text.textContent = uiText('content.loadFailed', '加载失败：{error}', { error: String(pager.error) });
@@ -1644,6 +1649,19 @@
   function firstRankTab() { return firstVisible('.rank-tab'); }
   function firstRankView() { return firstVisible('.rank-view-tab'); }
   function firstRadarViewTab() { return firstVisible('.radar-view-tab'); }
+  // Extremely narrow or older WebViews can still overflow a compact table.
+  // Pan in place, preserving the selected row; Left at the start exits normally.
+  function panRadarTable(row, direction) {
+    var table = row && row.closest && row.closest('.radar-table');
+    if (!table) return false;
+    var max = Math.max(0, table.scrollWidth - table.clientWidth);
+    var before = Math.max(0, table.scrollLeft || 0);
+    var step = Math.max(100, Math.floor(table.clientWidth * .6));
+    var next = Math.max(0, Math.min(max, before + (direction === 'right' ? step : -step)));
+    if (Math.abs(next - before) < 1) return false;
+    table.scrollLeft = next;
+    return true;
+  }
   function firstRadarOfficialTab() { return firstVisible('.radar-filter[data-radar-official]'); }
   function firstRadarGrowthMetric() { return firstVisible('.radar-filter[data-radar-metric]'); }
   function firstRadarGrowthType() { return firstVisible('.radar-filter[data-radar-type]'); }
@@ -2035,7 +2053,15 @@
     }
     if (zone === 'listRetry') {
       var pager = current.__pager;
-      if (direction === 'up') { var cards = focusables(pager.selector); return cards[cards.length - 1] || firstContentFocus(); }
+      if (direction === 'up') {
+        var cards = focusables(pager.selector);
+        if (cards.length) return cards[cards.length - 1];
+        if (pager.statusID === 'new-pagination') return firstVisible('.new-filter.is-active') || firstNewFilter() || firstVisible('.new-tab.is-active');
+        if (pager.statusID === 'calendar-pagination') return firstCalendarDay() || firstVisible('.new-tab.is-active');
+        if (pager.statusID === 'new-reservation-pagination') return firstVisible('.new-tab.is-active');
+        var retryParent = firstContentFocus();
+        return retryParent === current ? activeSidebar() : retryParent;
+      }
       if (direction === 'left') return activeSidebar();
       return null;
     }
@@ -2347,21 +2373,20 @@
       return null;
     }
     if (zone === 'rankViews') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : rankView === 'official' ? firstVisible('.rank-tab.is-active') || firstRankTab() : null);
+      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : rankView === 'official' ? firstVisible('.rank-tab.is-active') || firstRankTab() : firstVisible('#radar-refresh'));
       if (direction === 'up') return activeSidebar();
       if (direction === 'down') return rankView === 'radar' ? firstRadarViewTab() : (firstVisible('.rank-subtab.is-active') || firstRankSubtab() || firstRankFilterToggle() || firstRankRow());
       return null;
     }
     if (zone === 'radarViewTabs') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
-      if (direction === 'up') return firstRankView();
+      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : firstVisible('#radar-refresh'));
+      if (direction === 'up') return firstVisible('.rank-view-tab.is-active') || firstRankView();
       if (direction === 'down') return radarView === 'growth' ? firstRadarGrowthMetric() : firstRadarOfficialTab();
       return null;
     }
     if (zone === 'radarRefresh') {
-      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
-      if (direction === 'up') return firstRankView();
-      if (direction === 'down') return firstRadarOfficialTab();
+      if (direction === 'left' || direction === 'down') return firstVisible('.radar-view-tab.is-active') || firstRadarViewTab();
+      if (direction === 'up') return firstVisible('.rank-view-tab.is-active') || firstRankView();
       return null;
     }
     if (zone === 'radarOfficialTabs') {
@@ -2385,13 +2410,19 @@
     if (zone === 'radarOfficialItems') {
       if (direction === 'up') return moveGrid('.radar-official-row', current, direction) || firstRadarOfficialTab();
       if (direction === 'down') return moveGrid('.radar-official-row', current, direction) || current;
-      if (direction === 'left') return firstRadarOfficialTab() || activeSidebar();
+      if (direction === 'right' || direction === 'left') {
+        if (!desktopShell && panRadarTable(current, direction)) return current;
+        if (direction === 'left') return firstRadarOfficialTab() || activeSidebar();
+      }
       return null;
     }
     if (zone === 'radarGrowthItems') {
       if (direction === 'up') return moveGrid('.radar-growth-row', current, direction) || firstRadarGrowthType() || firstRadarGrowthMetric();
       if (direction === 'down') return moveGrid('.radar-growth-row', current, direction) || current;
-      if (direction === 'left') return firstRadarGrowthType() || firstRadarGrowthMetric() || activeSidebar();
+      if (direction === 'right' || direction === 'left') {
+        if (!desktopShell && panRadarTable(current, direction)) return current;
+        if (direction === 'left') return firstRadarGrowthType() || firstRadarGrowthMetric() || activeSidebar();
+      }
       return null;
     }
     if (zone === 'rankFilters') {
@@ -2416,13 +2447,21 @@
     if (zone === 'newTabs') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : firstNewFilter());
       if (direction === 'up') return activeSidebar();
-      if (direction === 'down') return firstNewFilter() || (newMode === 'calendar' ? firstCalendarDay() : newMode === 'reservation' ? firstNewReservationRow() : firstNewCard());
+      if (direction === 'down') return firstNewFilter() || (newMode === 'calendar'
+        ? firstCalendarDay() || firstCalendarRow() || firstVisible('#calendar-pagination .list-retry')
+        : newMode === 'reservation'
+          ? firstNewReservationRow() || firstVisible('#new-reservation-pagination .list-retry')
+          : firstNewCard() || firstVisible('#new-pagination .list-retry'));
       return null;
     }
     if (zone === 'newFilters') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? firstVisible('.new-tab.is-active') : null);
       if (direction === 'up') return firstNewTab();
-      if (direction === 'down') return newMode === 'calendar' ? firstCalendarDay() : newMode === 'reservation' ? firstNewReservationRow() : firstNewCard();
+      if (direction === 'down') return newMode === 'calendar'
+        ? firstCalendarDay() || firstCalendarRow() || firstVisible('#calendar-pagination .list-retry')
+        : newMode === 'reservation'
+          ? firstNewReservationRow() || firstVisible('#new-reservation-pagination .list-retry')
+          : firstNewCard() || firstVisible('#new-pagination .list-retry');
       return null;
     }
     if (zone === 'newItems') {
@@ -2434,7 +2473,7 @@
     if (zone === 'calendarDays') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
       if (direction === 'up') return firstNewTab();
-      if (direction === 'down') return firstCalendarRow();
+      if (direction === 'down') return firstCalendarRow() || firstVisible('#calendar-pagination .list-retry');
       return null;
     }
     if (zone === 'calendarItems') {

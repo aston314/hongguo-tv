@@ -29,9 +29,9 @@ test('TV poster labels have two reserved lines without altering poster sizing or
   assert.match(titleBlock[1], /font-size: 17px;/);
   assert.match(titleBlock[1], /white-space: normal;/);
   assert.match(titleBlock[1], /-webkit-line-clamp: 2;/);
-  // Rank rows are list cards, not the poster grids governed by this test.
+  // Rank rows and radar tables are not the poster grids governed by this test.
   const nonRankRules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]+)\}/g)]
-    .filter(rule => !rule[1].includes('.rank-row'));
+    .filter(rule => !rule[1].includes('.rank-row') && !rule[1].includes('.radar-row'));
   for (const rule of nonRankRules) assert.doesNotMatch(rule[2], /(?:aspect-ratio|grid-template-columns)/);
   assert.doesNotMatch(css, /(?:\.side-item|\.sidebar\s*\{)/);
   assert.match(css, /\.library-progress \{ height: 4px; background: #50515e; \}/);

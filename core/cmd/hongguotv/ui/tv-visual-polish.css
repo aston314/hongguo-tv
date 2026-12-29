@@ -129,6 +129,48 @@ html:not(.desktop-shell) #rank-page .radar-table {
   min-height: 0;
   overflow: auto;
 }
+/* Fit both sets of radar values on a 540p TV. Keep the desktop/wide-TV
+   columns unchanged; fixed metric widths stay readable while title flexes. */
+@media (max-width: 1100px) {
+  html:not(.desktop-shell) #rank-page .radar-table-head,
+  html:not(.desktop-shell) #rank-page .radar-row { min-width: 640px; padding-left: 10px; padding-right: 10px; column-gap: 8px; }
+  html:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head,
+  html:not(.desktop-shell) #rank-page .radar-official-table .radar-row { grid-template-columns: 36px 58px minmax(108px, 1fr) 48px 64px 64px 64px 42px 42px; }
+  html:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head,
+  html:not(.desktop-shell) #rank-page .radar-growth-table .radar-row { grid-template-columns: 36px minmax(120px, 1fr) 48px 64px 68px 75px 68px 84px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(1),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(1),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(1),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(1) { flex: 0 0 36px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(2),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(2) { flex: 0 0 58px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(3),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(3) { flex: 1 1 108px; min-width: 108px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(2),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(2) { flex: 1 1 120px; min-width: 120px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(4),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(4),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(3),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(3) { flex: 0 0 48px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(n+5):nth-child(-n+7),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(n+5):nth-child(-n+7),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(4),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(4) { flex: 0 0 64px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-table-head > :nth-child(n+8),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-official-table .radar-row > :nth-child(n+8) { flex: 0 0 42px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(5),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(5),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(7),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(7) { flex: 0 0 68px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(6),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(6) { flex: 0 0 75px; }
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-table-head > :nth-child(8),
+  html.legacy-grid:not(.desktop-shell) #rank-page .radar-growth-table .radar-row > :nth-child(8) { flex: 0 0 84px; }
+  html.legacy-flex-gap:not(.desktop-shell) #rank-page .radar-table-head,
+  html.legacy-flex-gap:not(.desktop-shell) #rank-page .radar-row { column-gap: 0; }
+  html.legacy-flex-gap:not(.desktop-shell) #rank-page .radar-table-head > :nth-child(n+2),
+  html.legacy-flex-gap:not(.desktop-shell) #rank-page .radar-row > :nth-child(n+2) { margin-left: 8px; }
+}
 @media (max-height: 600px) {
   html:not(.desktop-shell) #rank-page .rank-heading-row { margin-bottom: 12px; }
   html:not(.desktop-shell) #rank-page .radar-heading,
