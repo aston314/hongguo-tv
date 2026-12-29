@@ -50,7 +50,7 @@ public class UpdateRoutesTest {
     }
     @Test public void pairedProbeAcceptsOnlyCompletedSuccessAndCancelsOtherWork() throws Exception {
         UpdateTransport transport = new UpdateTransport("fixture");
-        CountDownLatch started = new CountDownLatch(2), loserEnded = new CountDownLatch(1);
+        CountDownLatch started = new CountDownLatch(2), loserWaiting = new CountDownLatch(1), loserEnded = new CountDownLatch(1);
         AtomicInteger active = new AtomicInteger(), max = new AtomicInteger();
         try {
             List<UpdateTransport.Result<String>> result = transport.batch(Arrays.asList("slow", "good"), () -> {}, 1000, true, attempt -> {
@@ -59,9 +59,10 @@ public class UpdateRoutesTest {
                 try {
                     assertTrue(started.await(1,TimeUnit.SECONDS));
                     if ("slow".equals(attempt.source)) {
-                        try { Thread.sleep(5000); throw new IOException("expected cancellation"); }
+                        try { loserWaiting.countDown(); Thread.sleep(5000); throw new IOException("expected cancellation"); }
                         finally { loserEnded.countDown(); }
                     }
+                    assertTrue(loserWaiting.await(1, TimeUnit.SECONDS));
                     return "verified";
                 } finally { active.decrementAndGet(); }
             });
