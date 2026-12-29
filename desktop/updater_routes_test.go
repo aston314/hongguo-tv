@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,7 +55,7 @@ func TestDesktopSuccessfulRouteMemoryIsSeparateAndPersists(t *testing.T) {
 		t.Fatal(got)
 	}
 	mu.Lock()
-	if len(full) != 2 || full[0] != "gh-proxy.org" || full[1] != "v4.gh-proxy.org" {
+	if len(full) < 4 || len(full) > 5 || full[len(full)-1] != "v4.gh-proxy.org" {
 		t.Fatal(full)
 	}
 	mu.Unlock()
@@ -86,10 +87,10 @@ func TestDesktopSuccessfulRouteMemoryIsSeparateAndPersists(t *testing.T) {
 }
 
 func TestDesktopProbeFailureSkipsHardFailureAndRetriesUnsupportedRange(t *testing.T) {
-	m, _ := updateFixture(t, "windows-amd64")
-	data, _ := json.Marshal(m)
+	m, data := updateFixture(t, "windows-amd64")
 	u := newDesktopUpdater(1, t.TempDir(), t.TempDir(), "windows-amd64")
 	defer u.close()
+	u.target = &m
 	var mu sync.Mutex
 	var requests []string
 	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
@@ -114,9 +115,9 @@ func TestDesktopProbeFailureSkipsHardFailureAndRetriesUnsupportedRange(t *testin
 		}
 		return response(r, 502, nil), nil
 	})
-	u.check()
+	u.download()
 	waitUpdater(t, u)
-	if u.snapshot().State != "available" {
+	if u.snapshot().State != "ready" {
 		t.Fatal(u.snapshot())
 	}
 	mu.Lock()
@@ -125,7 +126,7 @@ func TestDesktopProbeFailureSkipsHardFailureAndRetriesUnsupportedRange(t *testin
 		t.Fatal(requests)
 	}
 	for _, r := range requests {
-		if r == "full:gh-proxy.com" || r == "full:raw.githubusercontent.com" {
+		if r == "full:gh-proxy.com" || r == "full:github.com" {
 			t.Fatal(requests)
 		}
 	}
@@ -237,8 +238,119 @@ func TestDesktopProbeReadsOnlyBoundedPrefixAndJoinsPeers(t *testing.T) {
 		resp.ContentLength = 100 * 1024 * 1024 // proxy ignores Range; must still stop at 32 KiB
 		return resp, nil
 	})
-	chosen, _ := u.preferredProbe(u.ctx, desktopProxies[:2], desktopPublicBase+"test.zip", false)
+	chosen, _ := u.preferredProbe(u.ctx, desktopProxies[:2], desktopPublicBase+"test.zip")
 	if chosen == "" || started.Load() != 2 || closed.Load() != 2 || c[0].Load() > desktopProbeBytes || c[1].Load() > desktopProbeBytes {
 		t.Fatal(chosen, started.Load(), closed.Load(), c[0].Load(), c[1].Load())
+	}
+}
+
+// A body-close barrier ensures the invalid catalog has actually been read
+// before the good candidate answers. Selecting on a JSON prefix would cancel
+// the valid peer; selecting only after validation keeps it alive.
+type signalManifestBody struct {
+	io.ReadCloser
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (b *signalManifestBody) Close() error {
+	b.once.Do(func() { close(b.closed) })
+	return b.ReadCloser.Close()
+}
+
+func TestDesktopManifestRaceRejectsStaleOrMalformedBeforeWinner(t *testing.T) {
+	m, _ := updateFixture(t, "windows-amd64")
+	newest := m
+	newest.Code = m.Code + 1
+	valid, _ := json.Marshal(newest)
+	stale := m
+	stale.Code = m.Code - 1
+	staleBytes, _ := json.Marshal(stale)
+	for name, bad := range map[string][]byte{"stale": staleBytes, "malformed": []byte("{\"schema\":1"), "invalid": []byte("{\"schema\":99}")} {
+		t.Run(name, func(t *testing.T) {
+			u := newDesktopUpdater(1, t.TempDir(), t.TempDir(), "windows-amd64")
+			defer u.close()
+			u.target = &m // known newer catalog must not regress
+			signal := make(chan struct{})
+			var calls atomic.Int64
+			u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				if r.Header.Get("Range") != "" {
+					t.Error("metadata should be checked with a single complete GET")
+				}
+				switch r.URL.Host {
+				case "gh-proxy.com":
+					resp := response(r, 200, bad)
+					resp.Body = &signalManifestBody{ReadCloser: resp.Body, closed: signal}
+					return resp, nil
+				case "v4.gh-proxy.org":
+					select {
+					case <-signal:
+					case <-r.Context().Done():
+						return nil, r.Context().Err()
+					}
+					return response(r, 200, valid), nil
+				default:
+					t.Errorf("unnecessary route %s", r.URL.Host)
+					return response(r, 503, nil), nil
+				}
+			})
+			u.check()
+			waitUpdater(t, u)
+			if status := u.snapshot(); status.LatestCode != newest.Code || calls.Load() != 2 || u.rememberedRoute(true) != "https://v4.gh-proxy.org/" {
+				t.Fatal(status, calls.Load(), u.rememberedRoute(true))
+			}
+		})
+	}
+}
+
+func TestDesktopRouteHistoryExpiresIndependentlyAndRefreshes(t *testing.T) {
+	m, _ := updateFixture(t, "windows-amd64")
+	manifest, _ := json.Marshal(m)
+	dir := t.TempDir()
+	u := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
+	defer u.close()
+	now := time.Now()
+	history := desktopRouteHistory{Manifest: "https://gh-proxy.org/", ManifestAt: now.Add(-25 * time.Hour).UnixMilli(), Package: "https://v4.gh-proxy.org/", PackageAt: now.Add(-time.Hour).UnixMilli()}
+	data, _ := json.Marshal(history)
+	if err := os.WriteFile(u.stateFile+".routes", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if u.rememberedRoute(true) != "" || u.rememberedRoute(false) != history.Package {
+		t.Fatal("independent expiration failed")
+	}
+	var calls atomic.Int64
+	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if r.URL.Host != "gh-proxy.com" && r.URL.Host != "v4.gh-proxy.org" {
+			t.Errorf("expired route was prioritized: %s", r.URL.Host)
+		}
+		return response(r, 200, manifest), nil
+	})
+	u.check()
+	waitUpdater(t, u)
+	if calls.Load() < 1 || calls.Load() > 2 || !u.snapshot().UpdateAvailable || u.rememberedRoute(true) == history.Manifest {
+		t.Fatal(calls.Load(), u.snapshot(), u.rememberedRoute(true))
+	}
+	u.mu.Lock()
+	previous := time.Now().Add(-23 * time.Hour).UnixMilli()
+	route := u.routeHistory.Manifest
+	u.routeHistory.ManifestAt = previous
+	u.mu.Unlock()
+	if u.rememberedRoute(true) != route {
+		t.Fatal("fresh route ignored")
+	}
+	u.rememberRoute(true, route)
+	restored := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
+	defer restored.close()
+	if restored.rememberedRoute(true) != route || restored.rememberedRoute(false) != history.Package {
+		t.Fatal("refreshed routes not persisted")
+	}
+	restored.mu.Lock()
+	at := restored.routeHistory.ManifestAt
+	packageAt := restored.routeHistory.PackageAt
+	restored.mu.Unlock()
+	if at <= previous || packageAt != history.PackageAt {
+		t.Fatal(at, previous, packageAt, history.PackageAt)
 	}
 }

@@ -19,12 +19,15 @@ import (
 
 const desktopProbeBytes = 32 * 1024
 const desktopDirectRoute = "direct"
+const desktopRouteTTL = 24 * time.Hour
 
 // Keep the successful route per resource kind. A direct-route success is
 // recorded as such, but cannot promote GitHub ahead of the configured proxies.
 type desktopRouteHistory struct {
-	Manifest string `json:"manifest"`
-	Package  string `json:"package"`
+	Manifest   string `json:"manifest"`
+	ManifestAt int64  `json:"manifest_at"`
+	Package    string `json:"package"`
+	PackageAt  int64  `json:"package_at"`
 }
 
 type desktopRouteTiming struct {
@@ -69,26 +72,30 @@ func (u *desktopUpdater) rememberedRoute(manifest bool) string {
 	u.loadRouteHistory()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	route, recorded := u.routeHistory.Package, u.routeHistory.PackageAt
 	if manifest {
-		return u.routeHistory.Manifest
+		route, recorded = u.routeHistory.Manifest, u.routeHistory.ManifestAt
 	}
-	return u.routeHistory.Package
+	now := time.Now().UnixMilli()
+	if recorded <= 0 || recorded > now || now-recorded >= desktopRouteTTL.Milliseconds() {
+		return ""
+	}
+	return route
 }
 
 func (u *desktopUpdater) rememberRoute(manifest bool, route string) {
 	u.loadRouteHistory()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	var recorded int64
+	if route != "" {
+		recorded = time.Now().UnixMilli()
+	}
+	// Refresh the timestamp even if the validated winning route is unchanged.
 	if manifest {
-		if u.routeHistory.Manifest == route {
-			return
-		}
-		u.routeHistory.Manifest = route
+		u.routeHistory.Manifest, u.routeHistory.ManifestAt = route, recorded
 	} else {
-		if u.routeHistory.Package == route {
-			return
-		}
-		u.routeHistory.Package = route
+		u.routeHistory.Package, u.routeHistory.PackageAt = route, recorded
 	}
 	data, err := json.Marshal(u.routeHistory)
 	if err != nil {
@@ -144,7 +151,7 @@ const (
 // Probe a bounded prefix, not HEAD. A proxy may ignore Range and return HTTP
 // 200; the body is still closed after at most 32 KiB. HTTP status alone is
 // insufficient. This is only a hint for ordering, never full validation.
-func (u *desktopUpdater) probeRoute(ctx context.Context, route, origin string, manifest bool) desktopProbeState {
+func (u *desktopUpdater) probeRoute(ctx context.Context, route, origin string) desktopProbeState {
 	probe, cancel := context.WithTimeout(ctx, u.routeTiming.firstByte)
 	defer cancel()
 	state := probeFailed
@@ -172,7 +179,7 @@ func (u *desktopUpdater) probeRoute(ctx context.Context, route, origin string, m
 		}
 		return state
 	}
-	if manifest && bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || !manifest && bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
 		return probeCandidate
 	}
 	return state
@@ -183,7 +190,7 @@ func (u *desktopUpdater) probeRoute(ctx context.Context, route, origin string, m
 // before making a full request. A timeout/error/no-body is a failed attempt
 // for this operation; Range unsupported or a peer cancellation permits one
 // deferred regular GET. No failure permanently excludes a configured route.
-func (u *desktopUpdater) preferredProbe(ctx context.Context, routes []string, origin string, manifest bool) (string, []string) {
+func (u *desktopUpdater) preferredProbe(ctx context.Context, routes []string, origin string) (string, []string) {
 	group, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -192,7 +199,7 @@ func (u *desktopUpdater) preferredProbe(ctx context.Context, routes []string, or
 	}
 	results := make(chan result, len(routes))
 	for _, route := range routes {
-		go func(route string) { results <- result{route, u.probeRoute(group, route, origin, manifest)} }(route)
+		go func(route string) { results <- result{route, u.probeRoute(group, route, origin)} }(route)
 	}
 	winner := ""
 	var fallback []string
@@ -323,8 +330,8 @@ func (u *desktopUpdater) updateRouteMessage(manifest, retry, probing bool) {
 	}
 }
 
-func (u *desktopUpdater) withResponse(ctx context.Context, origin string, read func(*http.Response) error) error {
-	manifest := origin == desktopManifestURL
+func (u *desktopUpdater) withZIPResponse(ctx context.Context, origin string, read func(*http.Response) error) error {
+	const manifest = false
 	routes := desktopUpdateRoutes()
 	remembered := u.rememberedRoute(manifest)
 	last := errors.New("no eligible update route")
@@ -337,7 +344,7 @@ func (u *desktopUpdater) withResponse(ctx context.Context, origin string, read f
 		attempted = true
 		last = u.tryRoute(ctx, route, origin, manifest, read)
 		if last == nil && ctx.Err() == nil {
-			// The callback has checked the complete manifest or ZIP, so only
+			// The callback has checked the complete ZIP, so only
 			// now may this route become the remembered winner.
 			u.rememberRoute(manifest, route)
 			return true
@@ -371,7 +378,7 @@ func (u *desktopUpdater) withResponse(ctx context.Context, origin string, read f
 		}
 		pair := routes[i:end]
 		u.updateRouteMessage(manifest, attempted, true)
-		winner, fallback := u.preferredProbe(ctx, pair, origin, manifest)
+		winner, fallback := u.preferredProbe(ctx, pair, origin)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -402,4 +409,124 @@ func (u *desktopUpdater) withResponse(ctx context.Context, origin string, read f
 		return ctx.Err()
 	}
 	return last
+}
+
+// Metadata is small and already bounded. Race complete, independent validated
+// catalogs instead of probing a prefix and requesting the same manifest twice.
+// A malformed, stale or incomplete catalog can never cancel another candidate.
+func (u *desktopUpdater) fetchManifestRoute(ctx context.Context, route string, minExpectedCode int) (desktopManifest, error) {
+	var candidate desktopManifest
+	err := u.tryRoute(ctx, route, desktopManifestURL, true, func(resp *http.Response) error {
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024+1))
+		if err != nil {
+			return err
+		}
+		if len(b) > 1024*1024 {
+			return errors.New("manifest too large")
+		}
+		if err = json.Unmarshal(b, &candidate); err != nil {
+			return err
+		}
+		if err = validateDesktopManifest(candidate); err != nil {
+			return err
+		}
+		if candidate.Code < minExpectedCode {
+			return errors.New("stale update catalog")
+		}
+		return nil
+	})
+	if err != nil {
+		return desktopManifest{}, err
+	}
+	return candidate, nil
+}
+
+func (u *desktopUpdater) fetchManifest(ctx context.Context, minExpectedCode int) (desktopManifest, error) {
+	routes := desktopUpdateRoutes()
+	remembered := u.rememberedRoute(true)
+	attempted := false
+	var last error
+	for i, route := range routes {
+		if route != remembered {
+			continue
+		}
+		if ctx.Err() != nil {
+			return desktopManifest{}, ctx.Err()
+		}
+		u.updateRouteMessage(true, false, false)
+		candidate, err := u.fetchManifestRoute(ctx, route, minExpectedCode)
+		if ctx.Err() != nil {
+			return desktopManifest{}, ctx.Err()
+		}
+		if err == nil {
+			u.rememberRoute(true, route)
+			return candidate, nil
+		}
+		last = err
+		attempted = true
+		u.rememberRoute(true, "")
+		routes = append(routes[:i], routes[i+1:]...)
+		break
+	}
+	for i := 0; i < len(routes); i += 2 {
+		if ctx.Err() != nil {
+			return desktopManifest{}, ctx.Err()
+		}
+		end := i + 2
+		if end > len(routes) {
+			end = len(routes)
+		}
+		pair := routes[i:end]
+		u.updateRouteMessage(true, attempted, false)
+		attempted = true
+		group, cancel := context.WithCancel(ctx)
+		type result struct {
+			route    string
+			manifest desktopManifest
+			err      error
+		}
+		results := make(chan result, len(pair))
+		for _, route := range pair {
+			go func(route string) {
+				candidate, err := u.fetchManifestRoute(group, route, minExpectedCode)
+				results <- result{route, candidate, err}
+			}(route)
+		}
+		var winner *result
+		for range pair {
+			r := <-results
+			if r.err == nil && winner == nil {
+				winner = &r
+				cancel()
+			} else if r.err != nil {
+				last = r.err
+			}
+		}
+		cancel()
+		if ctx.Err() != nil {
+			return desktopManifest{}, ctx.Err()
+		}
+		if winner != nil {
+			u.rememberRoute(true, winner.route)
+			return winner.manifest, nil
+		}
+	}
+	// Every eligible configured proxy has had one complete bounded attempt.
+	// Direct remains last regardless of previous direct success.
+	if ctx.Err() != nil {
+		return desktopManifest{}, ctx.Err()
+	}
+	u.updateRouteMessage(true, attempted, false)
+	candidate, err := u.fetchManifestRoute(ctx, desktopDirectRoute, minExpectedCode)
+	if ctx.Err() != nil {
+		return desktopManifest{}, ctx.Err()
+	}
+	if err == nil {
+		u.rememberRoute(true, desktopDirectRoute)
+		return candidate, nil
+	}
+	if err != nil {
+		last = err
+	}
+	return desktopManifest{}, last
 }

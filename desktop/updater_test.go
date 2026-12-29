@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -307,17 +308,19 @@ func TestDesktopPeriodicCheckAndPersistedNotification(t *testing.T) {
 	dir := t.TempDir()
 	u := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
 	defer u.close()
-	calls := 0
+	var calls atomic.Int64
 	u.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Header.Get("Range") == "" {
-			calls++
+		if r.Header.Get("Range") != "" {
+			t.Error("manifest must not use Range")
 		}
+		calls.Add(1)
 		return response(r, 200, b), nil
 	})
 	u.automatic()
 	waitUpdater(t, u)
-	if calls != 1 || !u.snapshot().UpdateAvailable {
-		t.Fatal(calls, u.snapshot())
+	coldCalls := calls.Load()
+	if coldCalls < 1 || coldCalls > 2 || !u.snapshot().UpdateAvailable {
+		t.Fatal(coldCalls, u.snapshot())
 	}
 	u.markNotified(m.Code)
 	if !u.snapshot().Notified {
@@ -325,16 +328,16 @@ func TestDesktopPeriodicCheckAndPersistedNotification(t *testing.T) {
 	}
 	u.automatic()
 	waitUpdater(t, u)
-	if calls != 1 {
-		t.Fatal("automatic request repeated", calls)
+	if calls.Load() != coldCalls {
+		t.Fatal("automatic request repeated", calls.Load())
 	}
 	u.mu.Lock()
 	u.lastAttempt = time.Now().Add(-desktopCheckInterval)
 	u.mu.Unlock()
 	u.automatic()
 	waitUpdater(t, u)
-	if calls != 2 || !u.snapshot().Notified {
-		t.Fatal(calls, u.snapshot())
+	if calls.Load() != coldCalls+1 || !u.snapshot().Notified {
+		t.Fatal(calls.Load(), u.snapshot())
 	}
 	restored := newDesktopUpdater(1, dir, t.TempDir(), "windows-amd64")
 	defer restored.close()

@@ -187,26 +187,7 @@ func (u *desktopUpdater) checkWithPolicy(automatic bool) {
 		defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
 		ctx, cancel := context.WithTimeout(u.ctx, 90*time.Second)
 		defer cancel()
-		var manifest desktopManifest
-		err := u.withResponse(ctx, desktopManifestURL, func(r *http.Response) error {
-			b, err := io.ReadAll(io.LimitReader(r.Body, 1024*1024+1))
-			if err != nil {
-				return err
-			}
-			if len(b) > 1024*1024 {
-				return errors.New("manifest too large")
-			}
-			if err = json.Unmarshal(b, &manifest); err != nil {
-				return err
-			}
-			if err = validateDesktopManifest(manifest); err != nil {
-				return err
-			}
-			if manifest.Code < minExpectedCode {
-				return errors.New("stale update catalog")
-			}
-			return nil
-		})
+		manifest, err := u.fetchManifest(ctx, minExpectedCode)
 		// A failed refresh must not erase a previously validated update or
 		// cause repeated automatic requests. Manual retries remain available.
 		if err != nil {
@@ -413,7 +394,7 @@ func (u *desktopUpdater) downloadPackage(ctx context.Context, p desktopPackage) 
 			_ = os.Remove(temp)
 		}
 	}()
-	err := u.withResponse(ctx, p.URL, func(resp *http.Response) error {
+	err := u.withZIPResponse(ctx, p.URL, func(resp *http.Response) error {
 		if temp != "" {
 			_ = os.Remove(temp)
 		}
