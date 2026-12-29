@@ -21,3 +21,11 @@ test('support heading does not reserve a redundant top thank-you row', () => {
   assert.doesNotMatch(supportPage, /support-kicker|data-i18n="support.thanks"/);
   assert.match(supportPage, /id="support-title"/);
 });
+
+test('sidebar and diagnostic donation entry use the same coffee SVG with a theme-aware stroke', () => {
+  assert.match(index, /<symbol id="icon-coffee" viewBox="0 0 24 24"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h2a3 3 0 0 1 0 6h-2M3 22h17M8 2v3M13 2v3" fill="none" stroke="currentColor"/);
+  assert.match(index, /data-focus="sidebar-support"[^>]*><svg class="side-icon"><use href="#icon-coffee" xlink:href="#icon-coffee"/);
+  assert.match(index, /class="diagnostic-support-icon"[^>]*><svg><use href="#icon-coffee" xlink:href="#icon-coffee"/);
+  assert.equal((index.match(/href="#icon-coffee" xlink:href="#icon-coffee"/g)||[]).length,3);
+  assert.match(index, /<symbol id="icon-favorite"/);
+});
