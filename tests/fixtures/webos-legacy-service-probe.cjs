@@ -31,6 +31,40 @@ function get(route) {
     }).on('error', reject);
   });
 }
+// Actual updater and transport on the same legacy runtime. Its losing
+// connection intentionally exposes only ClientRequest#abort, as on older Node.
+function checkUpdateRoutes() {
+  var https = require('https'), original = https.get, calls = [], aborted = 0;
+  var EventEmitter = require('events').EventEmitter, PassThrough = require('stream').PassThrough;
+  var version = require(path.join(serviceRoot, 'package.json')).version;
+  var tag = 'webos-v' + version + '-test.27';
+  var value = { schema: 1, platform: 'webos', app_id: 'com.aston314.hongguo.webos', version_name: version,
+    release_tag: tag, release_url: 'https://github.com/aston314/hongguo-tv-releases/releases/tag/' + tag,
+    release_notes: 'fixture', artifact_name: 'hongguo-webos-' + version + '-test.27.ipk', artifact_size: 1,
+    artifact_sha256: new Array(65).join('a') };
+  https.get = function (target, callback) {
+    var request = new EventEmitter();
+    request.abort = function () { aborted++; };
+    calls.push(target.hostname);
+    if (target.hostname === 'v4.gh-proxy.org') process.nextTick(function () {
+      var response = new PassThrough(); response.statusCode = 200; response.headers = {};
+      callback(response); response.end(JSON.stringify(value));
+    });
+    return request;
+  };
+  var updater = require(path.join(serviceRoot, 'updates'))({ currentVersion: version });
+  var first = updater.check();
+  assert.strictEqual(updater.check(), first);
+  return first.then(function (result) {
+    assert.strictEqual(result.version_name, version);
+    assert.deepEqual(calls, ['gh-proxy.com', 'v4.gh-proxy.org']);
+    assert.strictEqual(aborted, 1, 'legacy losing transport abort');
+    return updater.check();
+  }).then(function () {
+    assert.deepEqual(calls, ['gh-proxy.com', 'v4.gh-proxy.org', 'v4.gh-proxy.org']);
+    https.get = original;
+  }, function (error) { https.get = original; throw error; });
+}
 // Allocate a local ephemeral port without touching the developer's running app.
 var reservation = net.createServer();
 reservation.listen(0, '127.0.0.1', function () {
@@ -88,7 +122,7 @@ reservation.listen(0, '127.0.0.1', function () {
       assert.strictEqual(relatedRows[2].vid, '');
       assert.strictEqual(related.parse(seasonFixtures['7710278988953832472'], '7710278988953832472', normalizeRelated).length, 0);
     } catch (error) { failed(error); return; }
-    Promise.all([method('ping'), method('ping')]).then(function (replies) {
+    checkUpdateRoutes().then(function () { return Promise.all([method('ping'), method('ping')]); }).then(function (replies) {
       replies.forEach(function (reply) { assert.strictEqual(reply.returnValue, true); assert.strictEqual(reply.ready, true); });
       return Promise.all(['/api/v1/health', '/api/v1/status', '/api/v1/diagnostics'].map(get));
     }).then(function (responses) {

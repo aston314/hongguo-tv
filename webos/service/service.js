@@ -21,7 +21,7 @@
     var watchStatistics = options.watchStatistics || require('./watch-statistics')({ dataDir: provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR || require('os').tmpdir() });
     var numberInput = options.numberInput || require('./number-input')();
     var phoneSearch = options.phoneSearch || require('./phone-search')({dataDir:provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR});
-    var updates = options.updates || require('./updates')();
+    var updates = options.updates || require('./updates')({ dataDir: provider.dataDirectory ? provider.dataDirectory() : process.env.HONGGUO_WEBOS_DATA_DIR, currentVersion: require('./package.json').version });
     var announcements = options.announcements || require('./announcements')();
     var repair = options.playbackRepair || (provider.setPlaybackRepair ? require('./playback-repair')({dataDir:provider.dataDirectory()}) : {
       start:function(){},close:function(){return Promise.resolve();},status:function(){return {supported:false,enabled:false,checking:false,source:'native',event:'unsupported',change:0};}
@@ -521,7 +521,7 @@
     function stopServer() {
       if (account.close) account.close();
       if (provider.closeCache) provider.closeCache();
-      var repairClosed = Promise.all([repair.close(),profile.close()]);
+      var repairClosed = Promise.all([repair.close(),profile.close(),updates.close ? updates.close() : Promise.resolve()]);
       if (!isListening()) { server = null; return repairClosed; }
       var previous = server;
       server = null;
