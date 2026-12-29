@@ -560,6 +560,7 @@
   "content.episodeList": "話数一覧",
   "discussion.contentLabel": "コメント内容",
   "discussion.placeholder": "何か書いてください…",
+    "discussion.placeholderRemote": "← コメントを書く…",
   "discussion.cancelReply": "返信をキャンセル",
   "confirm.clearTitle": "記録を消去しますか？",
   "ui.phoneInputByMobile": "スマホからも入力できます",

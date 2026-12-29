@@ -437,7 +437,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .player-spinner { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: player-spin .8s linear infinite; }
 .player-status.is-loading .player-spinner { border-color: rgba(255,255,255,.4); border-top-color: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.65), inset 0 0 3px rgba(0,0,0,.5); }
 @keyframes player-spin { to { transform: rotate(360deg); } }
-.discussion-panel { position: absolute; z-index: 25; right: 0; top: 0; bottom: 0; width: 380px; width: clamp(380px, 30vw, 480px); padding: 20px; background: rgba(22,23,30,.98); border-left: 1px solid #454652; display: flex; flex-direction: column; }
+.discussion-panel { position: absolute; z-index: 25; right: 0; top: 0; bottom: 0; width: 380px; width: clamp(380px, 30vw, 480px); padding: 20px 20px 14px; background: rgba(22,23,30,.98); border-left: 1px solid #454652; display: flex; flex-direction: column; }
 .is-discussion-open .hero { width: auto; margin-right: 380px; margin-right: clamp(380px, 30vw, 480px); }
 .is-discussion-open .top-bar { right: 380px; right: clamp(380px, 30vw, 480px); }
 .is-discussion-open .top-status, .is-discussion-open .hero-top-right { display: none; }
@@ -468,6 +468,9 @@ html.android-shell #playback-command-menu { display: none !important; }
 #discussion-send, #player-compose-send { color: #fff; background: #f35d7b; }
 #discussion-target { margin: 0 0 8px; color: #f78ca4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-text-input { width: 100%; resize: none; padding: 12px; border: 1px solid #5c5d6a; border-radius: 9px; background: #191a22; color: #fff; font: inherit; line-height: 1.5; }
+#discussion-message:empty { display: none; }
+#discussion-message:not(:empty) { min-height: 0; margin: 6px 0 0; }
+.app-shell[data-mode="recommend"].is-discussion-open .page-context { display: none; }
 .player-form-message { min-height: 22px; margin: 8px 0 0; color: #eaa1b0; font-size: 14px; line-height: 1.4; }
 #player-compose label { display: block; color: #c6c6d2; margin-bottom: 12px; }
 #player-compose-send { flex: 1 1 auto; }

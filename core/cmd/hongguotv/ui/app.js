@@ -274,6 +274,7 @@
   var playbackDetailReturnToMenu = false;
   var playbackDetailResumeAction = '';
   var discussionOpen = false;
+  var discussionComposeAnchor = null;
   var discussionReturn = null;
   var discussionSession = null;
   var discussionEpoch = 0;
@@ -924,7 +925,11 @@
     discussionReplyTarget = item || null;
     var target = document.getElementById('discussion-target'); target.classList.toggle('is-hidden', !item); target.textContent = item ? uiText('content.replyTo', '回复 {name}', { name: item.author || uiText('content.user', '红果用户') }) : '';
     document.getElementById('discussion-cancel-reply').classList.toggle('is-hidden', !item);
-    if (item) goFocus(document.getElementById('discussion-input'));
+    if (item) {
+      var origin = document.activeElement && document.activeElement.closest('.discussion-reply,.discussion-item');
+      if (origin) discussionComposeAnchor = origin;
+      goFocus(document.getElementById('discussion-input'));
+    }
   }
   function toggleReplies(row, button) {
     var panel = row.querySelector('.discussion-replies'); var item = row.__item;
@@ -966,11 +971,14 @@
   function openDiscussion(button) {
     var session = playbackSnapshot();
     if (!session) { showNotice(uiText('content.commentStarted', '开始播放后可查看本集评论')); return; }
-    closePlayerOptions(false); clearTimeout(controlsTimer); discussionOpen = true; discussionReturn = button; discussionSession = session; ++discussionEpoch;
+    closePlayerOptions(false); clearTimeout(controlsTimer); discussionOpen = true; discussionComposeAnchor = null; discussionReturn = button; discussionSession = session; ++discussionEpoch;
     shell.classList.add('is-discussion-open');
     var panel = document.getElementById('discussion-panel'); panel.classList.remove('is-hidden'); panel.setAttribute('aria-hidden', 'false');
     document.getElementById('discussion-title').textContent = uiText('content.commentCount', '第{episode}集评论 · {count}', { episode: session.episode, count: 0 }).replace(/ · 0$/, '');
-    document.getElementById('discussion-input').value = discussionDrafts[draftKey(session)] || ''; document.getElementById('discussion-message').textContent = ''; selectDiscussionReply(null);
+    var input = document.getElementById('discussion-input');
+    input.setAttribute('data-i18n-placeholder', desktopShell ? 'discussion.placeholder' : 'discussion.placeholderRemote');
+    input.placeholder = desktopShell ? uiText('discussion.placeholder', '说点什么…') : uiText('discussion.placeholderRemote', '← 写评论…');
+    input.value = discussionDrafts[draftKey(session)] || ''; document.getElementById('discussion-message').textContent = ''; selectDiscussionReply(null);
     discussionPager.reset({ series_id: session.series_id, vid: session.vid });
     goFocus(document.getElementById('discussion-close'));
   }
@@ -980,16 +988,21 @@
     ++discussionEpoch; if (discussionRequest) discussionRequest.abort(); discussionRequest = null; discussionBusy = false; discussionSession = null;
     document.getElementById('discussion-input').readOnly = false; document.getElementById('discussion-send').removeAttribute('aria-busy');
     replyPagers.forEach(function (pager) { pager.cancel(); }); replyPagers = [];
-    discussionOpen = false; discussionPager.cancel(); shell.classList.remove('is-discussion-open');
+    discussionOpen = false; discussionComposeAnchor = null; discussionPager.cancel(); shell.classList.remove('is-discussion-open');
     document.getElementById('discussion-panel').classList.add('is-hidden'); document.getElementById('discussion-panel').setAttribute('aria-hidden', 'true');
     if (restore !== false) { goFocus(discussionReturn || document.getElementById('hero-feed-focus')); scheduleControlsHide(); }
     discussionReturn = null;
   }
+  function newDiscussionInput(anchor) {
+    discussionComposeAnchor = anchor || null;
+    selectDiscussionReply(null);
+    return document.getElementById('discussion-input');
+  }
   function moveDiscussion(current, direction) {
     var input = document.getElementById('discussion-input'); var close = document.getElementById('discussion-close');
     var rows = focusables('.discussion-item,.discussion-reply');
-    if (current.id === 'discussion-close') return direction === 'down' ? rows[0] || firstVisible('#discussion-pagination .list-retry') || input : null;
-    if (current === input) return direction === 'up' ? rows[rows.length - 1] || close : direction === 'down' ? document.getElementById('discussion-send') : null;
+    if (current.id === 'discussion-close') return direction === 'down' ? rows[0] || firstVisible('#discussion-pagination .list-retry') || input : direction === 'left' || direction === 'up' ? newDiscussionInput(null) : null;
+    if (current === input) return direction === 'up' ? rows.indexOf(discussionComposeAnchor) >= 0 ? discussionComposeAnchor : rows[0] || close : direction === 'down' ? document.getElementById('discussion-send') : null;
     if (current.closest('.discussion-compose-actions')) {
       var composeActions = focusables('.discussion-compose-actions .discussion-action');
       return direction === 'up' ? input : direction === 'left' || direction === 'right' ? composeActions[composeActions.indexOf(current) + (direction === 'right' ? 1 : -1)] || null : null;
@@ -999,10 +1012,12 @@
     var row = current.closest('.discussion-reply') || root;
     if (!row) return input;
     if (direction === 'left' || direction === 'right') {
-      if (current === row) return direction === 'right' && root ? root.querySelector('.discussion-like') : close;
+      // Comments are an unbounded paginated list. Left enters the always
+      // visible new-comment composer without needing to reach its final page.
+      if (current === row) return direction === 'left' ? newDiscussionInput(row) : root ? root.querySelector('.discussion-like') : null;
       var actions = focusables('.discussion-like,.discussion-actions .discussion-action').filter(function (node) { return node.closest('.discussion-item') === root; });
       actions.sort(function (a, b) { return a.classList.contains('discussion-like') ? -1 : b.classList.contains('discussion-like') ? 1 : 0; });
-      return actions[actions.indexOf(current) + (direction === 'right' ? 1 : -1)] || (direction === 'left' ? row : null);
+      return actions[actions.indexOf(current) + (direction === 'right' ? 1 : -1)] || (direction === 'left' ? row : newDiscussionInput(row));
     }
     if (direction === 'up' && current !== row) return row;
     var index = rows.indexOf(row); var next = rows[index + (direction === 'down' ? 1 : -1)];
@@ -1014,14 +1029,14 @@
     if (direction === 'up') return close;
     if (pager.error) return firstVisible('#' + pager.statusID + ' .list-retry') || input;
     if (pager.hasMore()) { loadDiscussionTail(pager, row, current); return null; }
-    return input;
+    return newDiscussionInput(row);
   }
   function loadDiscussionTail(pager, row, anchor) {
     var epoch = discussionEpoch; var generation = pager.generation;
     pager.load().then(function () {
       if (epoch !== discussionEpoch || generation !== pager.generation || document.activeElement !== anchor) return;
       if (pager.error) { goFocus(firstVisible('#' + pager.statusID + ' .list-retry')); return; }
-      var rows = focusables('.discussion-item,.discussion-reply'); goFocus(rows[rows.indexOf(row) + 1] || document.getElementById('discussion-input'));
+      var rows = focusables('.discussion-item,.discussion-reply'); goFocus(rows[rows.indexOf(row) + 1] || newDiscussionInput(row));
     });
   }
   function normalizeDanmakuRegion(value) {

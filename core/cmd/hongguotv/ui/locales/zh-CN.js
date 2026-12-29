@@ -563,6 +563,7 @@
     'content.episodeList': '集数列表',
     'discussion.contentLabel': '评论内容',
     'discussion.placeholder': '说点什么…',
+    'discussion.placeholderRemote': '← 写评论…',
     'discussion.cancelReply': '取消回复',
     'confirm.clearTitle': '清空记录？',
     'ui.phoneInputByMobile': '也可用手机输入',

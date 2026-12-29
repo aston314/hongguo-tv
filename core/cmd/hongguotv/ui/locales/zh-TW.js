@@ -560,6 +560,7 @@
   "content.episodeList": "集數列表",
   "discussion.contentLabel": "評論內容",
   "discussion.placeholder": "說點什麼…",
+    "discussion.placeholderRemote": "← 寫評論…",
   "discussion.cancelReply": "取消回覆",
   "confirm.clearTitle": "清空記錄？",
   "ui.phoneInputByMobile": "也可用手機輸入",
