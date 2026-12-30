@@ -23,10 +23,24 @@ public class CoreService extends Service {
     private volatile Process process;
     private Thread logThread;
     private static volatile CoreEndpoint endpoint;
+    private static volatile NativeRangeOwnerPipe rangeOwnerPipe;
     private static volatile String startupError;
     private static volatile boolean startRequested;
 
     static CoreEndpoint endpoint() { return endpoint; }
+    static boolean publishRangeOwner(CoreEndpoint expected, NativeRangeOwner owner) {
+        NativeRangeOwnerPipe pipe = rangeOwnerPipe;
+        return expected != null && expected == endpoint && pipe != null && pipe.publish(expected.instanceId, owner);
+    }
+    static void revokeRangeOwner(NativeRangeOwner owner) {
+        NativeRangeOwnerPipe pipe = rangeOwnerPipe;
+        if (owner != null && owner.endpoint == endpoint && pipe != null) pipe.revoke(owner);
+    }
+    private static void closeRangeOwnerPipe() {
+        NativeRangeOwnerPipe old = rangeOwnerPipe;
+        rangeOwnerPipe = null;
+        if (old != null) old.close();
+    }
     static String startupError() { return startRequested ? null : startupError; }
 
     static void prepareStart() { startupError = null; startRequested = true; }
@@ -35,6 +49,7 @@ public class CoreService extends Service {
     public void onCreate() {
         super.onCreate();
         endpoint = null;
+        closeRangeOwnerPipe();
         startupError = null;
         createChannel();
     }
@@ -62,6 +77,7 @@ public class CoreService extends Service {
     @Override
     public synchronized void onDestroy() {
         endpoint = null;
+        closeRangeOwnerPipe();
         if (process != null) {
             process.destroy();
             process = null;
@@ -87,6 +103,7 @@ public class CoreService extends Service {
             }
         }
         endpoint = null;
+        closeRangeOwnerPipe();
         startupError = null;
         try {
             File binary = new File(getApplicationInfo().nativeLibraryDir, "libhongguotv.so");
@@ -99,6 +116,8 @@ public class CoreService extends Service {
             ProcessBuilder builder = new ProcessBuilder(binary.getAbsolutePath(), "-port", "0",
                     "-instance-id", instanceId, "-parent-pid", String.valueOf(android.os.Process.myPid()))
                     .redirectErrorStream(true);
+            boolean nativeOwner = "webview_media3".equals(BuildConfig.PLAYER_ENGINE);
+            if (nativeOwner) builder.command().add("-native-range-owner-pipe");
             // Android may expose /data/local/tmp as os.TempDir to the native
             // process.  Point the embedded MiniReel cache at the app-private
             // cache directory so CENC-cleared MP4 files are writable and can
@@ -109,6 +128,7 @@ public class CoreService extends Service {
             // User records must survive Android reclaiming the media cache.
             environment.put("HONGGUO_TV_DATA_DIR", new File(getFilesDir(), "hongguo-tv").getAbsolutePath());
             process = builder.start();
+            if (nativeOwner) rangeOwnerPipe = new NativeRangeOwnerPipe(instanceId, process.getOutputStream());
             consumeLogs(process, instanceId);
         } catch (Exception error) {
             startupError = "本机服务启动失败，请重试";
@@ -133,6 +153,7 @@ public class CoreService extends Service {
                 synchronized (CoreService.this) {
                     if (process == running) {
                         endpoint = null;
+                        closeRangeOwnerPipe();
                         startupError = "本机服务已停止，请重试";
                     }
                 }

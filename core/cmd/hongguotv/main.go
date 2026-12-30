@@ -12,7 +12,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +60,11 @@ func main() {
 	instanceID := flag.String("instance-id", "", "Android child process identity")
 	parentPID := flag.Int("parent-pid", 0, "exit when the host process ends")
 	dataDir := flag.String("data-dir", defaultLibraryDir(), "persistent local library directory")
+	nativeRangeOwner := flag.Bool("native-range-owner-pipe", false, "enable Android private parent pipe")
 	flag.Parse()
+	if runtime.GOOS == "android" && *nativeRangeOwner && *parentPID > 0 && *instanceID != "" {
+		go nativeRangeOwners.readControlPipe(os.Stdin)
+	}
 
 	root, err := fs.Sub(uiFiles, "ui")
 	if err != nil {

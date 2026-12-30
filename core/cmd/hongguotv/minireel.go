@@ -334,6 +334,9 @@ func handleMiniReelMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	if job.Range != nil {
+		owned, done := withNativeRangeOwner(r, token)
+		defer done()
+		r = owned
 		serveMiniReelRangeMedia(w, r, job.Range)
 		return
 	}
