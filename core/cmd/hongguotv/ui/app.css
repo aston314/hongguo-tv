@@ -972,7 +972,8 @@ html.android-shell .action-button-label { position: relative; top: -1px; }
 .system-announcement-actions { margin-top: .2rem; }
 .danmaku-size-preview { display: flex; align-items: center; min-height: 88px; padding: 8px 16px; margin: 1rem 0 1.2rem; border: 1px solid #30303a; border-radius: .6rem; background: #101015; overflow: hidden; }
 .danmaku-size-preview .danmaku-line { position: static; left: auto; animation: none; }
-.danmaku-size-actions button { white-space: nowrap; }
+.danmaku-size-actions button, .danmaku-opacity-actions button { white-space: nowrap; }
+.danmaku-opacity-actions button { flex: 0 1 17%; min-width: 62px; }
 .account-card h2, .settings-card h2 { font-size: 1.45rem; margin: 0 0 1.3rem; }
 .account-card label { display: block; margin: 1rem 0 .6rem; color: #bbbcc8; }
 .account-phone-row { display: flex; align-items: stretch; gap: 10px; }

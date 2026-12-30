@@ -78,6 +78,7 @@
     portraitBackground: '.portrait-background-action',
     danmakuRegion: '.danmaku-region-action',
     danmakuSize: '.danmaku-size-action',
+    danmakuOpacity: '.danmaku-opacity-action',
     episodePrefetch: '.episode-prefetch-action',
     playbackRoute: '.playback-route-action',
     hevcHardware: '.hevc-hardware-action',
@@ -598,7 +599,7 @@
   });
   var applicationInBackground = false;
   var idlePrefetchBlockedUntil = 0;
-  var playbackPreferences = { speed: 1, volume: 100, quality: '', danmaku: false, danmaku_region: 'current', danmaku_size: 100, prefetch_mode: 'full', portrait_background: 'black' };
+  var playbackPreferences = { speed: 1, volume: 100, quality: '', danmaku: false, danmaku_region: 'current', danmaku_size: 100, danmaku_opacity: 100, prefetch_mode: 'full', portrait_background: 'black' };
   var episodePrefetchSettings = null;
   var recommendationDirectionSettings = null;
   var portraitBackdrop = null;
@@ -1053,6 +1054,15 @@
   function normalizeDanmakuSize(value) {
     return [100, 125, 150, 175, 200].indexOf(value) >= 0 ? value : 100;
   }
+  function normalizeDanmakuOpacity(value) {
+    return typeof value === 'number' && value >= 10 && value <= 100 && value % 10 === 0 ? value : 100;
+  }
+  function applyDanmakuOpacity() {
+    var layer = document.getElementById('danmaku-layer');
+    if (!layer || !layer.style) return;
+    var opacity = String(normalizeDanmakuOpacity(playbackPreferences.danmaku_opacity) / 100);
+    if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
+  }
   function danmakuFontSize() {
     return 22 * normalizeDanmakuSize(playbackPreferences.danmaku_size) / 100;
   }
@@ -1504,6 +1514,7 @@
     if (element.classList.contains('portrait-background-action')) return 'portraitBackground';
     if (element.classList.contains('danmaku-region-action')) return 'danmakuRegion';
     if (element.classList.contains('danmaku-size-action')) return 'danmakuSize';
+    if (element.classList.contains('danmaku-opacity-action')) return 'danmakuOpacity';
     if (element.classList.contains('episode-prefetch-action')) return 'episodePrefetch';
     if (element.classList.contains('playback-route-action')) return 'playbackRoute';
     if (element.classList.contains('hevc-hardware-action')) return 'hevcHardware';
@@ -2301,12 +2312,18 @@
     if (zone === 'danmakuSize') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
       if (direction === 'up') return moveGrid('.danmaku-size-action', current, direction) || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || activeSidebar();
-      if (direction === 'down') return moveGrid('.danmaku-size-action', current, direction) || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action');
+      if (direction === 'down') return moveGrid('.danmaku-size-action', current, direction) || firstVisible('.danmaku-opacity-action[aria-pressed="true"]') || firstVisible('.danmaku-opacity-action') || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action');
+      return null;
+    }
+    if (zone === 'danmakuOpacity') {
+      if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
+      if (direction === 'up') return moveGrid('.danmaku-opacity-action', current, direction) || firstVisible('.danmaku-size-action[aria-pressed="true"]') || firstVisible('.danmaku-size-action') || activeSidebar();
+      if (direction === 'down') return moveGrid('.danmaku-opacity-action', current, direction) || firstVisible('.episode-prefetch-action[aria-pressed="true"]') || firstVisible('.episode-prefetch-action') || selectedStandardPlayback() || firstVisible('.app-update-action');
       return null;
     }
     if (zone === 'episodePrefetch') {
       if (direction === 'left' || direction === 'right') return moveWithinZone(zone, current, direction) || (direction === 'left' ? activeSidebar() : null);
-      if (direction === 'up') return firstVisible('.danmaku-size-action[aria-pressed="true"]') || firstVisible('.danmaku-size-action') || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || firstVisible('.portrait-background-action[aria-pressed="true"]') || firstVisible('.portrait-background-action') || firstVisible('.webos-audio-action') || firstVisible('.auto-cinema-action') || firstVisible('.recommendation-direction-action[aria-pressed="true"]') || firstVisible('.recommendation-direction-action') || firstVisible('.locale-action[aria-pressed="true"]') || firstVisible('.locale-action') || selectedSidebarDisplay() || activeSidebar();
+      if (direction === 'up') return firstVisible('.danmaku-opacity-action[aria-pressed="true"]') || firstVisible('.danmaku-opacity-action') || firstVisible('.danmaku-size-action[aria-pressed="true"]') || firstVisible('.danmaku-size-action') || firstVisible('.danmaku-region-action[aria-pressed="true"]') || firstVisible('.danmaku-region-action') || firstVisible('.portrait-background-action[aria-pressed="true"]') || firstVisible('.portrait-background-action') || firstVisible('.webos-audio-action') || firstVisible('.auto-cinema-action') || firstVisible('.recommendation-direction-action[aria-pressed="true"]') || firstVisible('.recommendation-direction-action') || firstVisible('.locale-action[aria-pressed="true"]') || firstVisible('.locale-action') || selectedSidebarDisplay() || activeSidebar();
       if (direction === 'down') return selectedStandardPlayback() || firstVisible('.playback-mode-action[aria-pressed="true"]') || firstVisible('.playback-mode-action') || firstVisible('.windows-playback-action[aria-pressed="true"]') || firstVisible('.windows-playback-action') || firstVisible('.desktop-mini-titlebar-action') || firstVisible('.app-update-action');
       return null;
     }
@@ -3369,6 +3386,7 @@
       playbackPreferences.portrait_background = saved.portrait_background === 'blur' ? 'blur' : 'black';
       playbackPreferences.danmaku_region = normalizeDanmakuRegion(saved.danmaku_region);
       playbackPreferences.danmaku_size = normalizeDanmakuSize(saved.danmaku_size);
+      if (typeof normalizeDanmakuOpacity === 'function') playbackPreferences.danmaku_opacity = normalizeDanmakuOpacity(saved.danmaku_opacity);
       danmakuEnabled = saved.danmaku === true; playbackPreferences.danmaku = danmakuEnabled;
     } catch (error) { /* Invalid preferences fall back to normal playback. */ }
     var fullPrefetchSupported = typeof HongguoEpisodePrefetchSettings !== 'undefined' && HongguoEpisodePrefetchSettings &&
@@ -3389,6 +3407,7 @@
     video.volume = playbackPreferences.volume / 100;
     setPlaybackMuted(playbackPreferences.volume === 0);
     if (typeof applyDanmakuRegion === 'function') applyDanmakuRegion();
+    if (typeof applyDanmakuOpacity === 'function') applyDanmakuOpacity();
     updateDanmakuButton();
     updatePlaybackControls();
   }
@@ -11428,6 +11447,46 @@
     if (window.HongguoI18n && typeof window.HongguoI18n.onChange === 'function') window.HongguoI18n.onChange(render);
     render();
   }
+  function initDanmakuOpacitySettings() {
+    var preview = document.getElementById('danmaku-opacity-preview');
+    if (!preview) return;
+    function render() {
+      var value = normalizeDanmakuOpacity(playbackPreferences.danmaku_opacity);
+      document.querySelectorAll('.danmaku-opacity-action').forEach(function (button) {
+        var selected = Number(button.getAttribute('data-opacity')) === value;
+        button.classList.toggle('account-primary', selected);
+        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      });
+      var line = HongguoDanmakuContent.createLine(document, {
+        text: uiText('settings.danmakuSizeSample', '太精彩了 [笑哭]'), likes: 128
+      }, HongguoEngagement.countText);
+      line.style.opacity = String(value / 100);
+      line.style.fontSize = danmakuFontSize() + 'px';
+      preview.innerHTML = '';
+      preview.appendChild(line);
+      document.getElementById('danmaku-opacity-state').textContent = uiText('settings.danmakuOpacityCurrent', '当前不透明度：{value}%', { value: value });
+    }
+    document.querySelectorAll('.danmaku-opacity-action').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var previous = normalizeDanmakuOpacity(playbackPreferences.danmaku_opacity);
+        var next = normalizeDanmakuOpacity(Number(button.getAttribute('data-opacity')));
+        if (next === previous) return;
+        playbackPreferences.danmaku_opacity = next;
+        if (!savePlaybackPreferences()) {
+          playbackPreferences.danmaku_opacity = previous;
+          document.getElementById('danmaku-opacity-state').textContent = uiText('settings.saveFailed', '设置未能保存，请重试。');
+          return;
+        }
+        // Set opacity on the composite layer, not individual moving lines.
+        // Text, outline, emoji and likes remain one visual unit; no lane resets.
+        applyDanmakuOpacity();
+        render();
+      });
+    });
+    if (window.HongguoI18n && typeof window.HongguoI18n.onChange === 'function') window.HongguoI18n.onChange(render);
+    applyDanmakuOpacity();
+    render();
+  }
   function initEpisodePrefetchSettings() {
     episodePrefetchSettings = HongguoEpisodePrefetchSettings.create({
       platform: episodePrefetchPlatform(),
@@ -11523,6 +11582,7 @@
   initPortraitBackground();
   initDanmakuRegionSettings();
   initDanmakuSizeSettings();
+  initDanmakuOpacitySettings();
   loadStatus();
   libraryReady = loadLibrary();
   pollAccount();
