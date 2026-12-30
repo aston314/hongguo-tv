@@ -144,6 +144,15 @@ public final class Media3AvsyncExperimentActivity extends Activity {
             if (!row.optString("error_kind").isEmpty()) { complete("player_error", row.optString("error_kind")); return; }
             if (controls && !pauseDone && pos >= seconds * .25) {
                 pauseDone = true; recordAction("pause_3s", pos); bridge.pause();
+                handler.postDelayed(() -> {
+                    if (finished) return;
+                    try {
+                        ExoPlayer active = (ExoPlayer) playerField.get(bridge);
+                        samples.put(new JSONObject().put("elapsed_ms", SystemClock.elapsedRealtime() - startMs)
+                                .put("cycle", cycleIndex).put("action", "pause_readback")
+                                .put("actual_pause", active == null ? JSONObject.NULL : !active.getPlayWhenReady()));
+                    } catch (Exception ignored) {}
+                }, 1000);
                 handler.postDelayed(() -> { if (!finished) { bridge.resume(); handler.postDelayed(this::sample, 1000); } }, 3000);
                 return;
             }

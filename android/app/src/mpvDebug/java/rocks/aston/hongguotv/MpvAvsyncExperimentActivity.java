@@ -52,7 +52,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         codec = "avc".equals(getIntent().getStringExtra("codec")) ? "avc" : "hevc";
         try { speed = Double.parseDouble(getIntent().getStringExtra("speed") == null ? "1.0" : getIntent().getStringExtra("speed")); }
         catch (NumberFormatException e) { finish(); return; }
-        if (!Double.isFinite(speed) || speed < 0.5 || speed > 2.0) { finish(); return; }
+        if (Double.isNaN(speed) || Double.isInfinite(speed) || speed < 0.5 || speed > 2.0) { finish(); return; }
         new File(getFilesDir(), "mpv-avsync.json").delete();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -154,6 +154,15 @@ public final class MpvAvsyncExperimentActivity extends Activity {
                 pauseDone = true;
                 recordAction("pause_3s", pos);
                 bridge.pause();
+                handler.postDelayed(() -> {
+                    if (finished) return;
+                    try {
+                        MPVLib active = (MPVLib) playerField.get(bridge);
+                        samples.put(new JSONObject().put("elapsed_ms", SystemClock.elapsedRealtime() - startMs)
+                                .put("cycle", cycleIndex).put("action", "pause_readback")
+                                .put("actual_pause", active == null ? JSONObject.NULL : active.getPropertyBoolean("pause")));
+                    } catch (Exception ignored) {}
+                }, 1000);
                 handler.postDelayed(() -> {
                     if (finished) return;
                     bridge.resume();
