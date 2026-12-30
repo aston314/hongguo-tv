@@ -498,6 +498,24 @@
           </div>
           <p id="danmaku-size-state" role="status" aria-live="polite"></p>
         </div>
+        <div class="settings-card app-update-card" id="danmaku-opacity-settings" data-settings-group="danmaku">
+          <h2 data-i18n="settings.danmakuOpacity">弹幕不透明度</h2>
+          <p data-i18n="settings.danmakuOpacityDescription">降低不透明度以减少对画面的遮挡。100% 保持原样。</p>
+          <div class="danmaku-size-preview" id="danmaku-opacity-preview" role="img" data-i18n-aria-label="settings.danmakuOpacityPreview" aria-label="弹幕不透明度预览"></div>
+          <div class="app-update-actions danmaku-opacity-actions">
+            <button class="danmaku-opacity-action account-action" data-opacity="100" data-focus="danmaku-opacity-100" aria-pressed="true">100%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="90" data-focus="danmaku-opacity-90" aria-pressed="false">90%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="80" data-focus="danmaku-opacity-80" aria-pressed="false">80%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="70" data-focus="danmaku-opacity-70" aria-pressed="false">70%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="60" data-focus="danmaku-opacity-60" aria-pressed="false">60%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="50" data-focus="danmaku-opacity-50" aria-pressed="false">50%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="40" data-focus="danmaku-opacity-40" aria-pressed="false">40%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="30" data-focus="danmaku-opacity-30" aria-pressed="false">30%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="20" data-focus="danmaku-opacity-20" aria-pressed="false">20%</button>
+            <button class="danmaku-opacity-action account-action" data-opacity="10" data-focus="danmaku-opacity-10" aria-pressed="false">10%</button>
+          </div>
+          <p id="danmaku-opacity-state" role="status" aria-live="polite"></p>
+        </div>
         <div class="settings-card app-update-card is-hidden" id="episode-prefetch-settings" data-settings-group="playback">
           <h2 data-i18n="settings.episodePrefetch">下一集预取方式</h2>
           <p data-i18n="settings.episodePrefetchDescription">选择切集前的准备方式。边播边下占用较少；整集预下载切集更快，但会增加网络、存储和处理器占用。</p>
