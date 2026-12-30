@@ -92,7 +92,7 @@ def main():
     pa.add_argument("--engine", choices=["mpv", "media3"], required=True)
     pa.add_argument("--mode", choices=["mpv_auto","mpv_hard","mpv_software"], default="mpv_auto")
     pa.add_argument("--speed", choices=["1.0","1.5","2.0"], default="1.0")
-    pa.add_argument("--correction", choices=["baseline","decoder_vo","adaptive_speed"], default="baseline")
+    pa.add_argument("--correction", choices=["baseline","decoder_vo","adaptive_speed","speed_cycle"], default="baseline")
     pa.add_argument("--cycles", type=int, default=1)
     pa.add_argument("--controls", action="store_true")
     pa.add_argument("--fixture", type=Path, required=True)
@@ -222,7 +222,7 @@ def main():
         mixer=adb("shell","dumpsys","media.audio_flinger",check=False).decode(errors="replace")
         relevant=[line for line in mixer.splitlines() if pkg in line or any(re.search(r"\byes\s+"+re.escape(n)+r"\b",line) for n in pid)]
         (a.out/"audio-active-track.txt").write_text("\n".join(relevant)+"\n")
-        deadline=time.monotonic()+seconds*a.cycles/max(1.0 if a.correction == "adaptive_speed" else float(a.speed), 0.5)+150
+        deadline=time.monotonic()+seconds*a.cycles/max(1.0 if a.correction in ("adaptive_speed","speed_cycle") else float(a.speed), 0.5)+150
         report=None
         while time.monotonic()<deadline:
             if not verify_activity():

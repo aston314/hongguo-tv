@@ -29,7 +29,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
     private int seconds, cycles, cycleIndex = 1;
     private boolean controls, pauseDone, seekDone;
     private String mode, codec, correction;
-    private boolean correctionApplied;
+    private boolean correctionApplied, normalSpeedDone, restoreSpeedDone;
     private int overloadWindows;
     private double activeSpeed, lastPosition = -1, lastDrops = -1;
     private boolean hardOverrideApplied;
@@ -57,7 +57,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         catch (NumberFormatException e) { finish(); return; }
         if (Double.isNaN(speed) || Double.isInfinite(speed) || speed < 0.5 || speed > 2.0) { finish(); return; }
         correction = getIntent().getStringExtra("correction");
-        if (!"decoder_vo".equals(correction) && !"adaptive_speed".equals(correction)) correction = "baseline";
+        if (!"decoder_vo".equals(correction) && !"adaptive_speed".equals(correction) && !"speed_cycle".equals(correction)) correction = "baseline";
         if (!"baseline".equals(correction) && (!"mpv_software".equals(mode) || cycles != 1 || controls || speed != 2.0)) { finish(); return; }
         activeSpeed = speed;
         new File(getFilesDir(), "mpv-avsync.json").delete();
@@ -166,6 +166,11 @@ public final class MpvAvsyncExperimentActivity extends Activity {
             Log.i(TAG, row.toString());
             double pos = row.optDouble("time-pos", -1);
             if ("adaptive_speed".equals(correction)) observeOverload(row, pos);
+            if ("speed_cycle".equals(correction) && !normalSpeedDone && pos >= seconds * .25) {
+                normalSpeedDone = true; bridge.setSpeed(1.0); recordAction("speed_normal", pos);
+            } else if ("speed_cycle".equals(correction) && normalSpeedDone && !restoreSpeedDone && pos >= seconds * .65) {
+                restoreSpeedDone = true; bridge.setSpeed(2.0); recordAction("speed_restore", pos);
+            }
             if (row.has("error_kind")) { complete("player_error", row.optString("error_kind")); return; }
             if (controls && !pauseDone && pos >= seconds * .25) {
                 pauseDone = true;

@@ -8,18 +8,18 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/codex/mpv-avsync-fix-probe-212'
+    if: github.ref == 'refs/heads/codex/mpv-avsync-candidate-212'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Verify only intended Media3 clock candidate changes
+      - name: Verify only intended clock and frame-drop candidate changes
         run: |
           git fetch --depth=1 origin refs/tags/v0.2.212:refs/tags/v0.2.212
           actual=$(git diff --name-only v0.2.212 HEAD -- android/app/src/main android/app/src/mpv android/app/src/standard android/mpv-jni scripts/prepare_mpv.py)
-          expected=$(printf '%s\n' android/app/src/main/java/rocks/aston/hongguotv/PlaybackClock.java android/app/src/main/java/rocks/aston/hongguotv/PlayerBridge.java)
+          expected=$(printf '%s\n' android/app/src/main/java/rocks/aston/hongguotv/PlaybackClock.java android/app/src/main/java/rocks/aston/hongguotv/PlayerBridge.java android/app/src/mpv/java/rocks/aston/hongguotv/MpvPlayerBridge.java android/app/src/mpv/java/rocks/aston/hongguotv/MpvSoftwareSpeedFrameDropPolicy.java)
           test "$actual" = "$expected"
       - uses: actions/setup-java@v5
         with:
@@ -40,6 +40,7 @@ jobs:
           python3 scripts/prepare_mpv.py
           gradle --no-daemon --max-workers=1 -p android testStandardDebugUnitTest --tests rocks.aston.hongguotv.PlaybackClockTest
           gradle --no-daemon --max-workers=1 -p android assembleStandardDebug
+          gradle --no-daemon --max-workers=1 -p android testMpvDebugUnitTest --tests rocks.aston.hongguotv.MpvSoftwareSpeedFrameDropPolicyTest
           gradle --no-daemon --max-workers=1 -p android assembleMpvDebug
       - name: Verify isolated APK IDs, activities, signatures and exact production library hashes
         run: |
