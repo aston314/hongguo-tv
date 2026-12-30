@@ -75,6 +75,7 @@ def summary(report):
                                       video_drop_counter_resets=counter_growth(good, "dropped_frames")[1])})
             record["coverage"] = len(good) >= 3 and record.get("media_span_s", 0)>=.5*report["seconds"]
         result["cycle_results"].append(record)
+    result["correction"] = report.get("correction", "baseline")
     result["actions"] = [r for r in report["samples"] if "action" in r or "debug_transition" in r]
     result["controls_exercised"] = (not report["controls"] or
         ({"pause_3s","seek_forward_5s"}.issubset({r.get("action") for r in result["actions"]})
@@ -91,6 +92,7 @@ def main():
     pa.add_argument("--engine", choices=["mpv", "media3"], required=True)
     pa.add_argument("--mode", choices=["mpv_auto","mpv_hard","mpv_software"], default="mpv_auto")
     pa.add_argument("--speed", choices=["1.0","1.5","2.0"], default="1.0")
+    pa.add_argument("--correction", choices=["baseline","decoder_vo","adaptive_speed"], default="baseline")
     pa.add_argument("--cycles", type=int, default=1)
     pa.add_argument("--controls", action="store_true")
     pa.add_argument("--fixture", type=Path, required=True)
@@ -203,7 +205,7 @@ def main():
         args=["shell","am","start","-W","-n",pkg+"/rocks.aston.hongguotv."+activity,
               "--ei","seconds",str(seconds),"--ei","cycles",str(a.cycles),
               "--ei","width",str(track["width"]),"--ei","height",str(track["height"]),
-              "--es","speed",a.speed,"--es","codec",codec,"--es","mode",a.mode,
+              "--es","speed",a.speed,"--es","codec",codec,"--es","mode",a.mode,"--es","correction",a.correction,
               "--ez","controls",str(a.controls).lower()]
         launch=adb(*args).decode(errors="replace")
         started=True
@@ -220,7 +222,7 @@ def main():
         mixer=adb("shell","dumpsys","media.audio_flinger",check=False).decode(errors="replace")
         relevant=[line for line in mixer.splitlines() if pkg in line or any(re.search(r"\byes\s+"+re.escape(n)+r"\b",line) for n in pid)]
         (a.out/"audio-active-track.txt").write_text("\n".join(relevant)+"\n")
-        deadline=time.monotonic()+seconds*a.cycles/float(a.speed)+150
+        deadline=time.monotonic()+seconds*a.cycles/max(1.0 if a.correction == "adaptive_speed" else float(a.speed), 0.5)+150
         report=None
         while time.monotonic()<deadline:
             if not verify_activity():

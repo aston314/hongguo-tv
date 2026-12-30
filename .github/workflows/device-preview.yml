@@ -8,17 +8,19 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/codex/mpv-avsync-device-212'
+    if: github.ref == 'refs/heads/codex/mpv-avsync-fix-probe-212'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Verify production player's source has not been modified
+      - name: Verify only intended Media3 clock candidate changes
         run: |
           git fetch --depth=1 origin refs/tags/v0.2.212:refs/tags/v0.2.212
-          git diff --exit-code v0.2.212 HEAD -- android/app/src/main android/app/src/mpv android/app/src/standard android/mpv-jni scripts/prepare_mpv.py
+          actual=$(git diff --name-only v0.2.212 HEAD -- android/app/src/main android/app/src/mpv android/app/src/standard android/mpv-jni scripts/prepare_mpv.py)
+          expected=$(printf '%s\n' android/app/src/main/java/rocks/aston/hongguotv/PlaybackClock.java android/app/src/main/java/rocks/aston/hongguotv/PlayerBridge.java)
+          test "$actual" = "$expected"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -36,6 +38,7 @@ jobs:
       - name: Prepare exact LGPL libmpv/JNI and build only experiment debug variants
         run: |
           python3 scripts/prepare_mpv.py
+          gradle --no-daemon --max-workers=1 -p android testStandardDebugUnitTest --tests rocks.aston.hongguotv.PlaybackClockTest
           gradle --no-daemon --max-workers=1 -p android assembleStandardDebug
           gradle --no-daemon --max-workers=1 -p android assembleMpvDebug
       - name: Verify isolated APK IDs, activities, signatures and exact production library hashes

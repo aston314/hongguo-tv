@@ -28,7 +28,10 @@ public final class MpvAvsyncExperimentActivity extends Activity {
     private long startMs;
     private int seconds, cycles, cycleIndex = 1;
     private boolean controls, pauseDone, seekDone;
-    private String mode, codec;
+    private String mode, codec, correction;
+    private boolean correctionApplied;
+    private int overloadWindows;
+    private double activeSpeed, lastPosition = -1, lastDrops = -1;
     private boolean hardOverrideApplied;
     private double speed;
     private boolean finished;
@@ -53,6 +56,10 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         try { speed = Double.parseDouble(getIntent().getStringExtra("speed") == null ? "1.0" : getIntent().getStringExtra("speed")); }
         catch (NumberFormatException e) { finish(); return; }
         if (Double.isNaN(speed) || Double.isInfinite(speed) || speed < 0.5 || speed > 2.0) { finish(); return; }
+        correction = getIntent().getStringExtra("correction");
+        if (!"decoder_vo".equals(correction) && !"adaptive_speed".equals(correction)) correction = "baseline";
+        if (!"baseline".equals(correction) && (!"mpv_software".equals(mode) || cycles != 1 || controls || speed != 2.0)) { finish(); return; }
+        activeSpeed = speed;
         new File(getFilesDir(), "mpv-avsync.json").delete();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -91,7 +98,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
     private String clipId() { return "avsync-experiment-" + cycleIndex; }
     private void openClip() throws Exception {
         String source = SOURCE + (cycleIndex % 2 == 1 ? "000000000000000000000001" : "000000000000000000000002") + ".mp4";
-        hardOverrideApplied = false;
+        hardOverrideApplied = false; correctionApplied = false; overloadWindows = 0; lastPosition = lastDrops = -1; activeSpeed = speed;
         JSONObject request = new JSONObject().put("source", source).put("diagnostic_id", clipId())
                 .put("speed", speed).put("start_position", 0).put("paused", false);
         bridge.begin(clipId());
@@ -132,6 +139,15 @@ public final class MpvAvsyncExperimentActivity extends Activity {
                     handler.postDelayed(this::sample, 5000);
                     return;
                 }
+                if ("decoder_vo".equals(correction) && !correctionApplied && diag.optBoolean("output_ready")) {
+                    correctionApplied = true;
+                    p.setPropertyString("framedrop", "decoder+vo");
+                    bridge.seekTo(0);
+                    samples.put(new JSONObject().put("elapsed_ms", now - startMs).put("cycle", cycleIndex)
+                            .put("debug_transition", "framedrop_decoder_vo").put("actual_framedrop", p.getPropertyString("framedrop")));
+                    handler.postDelayed(this::sample, 5000);
+                    return;
+                }
                 row.put("hard_override_applied", hardOverrideApplied);
                 // Synchronous production JNI calls stay on the main thread.
                 for (String name : new String[]{"avsync", "audio-pts", "time-pos", "total-avsync-change",
@@ -149,6 +165,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
             samples.put(row);
             Log.i(TAG, row.toString());
             double pos = row.optDouble("time-pos", -1);
+            if ("adaptive_speed".equals(correction)) observeOverload(row, pos);
             if (row.has("error_kind")) { complete("player_error", row.optString("error_kind")); return; }
             if (controls && !pauseDone && pos >= seconds * .25) {
                 pauseDone = true;
@@ -191,13 +208,37 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         } catch (Exception e) { complete("sample_failed", e.toString()); }
     }
 
+    private void observeOverload(JSONObject row, double pos) throws Exception {
+        double drops = row.optDouble("frame-drop-count", -1);
+        double drift = Math.abs(row.optDouble("avsync", Double.NaN));
+        double fps = row.optDouble("container-fps", 30);
+        boolean stable = row.optBoolean("output_ready") && "no".equals(row.optString("hwdec-current"))
+                && row.has("audio-pts") && !row.optBoolean("pause") && !row.optBoolean("paused-for-cache")
+                && !row.optBoolean("core-idle") && !row.optBoolean("seeking") && !row.optBoolean("eof-reached");
+        boolean window = stable && lastPosition >= 0 && pos > lastPosition && drops >= lastDrops && lastDrops >= 0
+                && Math.abs(row.optDouble("speed", -1) - activeSpeed) < 0.01;
+        boolean overload = window && drift >= 0.2 && drops - lastDrops > 0.25 * fps * (pos - lastPosition);
+        overloadWindows = overload ? overloadWindows + 1 : 0;
+        lastPosition = stable ? pos : -1;
+        lastDrops = stable ? drops : -1;
+        if (overloadWindows >= 2 && activeSpeed > 1.0) {
+            double previous = activeSpeed;
+            activeSpeed = activeSpeed > 1.5 ? 1.5 : 1.0;
+            bridge.setSpeed(activeSpeed);
+            samples.put(new JSONObject().put("elapsed_ms", SystemClock.elapsedRealtime() - startMs).put("cycle", cycleIndex)
+                    .put("action", "reduce_speed").put("time-pos", pos).put("previous_speed", previous).put("new_speed", activeSpeed));
+            overloadWindows = 0;
+            lastPosition = lastDrops = -1;
+        }
+    }
+
     private void complete(String status, String error) {
         if (finished) return;
         finished = true;
         handler.removeCallbacksAndMessages(null);
         try {
             JSONObject report = new JSONObject().put("status", status).put("error", error)
-                    .put("seconds", seconds).put("speed", speed).put("mode", mode).put("codec_requested", codec).put("engine", "mpv").put("cycles", cycles).put("controls", controls)
+                    .put("seconds", seconds).put("correction", correction).put("speed", speed).put("mode", mode).put("codec_requested", codec).put("engine", "mpv").put("cycles", cycles).put("controls", controls)
                     .put("android_api", android.os.Build.VERSION.SDK_INT)
                     .put("device", android.os.Build.MODEL).put("samples", samples);
             File output = new File(getFilesDir(), "mpv-avsync.json");
