@@ -63,6 +63,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         MPVLib player;
         boolean outputReady, wantsPlay, terminal, completedEof, pendingSeek, inPlaceReplacement, pauseAfterFirstFrame;
         boolean softwareFallback;
+        boolean softwareSpeedFrameDrop, softwareSpeedFrameDropRejected;
         boolean experimentalHardwareReplace;
         // Per-source state: the shared libmpv client must not carry this ratio
         // or its detection budget across manual/automatic episode changes.
@@ -272,6 +273,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         event(target, "buffering", null);
         try {
             target.player.setPropertyString("android-surface-size", frame.width() + "x" + frame.height());
+            target.player.setPropertyString("framedrop", MpvSoftwareSpeedFrameDropPolicy.option(false));
             target.player.setPropertyString("hwdec", activeHwdec(target));
             target.player.setPropertyString("video-aspect-override", "no");
             target.player.setPropertyString("force-window", "yes");
@@ -330,6 +332,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             android.graphics.Rect frame = surface.getHolder().getSurfaceFrame();
             surfaceSize(target, frame.width(), frame.height());
             active.setPropertyString("android-surface-size", frame.width() + "x" + frame.height());
+            active.setPropertyString("framedrop", MpvSoftwareSpeedFrameDropPolicy.option(false));
             active.setPropertyString("hwdec", activeHwdec(target));
             active.setPropertyString("video-aspect-override", "no");
             target.pendingSeek = target.position > 0;
@@ -630,6 +633,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         if (!target.outputReady) {
             target.outputReady = true;
             target.outputReadyAt = SystemClock.uptimeMillis();
+            updateSoftwareSpeedFrameDrop(target, property(player, "hwdec-current"));
             if(target.experimentalHardwareReplace)android.util.Log.i("HongguoTV-MPV","Hardware in-place output ready ms="+(target.outputReadyAt-target.loadRequestedAt));
             handler.removeCallbacks(target.timeout);
             JSONObject detail = new JSONObject();
@@ -757,9 +761,28 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         event(target, "buffering", detail);
         requestStop(target.id, target.source, payload, true, reason);
     }
+    private void updateSoftwareSpeedFrameDrop(Session target, String actualDecoder) {
+        if (target.player == null || !target.outputReady) return;
+        // At ordinary speeds and with hardware decode, retain the pinned libmpv
+        // default. A reused client is reset to the default before every loadfile.
+        Double actualSpeed = speed > 1.0 && "no".equals(actualDecoder)
+            ? target.player.getPropertyDouble("speed") : null;
+        boolean enabled = MpvSoftwareSpeedFrameDropPolicy.enabled(target.outputReady, actualDecoder, actualSpeed);
+        if (enabled == target.softwareSpeedFrameDrop || (enabled && target.softwareSpeedFrameDropRejected)) return;
+        try {
+            target.player.setPropertyString("framedrop", MpvSoftwareSpeedFrameDropPolicy.option(enabled));
+            target.softwareSpeedFrameDrop = enabled;
+        } catch (RuntimeException rejected) {
+            // Do not turn a rejected optional acceleration setting into a player error.
+            target.softwareSpeedFrameDropRejected = enabled;
+            android.util.Log.w("HongguoTV-MPV", "Software speed frame-drop option rejected", rejected);
+        }
+    }
     private void checkDecodeStall(Session target) {
         long now = SystemClock.uptimeMillis();
-        boolean hardware = isHardwareDecoder(target.player);
+        String actualDecoder = property(target.player, "hwdec-current");
+        updateSoftwareSpeedFrameDrop(target, actualDecoder);
+        boolean hardware = actualDecoder.trim().toLowerCase(java.util.Locale.ROOT).startsWith("mediacodec");
         boolean eligible = MpvDecodeStallPolicy.shouldSample(target.outputReady, background,
             !target.wantsPlay, target.terminal, target.mode == MpvDecodeMode.AUTOMATIC,
             hardware && !target.softwareFallback, speed > 1.0);
@@ -1048,7 +1071,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     }); }
     @JavascriptInterface public void setSpeed(double value) {
         if (!finite(value) || value <= 0 || value > 4) return;
-        handler.post(() -> { speed = value; Session s = session; if (s != null) guarded(s, () -> { if (s.player != null) s.player.setPropertyDouble("speed", value); }); });
+        handler.post(() -> { speed = value; Session s = session; if (s != null) guarded(s, () -> { if (s.player != null) { s.player.setPropertyDouble("speed", value); if (s.outputReady) updateSoftwareSpeedFrameDrop(s, property(s.player, "hwdec-current")); } }); });
     }
     @JavascriptInterface public void setVolume(double value, boolean silent) {
         if (!finite(value)) return;
