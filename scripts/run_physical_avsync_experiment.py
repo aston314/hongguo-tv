@@ -9,6 +9,24 @@ import statistics
 import subprocess
 import sys
 import time
+import uuid
+
+
+def counter_growth(rows, name):
+    values = [row[name] for row in rows if isinstance(row.get(name), (int, float))]
+    if not values:
+        return None, 0
+    total = 0
+    resets = 0
+    for previous, current in zip(values, values[1:]):
+        if current >= previous:
+            total += current - previous
+        else:
+            # Seek/reinitialization resets a per-decoder counter. Preserve at
+            # least all observed growth; unobserved intra-sample drops remain unknown.
+            total += current
+            resets += 1
+    return total, resets
 
 
 def summary(report):
@@ -21,7 +39,7 @@ def summary(report):
                     and r.get("vo-configured") and not r.get("pause") and not r.get("paused-for-cache")
                     and not r.get("core-idle") and not r.get("seeking") and not r.get("mute")
                     and r.get("current-ao") in ("audiotrack", "opensles") and r.get("current-vo") == "gpu"
-                    and "time-pos" in r and "avsync" in r]
+                    and "time-pos" in r and "audio-pts" in r and "avsync" in r]
             record = {"cycle": i, "samples": len(good), "actual_hwdec": sorted({r.get("hwdec-current", "unavailable") for r in good}),
                       "video_codecs": sorted({r.get("video-codec", "unavailable") for r in good}),
                       "audio_output": sorted({r.get("current-ao", "unavailable") for r in good}),
@@ -34,8 +52,10 @@ def summary(report):
                                "first_three_median_avsync_ms": statistics.median(differences[:3]),
                                "last_three_median_avsync_ms": statistics.median(differences[-3:]),
                                "max_abs_avsync_ms": max(map(abs, differences)), "over_200ms": sum(abs(x)>200 for x in differences),
-                               "video_render_drops": end.get("frame-drop-count", 0) - start.get("frame-drop-count", 0),
-                               "decoder_drops": end.get("decoder-frame-drop-count", 0) - start.get("decoder-frame-drop-count", 0)})
+                               **dict(video_render_drops=counter_growth(rows, "frame-drop-count")[0],
+                                      render_drop_counter_resets=counter_growth(rows, "frame-drop-count")[1],
+                                      decoder_drops=counter_growth(rows, "decoder-frame-drop-count")[0],
+                                      decoder_drop_counter_resets=counter_growth(rows, "decoder-frame-drop-count")[1])})
             if report["mode"] == "mpv_hard":
                 record["forced_hardware_confirmed"] = len(good) > 0 and all(r.get("hwdec-current", "").startswith("mediacodec") for r in good)
             record["coverage"] = len(good) >= 3 and record.get("media_span_s", 0) >= .5*report["seconds"]
@@ -49,8 +69,10 @@ def summary(report):
             if len(good) >= 3:
                 first, last = good[0], good[-1]
                 record.update({"media_span_s": last["time-pos"]-first["time-pos"],
-                               "rendered_frames": last.get("rendered_frames", 0)-first.get("rendered_frames", 0),
-                               "video_dropped_frames": last.get("dropped_frames", 0)-first.get("dropped_frames", 0)})
+                               **dict(rendered_frames=counter_growth(good, "rendered_frames")[0],
+                                      render_counter_resets=counter_growth(good, "rendered_frames")[1],
+                                      video_dropped_frames=counter_growth(good, "dropped_frames")[0],
+                                      video_drop_counter_resets=counter_growth(good, "dropped_frames")[1])})
             record["coverage"] = len(good) >= 3 and record.get("media_span_s", 0)>=.5*report["seconds"]
         result["cycle_results"].append(record)
     result["actions"] = [r for r in report["samples"] if "action" in r or "debug_transition" in r]
@@ -74,6 +96,7 @@ def main():
     pa.add_argument("--fixture", type=Path, required=True)
     pa.add_argument("--fixture-metadata", type=Path, required=True)
     pa.add_argument("--out", type=Path, required=True)
+    pa.add_argument("--on-device-origin", action="store_true", help="Old TCP ADB: standalone vendor lighttpd only on 127.0.0.1, own temp files")
     a = pa.parse_args()
     if a.serial != a.confirm_target or not a.serial:
         raise SystemExit("Explicit matching target confirmation is required")
@@ -113,23 +136,68 @@ def main():
     (a.out/"fixture.json").write_text(json.dumps(metadata,indent=2))
     (a.out/"device.json").write_text(json.dumps({"sdk":sdk,"abis":abis,"engine":a.engine},indent=2))
     log=(a.out/"http.log").open("w")
-    origin=subprocess.Popen([sys.executable,str(Path(__file__).with_name("mpv_avsync_fixture.py")),
-                             "serve",str(a.fixture)],stdout=log,stderr=log)
+    origin=None
+    remote=None
+    remote_pid=None
     reversed_=False
     started=False
     try:
-        import urllib.request
-        url="http://127.0.0.1:18763/minireel-proxy/media/000000000000000000000001.mp4"
-        for _ in range(30):
-            if origin.poll() is not None:
-                raise RuntimeError("Synthetic origin failed")
-            try:
-                with urllib.request.urlopen(urllib.request.Request(url,headers={"Range":"bytes=0-31"}), timeout=1) as response:
-                    if response.status==206 and len(response.read())==32: break
-            except OSError: pass
-            time.sleep(.25)
-        else: raise RuntimeError("Synthetic origin not ready")
-        adb("reverse","tcp:18763","tcp:18763"); reversed_=True
+        if a.on_device_origin:
+            # Legacy Realtek TCP ADB cannot reverse. Never alter its existing lighttpd
+            # service: start a new isolated instance with a random test docroot,
+            # restricted to 127.0.0.1 and dropping privileges to shell.
+            listeners=adb("shell","netstat","-tnl").decode(errors="replace")
+            if re.search(r":18763\s",listeners):
+                raise RuntimeError("Device loopback port occupied, do not override")
+            remote="/data/local/tmp/hg-avsync-"+uuid.uuid4().hex[:16]
+            path=remote+"/www/minireel-proxy/media/000000000000000000000001.mp4"
+            second=path.replace("000001.mp4","000002.mp4")
+            adb("shell",f"test ! -e {remote} && mkdir -p {remote}/www/minireel-proxy/media")
+            adb("push",str(a.fixture),path,timeout=60)
+            adb("shell",f"ln {path} {second}")
+            remote_hash=adb("shell",f"/sbin/busybox sha256sum {path}").decode().strip().split()[0]
+            if remote_hash!=digest: raise RuntimeError("Device fixture SHA256 mismatch")
+            cfg=a.out/"fixture.conf"
+            cfg.write_text(
+                f'server.document-root = "{remote}/www"\n'
+                'server.bind = "127.0.0.1"\nserver.port = 18763\n'
+                f'server.pid-file = "{remote}/fixture.pid"\nserver.errorlog = "{remote}/error.log"\n'
+                'server.range-requests = "enable"\nmimetype.assign = ( ".mp4" => "video/mp4" )\n'
+                'server.username = "shell"\nserver.groupname = "shell"\n')
+            adb("push",str(cfg),remote+"/fixture.conf")
+            check=adb("shell",f"chown -R 2000:2000 {remote}; chmod 750 {remote}; /system/bin/lighttpd -t -f {remote}/fixture.conf -m /system/lib/web-plugins").decode(errors="replace")
+            if "Syntax OK" not in check: raise RuntimeError("Device loopback config rejected: "+check)
+            adb("shell",f"/system/bin/lighttpd -f {remote}/fixture.conf -m /system/lib/web-plugins")
+            time.sleep(.5)
+            remote_pid=adb("shell","cat",remote+"/fixture.pid",check=False).decode().strip()
+            if not remote_pid.isdigit(): raise RuntimeError("No isolated loopback service PID")
+            cmdline=adb("exec-out","cat",f"/proc/{remote_pid}/cmdline",check=False)
+            if (remote+"/fixture.conf").encode() not in cmdline: raise RuntimeError("Foreign PID; refuse")
+            listeners=adb("shell","netstat","-tnl").decode(errors="replace")
+            lines=[line for line in listeners.splitlines() if re.search(r":18763\s",line)]
+            if not lines or any("127.0.0.1:18763" not in line for line in lines):
+                raise RuntimeError("Fixture origin not loopback-only")
+            request="GET /minireel-proxy/media/000000000000000000000001.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-31\r\nConnection: close\r\n\r\n"
+            escaped=request.replace("\r","\\r").replace("\n","\\n")
+            response=adb("shell",f"printf '{escaped}' | /system/xbin/nc -w 3 127.0.0.1 18763",check=False)
+            if b"206 Partial Content" not in response or b"Content-Length: 32" not in response:
+                raise RuntimeError("Device Range probe failed")
+            (a.out/"origin.txt").write_text(f"device loopback; pid={remote_pid}; exact media SHA verified; 206 partial content\n")
+        else:
+            origin=subprocess.Popen([sys.executable,str(Path(__file__).with_name("mpv_avsync_fixture.py")),
+                                     "serve",str(a.fixture)],stdout=log,stderr=log)
+            import urllib.request
+            url="http://127.0.0.1:18763/minireel-proxy/media/000000000000000000000001.mp4"
+            for _ in range(30):
+                if origin.poll() is not None:
+                    raise RuntimeError("Synthetic origin failed")
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url,headers={"Range":"bytes=0-31"}), timeout=1) as response:
+                        if response.status==206 and len(response.read())==32: break
+                except OSError: pass
+                time.sleep(.25)
+            else: raise RuntimeError("Synthetic origin not ready")
+            adb("reverse","tcp:18763","tcp:18763"); reversed_=True
         adb("shell","am","force-stop",pkg)
         adb("shell","run-as",pkg,"rm","-f","files/mpv-avsync.json")
         args=["shell","am","start","-W","-n",pkg+"/rocks.aston.hongguotv."+activity,
@@ -176,8 +244,29 @@ def main():
             adb("shell","am","force-stop",pkg,check=False)
         if reversed_:
             adb("reverse","--remove","tcp:18763",check=False)
-        origin.terminate()
-        origin.wait(timeout=10)
+        if origin is not None:
+            origin.terminate()
+            origin.wait(timeout=10)
+        if remote is not None:
+            try:
+                # No PID-file visible during a startup failure: only clean our unique temp directory.
+                if remote_pid is None:
+                    remote_pid=adb("shell","cat",remote+"/fixture.pid",check=False).decode().strip()
+                if remote_pid and remote_pid.isdigit():
+                    cmdline=adb("exec-out","cat",f"/proc/{remote_pid}/cmdline",check=False)
+                    if (remote+"/fixture.conf").encode() not in cmdline:
+                        raise RuntimeError("Refuse to kill unknown process "+remote_pid)
+                    adb("shell","kill",remote_pid,check=False)
+                    for _ in range(20):
+                        live=adb("exec-out","cat",f"/proc/{remote_pid}/cmdline",check=False)
+                        if (remote+"/fixture.conf").encode() not in live: break
+                        time.sleep(.1)
+                    else: raise RuntimeError("Isolated lighttpd still running")
+                adb("shell","rm","-rf",remote)
+                (a.out/"origin-cleaned.txt").write_text("Removed only experiment origin and temporary files.\n")
+            except Exception as error:
+                print("ORIGIN CLEANUP ERROR",str(error),file=sys.stderr)
+                raise
         log.close()
 
 
