@@ -84,7 +84,7 @@ final class PlayerBridge implements NativePlayerAdapter {
             if(!target.live&&target.clock.observe(position,SystemClock.elapsedRealtime(),player.isPlaying()&&!background))fail(target,"clock",0);
             else{
                 updateDiagnostic(target,diagnosticFields.optString("state","playing"));
-                web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.progress("+JSONObject.quote(target.id)+","+position+","+Math.max(0,duration)+")",null);
+                web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.progress("+JSONObject.quote(target.id)+","+position+","+Math.max(0,duration)+","+Math.max(0,player.getBufferedPosition())+")",null);
             }
         }handler.postDelayed(this,500);
     }};

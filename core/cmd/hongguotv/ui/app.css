@@ -327,6 +327,7 @@ html.android-shell #playback-command-menu { display: none !important; }
 .progress-track.control-button { min-width: 70px; height: 44px; padding: 20px 0; background: transparent; border-radius: 8px; }
 .progress-track.control-button::before { position: absolute; top: 20px; right: 0; bottom: 20px; left: 0; border-radius: 4px; background: rgba(255,255,255,.35); content: ''; }
 .progress-track.control-button { position: relative; }
+.progress-track.control-button #control-buffered { position: absolute; top: 20px; height: 4px; left: 0; width: 0; border-radius: 4px; background: rgba(255,255,255,.70); pointer-events: none; }
 .progress-track.control-button span { position: relative; height: 4px; }
 .progress-track.control-button span::after { position: absolute; top: 50%; right: 0; width: 10px; height: 10px; border-radius: 50%; background: #fff; transform: translate(50%, -50%); content: ''; transition: width .12s, height .12s, box-shadow .12s; }
 .progress-track.control-button.is-focused, .progress-track.control-button:focus:not(.pointer-focus-muted) { box-shadow: none; background: transparent; }
