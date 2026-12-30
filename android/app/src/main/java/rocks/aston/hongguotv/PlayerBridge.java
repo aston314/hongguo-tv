@@ -74,7 +74,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         if (previous != null) CoreService.revokeRangeOwner(previous);
     }
     private String activateRangeOwner(Session target, String uri) {
-        if (target.live || background || !target.wantsPlay || !"webview_media3".equals(BuildConfig.PLAYER_ENGINE)) return null;
+        if (target.live || target.position > 0 || background || !target.wantsPlay || !"webview_media3".equals(BuildConfig.PLAYER_ENGINE)) return null;
         NativeRangeOwner owner = NativeRangeOwner.create(CoreService.endpoint(), uri);
         if (owner == null || !CoreService.publishRangeOwner(owner.endpoint, owner)) return null;
         rangeOwner = owner;
