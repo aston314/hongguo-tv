@@ -23,6 +23,7 @@ function fixture(options={}){
     window:{HongguoNativePlaybackAdapter:adapter},activePlayback:p,
     media3EpisodeQueue:null,accountEpoch:2,feedGeneration:1,continuationGeneration:0,
     feedIndex:0,playbackRequest:null,playbackQuality:'',playbackQualities:[],qualityPrevious:null,
+    playbackPreferences:{quality:options.preferredQuality||""},uiText:(key,defaultText,params)=>[key,params],showNotice:notice=>calls.push(["notice",notice]),
     seasonSwitchRequest:null,applicationInBackground:false,portraitBackdrop:null,
     applicationHidden:()=>false,isPlaybackPage:()=>true,
     fetch:async(url,settings)=>{calls.push(['HEAD',url,settings]);return head?head.promise:{ok:options.evicted!==true}},
@@ -81,6 +82,14 @@ test('four native episode handoffs reuse exactly the existing prefetch, save eac
   ]);
   assert.equal(f.calls.filter(x=>x==='reset-danmaku').length,4);
   historyGate.resolve(true);
+});
+
+test('queued fallback discloses actual quality and retains the saved preference',async()=>{
+  const f=fixture({preferredQuality:'1080P'});f.c.episodePrefetch.maybe(f.info());await tick();await tick();
+  f.appends[0].callbacks.transition({position:59,duration:60});
+  assert.equal(f.c.playbackQuality,'720P');
+  assert.equal(f.c.playbackPreferences.quality,'1080P');
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(x=>Array.isArray(x)&&x[0]==='notice'))),['notice',['content.qualityMissing',{quality:'1080P',fallback:'720P'}]]);
 });
 
 test('manual next only uses the current successor and preserves unfinished viewing history',async()=>{

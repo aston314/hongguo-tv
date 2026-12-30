@@ -369,8 +369,16 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             option(active, "keepaspect", "yes"); option(active, "panscan", "0");
             option(active, "video-align-x", "0"); option(active, "video-align-y", "0");
             ActivityManager manager = (ActivityManager) web.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            long totalMem = 0;
+            if (manager != null) {
+                try {
+                    ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+                    manager.getMemoryInfo(memory);
+                    totalMem = memory.totalMem;
+                } catch (RuntimeException ignored) { /* conservative scaler for unknown memory */ }
+            }
             enhancedScaling = MpvRenderQualityPolicy.enhanced(android.os.Build.VERSION.SDK_INT,
-                    manager == null || manager.isLowRamDevice());
+                    manager == null || manager.isLowRamDevice(), totalMem);
             // A build/GPU that rejects a quality option must still be able to play.
             try {
                 option(active, "scale", MpvRenderQualityPolicy.upscale(enhancedScaling));
