@@ -10,21 +10,21 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 const plain = value => JSON.parse(JSON.stringify(value));
 
-function fixture({ failSave = false, writeGate = null, sourceGate = null } = {}) {
+function fixture({ failSave = false, writeGate = null, sourceGate = null, android = false } = {}) {
   const calls = [], nodes = {}, pages = {}, state = { entries: [] };
   function classes() {
     const set = new Set();
     return { add(...names) { names.forEach(n => set.add(n)); }, remove(...names) { names.forEach(n => set.delete(n)); }, contains(n) { return set.has(n); }, toggle(n, on) { if (on) set.add(n); else set.delete(n); } };
   }
   function node(id) { return nodes[id] || (nodes[id] = { id, textContent: '', dataset: {}, classList: classes(), innerHTML: '', style: {} }); }
-  for (const mode of ['recommend', 'search', 'account', 'history', 'favorites', 'rank', 'new', 'reservations', 'support']) {
+  for (const mode of ['recommend', 'search', 'account', 'history', 'favorites', 'rank', 'new', 'reservations', 'support', 'settings']) {
     pages[mode] = { dataset: { page: mode }, classList: classes(), querySelector() { return { textContent: mode }; } };
   }
   const channel = node('channel'); channel.dataset.focus = 'channel-recommend'; channel.textContent = '推荐';
   const video = node('hero-video');
   Object.assign(video, { currentTime: 39, duration: 90, paused: false, pause() { this.paused = true; }, removeAttribute(name) { delete this[name]; }, load() { calls.push('load'); } });
   const c = vm.createContext({ Promise, AbortController, URLSearchParams, Date, Object, Math, Number, clearTimeout, HongguoPagination,
-    calls, video, pages, channel, state, webosShell: false, portraitBackdrop: null,
+    calls, video, pages, channel, state, androidShell: android, webosShell: false, portraitBackdrop: null,
     document: { hidden: false, activeElement: pages.recommend, contains: () => true,
       getElementById: node, querySelectorAll: selector => selector === '.side-item' ? Object.values(pages) : [],
       querySelector: selector => selector === '.channel-tab.is-active' ? channel : pages[(selector.match(/data-page="([^"]+)"/) || [])[1]] || node('other') },
@@ -55,6 +55,7 @@ function fixture({ failSave = false, writeGate = null, sourceGate = null } = {})
   vm.runInContext(`
     var shell={dataset:{mode:'recommend'},classList:document.getElementById('shell').classList}, mainSurface=document.getElementById('main-surface');
     var searchPage=document.getElementById('search-page'),pagePlaceholder=document.getElementById('placeholder'),libraryPage=document.getElementById('library-page'),accountPage=document.getElementById('account-page'),supportPage=document.getElementById('support-page');
+    var settingsPage=document.getElementById('settings-page'),playbackRepair=null,announcements=null,desktopMediaCache=null;
     var accountQR=null,searchScanOpen=false,searchSuggestionActivation=null,smsVerification=null,supportModalOpen=false,detailModalOpen=false,engagement={clear:function(){}};
     var autoCinemaEnabled=false,autoCinemaCandidate=false,autoCinemaGeneration=0,autoCinemaSession=null;
     var feedItems=Array.from({length:5},function(_,i){return {series_id:'r'+i,title:'Drama '+i,vid:'r'+i+'-1',episode_count:3,vid_list:['r'+i+'-1','r'+i+'-2','r'+i+'-3']}}),feedIndex=1,feedGeneration=1,continuationGeneration=0;
@@ -88,7 +89,7 @@ function fixture({ failSave = false, writeGate = null, sourceGate = null } = {})
   ` + slice('cancelSearchSuggestionActivation', 'activateSearchSuggestion') + slice('resumeEpisode', 'clockText') + slice('changeLibrary', 'toggleSaved') +
     slice('recommendationChannel', 'showRecommendationPlaceholder') + slice('saveProgress', 'continueAfterEpisode') +
     slice('recoverPlaybackPreparation', 'clearRangeTransitionHint') + slice('playFeedItem', 'posterSeasonLabel') + slice('loadCatalog', 'seriesMessage') +
-    source.slice(source.indexOf('  function activatePage('), source.indexOf("  document.addEventListener('keydown', handleKey")), c);
+    source.slice(source.indexOf('  function releaseAndroidPlaybackPageMedia('), source.indexOf("  document.addEventListener('keydown', handleKey")), c);
   return { c, calls, video, channel, state, async flush() { for (let i = 0; i < 6; i++) await tick(); }, entry(episode, position, extra = {}) {
     c.libraryData.entries = [{ drama: c.feedItems.find(x => x.series_id === 'r1') || { series_id: 'r1', episode_count: 3 }, episode, position, duration: 90, video_id: 'r1-' + episode, completed: false, last_played_at: Date.now(), ...extra }];
     state.entries = c.libraryData.entries;
@@ -101,6 +102,95 @@ test('leaving and returning restores the list, index, episode and position witho
   assert.equal(f.c.activePlayback.episode, 2); assert.equal(f.c.activePlayback.position, 39);
   assert.equal(f.calls.filter(x => x.kind === 'recommend').length, 0);
   assert.equal(f.c.document.activeElement, f.channel);
+});
+
+test('Android departure releases old media on history, search and settings after saving progress', async () => {
+  for (const page of ['history', 'search', 'settings']) {
+    const f = fixture({android:true});
+    f.video.src = '/media/r1/r1-2.mp4';
+    f.video.classList.add('has-source');
+    // A real decoder teardown resets its clock; the earlier checkpoint
+    // must be independent from that reset and from an asynchronous write.
+    const load = f.video.load;
+    f.video.load = function () { this.currentTime = 0; load.call(this); };
+    f.c.activatePage(f.c.pages[page]);
+    assert.equal(f.video.src, undefined);
+    assert.equal(f.video.classList.contains('has-source'), false);
+    assert.equal(f.calls.filter(x => x === 'load').length, 1);
+    assert.equal(f.c.recommendationSession.checkpoint.position, 39);
+    await f.flush();
+    assert.ok(f.calls.some(x => x.kind === 'save' && x.episode === 2 && x.position === 39));
+    f.c.activatePage(f.c.pages.recommend);
+    await f.flush();
+    assert.equal(f.c.activePlayback.episode, 2);
+    assert.equal(f.c.activePlayback.position, 39);
+    assert.equal(f.c.feedIndex, 1);
+    assert.equal(f.calls.filter(x => x.kind === 'recommend').length, 0);
+  }
+});
+
+test('Android history click resumes the selected drama at its own episode and position after departure', async () => {
+  const f = fixture({android:true});
+  f.video.src = '/media/r1/r1-2.mp4';
+  f.c.activatePage(f.c.pages.history);
+  await f.flush();
+  const other = {series_id:'other',title:'Other',episode_count:3,vid_list:['other-1','other-2','other-3']};
+  const entry = {drama:other,episode:2,position:26,duration:90,video_id:'other-2',completed:false,last_played_at:Date.now()};
+  f.c.libraryData.entries.push(entry);
+  f.state.entries = f.c.libraryData.entries;
+  const card=f.c.document.getElementById('other-history-card');
+  f.c.startPlayer(other,card);
+  await f.flush();
+  assert.equal(f.c.activePlayback.item.series_id, 'other');
+  assert.equal(f.c.activePlayback.episode, 2);
+  assert.equal(f.c.activePlayback.position, 26);
+  assert.equal(f.calls.filter(x => x.kind === 'source').at(-1).vid, 'other-2');
+  f.c.leavePlayer();
+  assert.equal(f.c.pageMode(),'history');
+  assert.equal(f.c.document.activeElement,card);
+  assert.equal(f.video.src, undefined);
+});
+
+test('departure policy is not applied to non-Android, repeated navigation, or staying within playback', async () => {
+  const desktop = fixture();
+  desktop.video.src = '/old.mp4';
+  desktop.c.activatePage(desktop.c.pages.history);
+  assert.equal(desktop.video.src, '/old.mp4');
+  assert.equal(desktop.calls.filter(x=>x==='load').length, 0);
+  const android = fixture({android:true});
+  android.video.src='/old.mp4';
+  android.c.activatePage(android.c.pages.recommend);
+  assert.equal(android.video.src, '/old.mp4');
+  assert.equal(android.calls.filter(x=>x==='load').length,0);
+  android.c.activatePage(android.c.pages.history);
+  const loads=android.calls.filter(x=>x==='load').length;
+  android.c.activatePage(android.c.pages.search);
+  assert.equal(android.calls.filter(x=>x==='load').length, loads);
+  const within=fixture({android:true});
+  let departures=0;
+  within.c.releaseAndroidPlaybackPageMedia=()=>{departures++};
+  within.c.startPlayer(within.c.feedItems[within.c.feedIndex]);
+  await within.flush();
+  within.c.playFeedItem(0,3,0);
+  await within.flush();
+  within.c.leavePlayer();
+  await within.flush();
+  assert.equal(within.c.pageMode(),'recommend');
+  assert.equal(departures,0);
+});
+
+test('leaving Android playback during an outstanding source request does not reattach the old media', async () => {
+  const gate=deferred(), f=fixture({android:true,sourceGate:gate});
+  f.c.playFeedItem(1,3,7);
+  await f.flush();
+  const first=f.calls.find(x=>x.kind==='source');
+  assert.ok(first);
+  f.c.activatePage(f.c.pages.history);
+  assert.equal(first.signal.aborted,true);
+  gate.resolve();
+  await f.flush();
+  assert.equal(f.video.src,undefined);
+  assert.equal(f.c.activePlayback,null);
 });
 
 test('opaque recommendation preview IDs load their own directory; valid first VID retains the fast path', async () => {

@@ -9672,6 +9672,20 @@
     } else { video.pause(); showPlaybackFeedback('pause'); }
   }
 
+  function releaseAndroidPlaybackPageMedia(video) {
+    video.classList.remove('has-source');
+    video.removeAttribute('src');
+    // Clearing a native adapter source already stops that session. Another
+    // load() would issue a redundant native begin; HTML5 still needs load()
+    // to release its decoder and buffered media.
+    var adapter = typeof window !== 'undefined' ? window.HongguoNativePlaybackAdapter : null;
+    if (adapter && typeof adapter.isNative === 'function' && adapter.isNative()) return;
+    // The HTML5-through-native adapter setter can assign an empty src string.
+    // Remove the real attribute too, so load() does not request the page URL.
+    if (adapter && typeof adapter.domVideo === 'function') adapter.domVideo().removeAttribute('src');
+    video.load();
+  }
+
   function activatePage(item, restoring) {
     cancelSearchSuggestionActivation();
     var priorPage = pageMode();
@@ -9711,8 +9725,17 @@
     allPagers.forEach(function (pager) { pager.cancel(); });
     activePlayback = null;
     ++feedGeneration;
-    document.getElementById('hero-video').pause();
+    var departingVideo = document.getElementById('hero-video');
+    departingVideo.pause();
     resetPlayerUI();
+    // After saving the resume checkpoint and invalidating pending playback,
+    // release Android decoder/buffer resources on departure to a non-player
+    // page. In-page episode/source transitions keep their existing reuse path.
+    if (typeof androidShell !== 'undefined' && androidShell &&
+        (priorPage === 'recommend' || priorPage === 'player') &&
+        item.dataset.page && item.dataset.page !== 'recommend' && item.dataset.page !== 'player') {
+      releaseAndroidPlaybackPageMedia(departingVideo);
+    }
     document.querySelectorAll('.side-item').forEach(function (node) { node.classList.toggle('is-active', node === item); });
     var label = item.querySelector('[data-i18n]');
     shell.dataset.mode = item.dataset.page || 'recommend';
