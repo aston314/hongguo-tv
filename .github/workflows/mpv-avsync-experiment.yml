@@ -1,0 +1,73 @@
+name: MPV 212 AV Sync Experiment
+
+on:
+  push:
+    branches: [codex/mpv-avsync-experiment-212]
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    if: github.ref == 'refs/heads/codex/mpv-avsync-experiment-212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare Android and FFmpeg
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build isolated debug APK with pinned 212 libraries
+        run: |
+          python3 scripts/prepare_mpv.py
+          gradle --no-daemon --max-workers=1 -p android assembleMpvDebug
+          apk=android/app/build/outputs/apk/mpv/debug/app-mpv-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='rocks.aston.hongguotv.mpv.avsync.debug'"
+          unzip -p "$apk" lib/x86_64/libmpv.so | sha256sum | tee /tmp/experiment-libmpv.sha
+          grep -Eq '^5bfebe66352e9234c5415e1c178871793bdfb3d395674b81b76d87ea72985b6f ' /tmp/experiment-libmpv.sha
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run actual SurfaceView and virtual AudioTrack tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          # Do NOT specify -noaudio: real MPV AO and virtual guest audio must be active.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none
+          script: |
+            mkdir -p results
+            cp /tmp/experiment-libmpv.sha results/
+            adb install android/app/build/outputs/apk/mpv/debug/app-mpv-debug.apk
+            bash scripts/run_mpv_avsync_experiment.sh results/short-120s 120 720 1280 mpv_auto
+            bash scripts/run_mpv_avsync_experiment.sh results/long-720s 720 1080 1920 mpv_auto
+      - name: Save only synthetic clock evidence (not APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mpv-212-avsync-evidence
+          path: |
+            results/**/*.json
+            results/**/*.txt
+            results/**/*.log
+            results/**/*.png
+            results/**/*.sha256
+          if-no-files-found: warn
+          retention-days: 3

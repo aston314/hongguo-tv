@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Isolated experiment only; this component is never included in release or standard APKs. -->
+    <application>
+        <activity android:name=".MpvAvsyncExperimentActivity"
+                  android:screenOrientation="landscape" android:exported="true" />
+    </application>
+</manifest>
