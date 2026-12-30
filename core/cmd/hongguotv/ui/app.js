@@ -3662,7 +3662,7 @@
   function switchQuality(value) {
     if (qualityPrevious || !activePlayback) return;
     episodePrefetch.cancel();
-    if (value === playbackQuality || value === playbackPreferences.quality) {
+    if ((value === playbackQuality && value !== '') || (value === '' && playbackPreferences.quality === '')) {
       playbackPreferences.quality = value; savePlaybackPreferences(); updatePlaybackControls(); closePlayerOptions(); return;
     }
     var video = document.getElementById('hero-video'); var playback = activePlayback;
@@ -3738,9 +3738,12 @@
     }
     var video = document.getElementById('hero-video');
     var values = kind === 'speed' ? playbackSpeeds : kind === 'quality' ? [''].concat(playbackQualities) : [0, 25, 50, 75, 100];
-    var selected = kind === 'speed' ? video.playbackRate : kind === 'quality' ? playbackPreferences.quality : (playbackAudioHold ? playbackAudioHold.muted : video.muted) ? 0 : Math.round(video.volume * 100);
+    var selected = kind === 'speed' ? video.playbackRate : kind === 'quality' ? (playbackPreferences.quality ? (playbackQuality || playbackPreferences.quality) : '') : (playbackAudioHold ? playbackAudioHold.muted : video.muted) ? 0 : Math.round(video.volume * 100);
     document.getElementById('player-options-title').textContent = ({ speed: uiText('ui.playbackSpeed', '播放倍速'), volume: uiText('ui.volume', '音量'), quality: uiText('ui.quality', '清晰度'), 'send-danmaku': uiText('player.sendDanmaku', '发弹幕') })[kind];
-    document.getElementById('player-options-message').textContent = kind === 'quality' ? uiText('ui.continueFromCurrent', '切换后从当前时间继续播放') : '';
+    document.getElementById('player-options-message').textContent = kind === 'quality' ?
+      (playbackPreferences.quality && playbackQuality && playbackPreferences.quality !== playbackQuality ?
+        uiText('content.qualityMissing', '本集没有 {quality}，使用 {fallback}', { quality: playbackPreferences.quality, fallback: playbackQuality }) :
+        uiText('ui.continueFromCurrent', '切换后从当前时间继续播放')) : '';
     document.getElementById('player-options').classList.toggle('is-composer', kind === 'send-danmaku');
     document.getElementById('player-compose').classList.toggle('is-hidden', kind !== 'send-danmaku');
     var list = document.getElementById('player-options-list'); list.innerHTML = '';
@@ -6010,6 +6013,7 @@
       series_id: item.series_id, owner: accountEpoch, generation: generation };
     bindPlaybackPresentation(activePlayback, data.path);
     playbackQuality = data.quality || ''; playbackQualities = data.qualities || [];
+    if (playbackPreferences.quality && playbackQuality !== playbackPreferences.quality) showNotice(uiText('content.qualityMissing', '本集没有 {quality}，使用 {fallback}', { quality: playbackPreferences.quality, fallback: playbackQuality || uiText('ui.autoQuality', '自动清晰度') }));
     setFeatured(item, false, 'refresh');
     updateDetailProgress(); updateSeriesRows(); updatePlaybackControls();
     // No src/load/play calls, cover, audio hold, focus change or controls timer.

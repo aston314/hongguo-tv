@@ -948,8 +948,12 @@ func miniReelCacheTokenWithCodecAndContentType(seriesID, vid, quality string, fa
 	contentType, _ = normalizeMiniReelContentType(contentType)
 	// Automatic selection changed; never reuse the old 720P AUTO/fallback namespace.
 	cacheVersion := miniReelCacheKeyVersion
-	if quality == "" || fallback {
+	if quality == "" {
 		cacheVersion += "-auto1080"
+	} else if fallback {
+		// Manual fallback now favors the requested ceiling, not AUTO's 1080P.
+		// Never adopt a cached or speculative result from the old policy.
+		cacheVersion += "-manual-nearest-v1"
 	}
 	payload := strings.Join([]string{cacheVersion, seriesID, vid, quality, strconv.FormatBool(fallback), mode, codecMode, contentType}, "\x00")
 	digest := sha256.Sum256([]byte(payload))
@@ -985,6 +989,26 @@ func selectMiniReelQuality(options []miniReelOption, quality string, fallback bo
 		}
 		if !fallback {
 			return miniReelOption{}, fmt.Errorf("本集不提供 %s，可重新选择清晰度", quality)
+		}
+		// Preserve continuity without promoting a 720P preference to AUTO 1080P.
+		// Use the closest lower rendition; only if none exists choose the lowest
+		// available higher rendition. The UI discloses the actual quality.
+		if ceiling, err := strconv.Atoi(strings.TrimSuffix(quality, "P")); err == nil && ceiling > 0 {
+			var lower, higher *miniReelOption
+			for i := range options {
+				option := &options[i]
+				if option.Height > 0 && option.Height <= ceiling && (lower == nil || option.Height > lower.Height) {
+					lower = option
+				} else if option.Height > ceiling && (higher == nil || option.Height < higher.Height) {
+					higher = option
+				}
+			}
+			if lower != nil {
+				return *lower, nil
+			}
+			if higher != nil {
+				return *higher, nil
+			}
 		}
 	}
 	return chooseMiniReelOption(options), nil

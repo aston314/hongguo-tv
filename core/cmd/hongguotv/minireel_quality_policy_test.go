@@ -23,6 +23,9 @@ func TestAutomaticQualityPrefers1080AndFallsBackToAvailable(t *testing.T) {
 		{"manual 2160 preserved", renditions, "2160P", false, "2160P"},
 		{"missing manual falls back if allowed", renditions[:3], "1080P", true, "720P"},
 		{"missing manual remains strict", renditions[:3], "1080P", false, ""},
+		{"missing 720 favors 480 over available 1080", []miniReelOption{renditions[0], renditions[3]}, "720P", true, "480P"},
+		{"only higher manual fallback chooses lowest", []miniReelOption{renditions[1], renditions[3]}, "720P", true, "1080P"},
+		{"manual high preference chooses highest lower", []miniReelOption{renditions[0], renditions[2], renditions[3]}, "2160P", true, "1080P"},
 		{"only higher rendition retains compatibility", renditions[1:2], "", false, "2160P"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,6 +53,10 @@ func TestAutomatic1080InvalidatesOnlyChangedCacheSelection(t *testing.T) {
 	}
 	if miniReelCacheToken("123", "456", "1080P", true, "range") == old("1080P", "true") {
 		t.Fatal("old fallback key reused")
+	}
+	previousFallback := sha256.Sum256([]byte(strings.Join([]string{"v3-auto1080", "123", "456", "720P", "true", "range", "default", "1004"}, "\x00")))
+	if miniReelCacheToken("123", "456", "720P", true, "range") == hex.EncodeToString(previousFallback[:])[:24] {
+		t.Fatal("manual fallback reused prior AUTO cache")
 	}
 	if miniReelCacheToken("123", "456", "720P", false, "range") != old("720P", "false") {
 		t.Fatal("strict manual key changed")
