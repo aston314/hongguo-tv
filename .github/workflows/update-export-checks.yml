@@ -2,6 +2,7 @@ name: Android update export checks
 
 on:
   push:
+    branches: ["**"]
     paths: ['android/app/src/main/java/rocks/aston/hongguotv/Update*.java', 'android/app/src/main/java/rocks/aston/hongguotv/AppUpdater.java', 'android/app/src/main/java/rocks/aston/hongguotv/MainActivity.java', 'android/app/src/main/AndroidManifest.xml', 'android/app/src/androidTest/**', 'scripts/check_android_update_export.sh', '.github/workflows/update-export-checks.yml']
   pull_request:
     paths: ['android/app/src/main/java/rocks/aston/hongguotv/Update*.java', 'android/app/src/main/java/rocks/aston/hongguotv/AppUpdater.java', 'android/app/src/main/java/rocks/aston/hongguotv/MainActivity.java', 'android/app/src/main/AndroidManifest.xml', 'android/app/src/androidTest/**', 'scripts/check_android_update_export.sh', '.github/workflows/update-export-checks.yml']

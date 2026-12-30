@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       source_commit: ${{ steps.release.outputs.source_commit }}
@@ -59,6 +60,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$APP_VERSION"
           fi
+          python3 scripts/verify_release_ci.py --sha "$release_commit" --platform desktop
           tag="desktop-v$APP_VERSION"
           if gh release view "$tag" --json isDraft >/dev/null 2>&1; then
             [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]
@@ -71,6 +73,7 @@ jobs:
           echo "source_commit=$release_commit" >> "$GITHUB_OUTPUT"
 
   wasm-decoder:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,13 +131,20 @@ jobs:
             APP_VERSION=$(python3 -c 'import scripts.desktop_metadata as m; from pathlib import Path; print(m.metadata(Path("."))[0])')
             echo "HONGGUO_CORE_VERSION=$APP_VERSION-$RELEASE_SOURCE_COMMIT" >> "$GITHUB_ENV"
           fi
-      - name: Test core and shared desktop UI
+      - name: Test shared source for non-release previews
+        if: github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          go test ./core/...
           node --check core/cmd/hongguotv/ui/desktop.js
           node --test tests/*.test.cjs
           python3 -m unittest discover -s tests -p "test_*.py"
+      # Keep OS-specific core code, native shell tests/vet, and OS-specific ZIP
+      # round-trip behavior on the actual macOS/Windows build runners.
+      - name: Verify native desktop core and shell
+        shell: bash
+        run: |
+          go test ./core/cmd/hongguotv
+          python3 -m unittest discover -s tests -p test_desktop_release.py
           node desktop/frontend/build.mjs
           cd desktop
           go test ./...

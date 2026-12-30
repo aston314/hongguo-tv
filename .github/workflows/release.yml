@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -47,6 +48,10 @@ jobs:
           go-version: "1.25.x"
           cache: true
           cache-dependency-path: go.mod
+      - name: Require trusted exact-source CI before release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_release_ci.py --sha "$(git rev-parse HEAD^{commit})" --platform android --version "$APP_VERSION"
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -75,29 +80,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Test Go core
-        run: go test ./...
-      - name: Check TV JavaScript and pagination
-        run: |
-          node --check core/cmd/hongguotv/ui/app.js
-          node --check core/cmd/hongguotv/ui/native-player.js
-          node --check core/cmd/hongguotv/ui/playback-diagnostics.js
-          node --check core/cmd/hongguotv/ui/playback-settings.js
-          node --check core/cmd/hongguotv/ui/sidebar-settings.js
-          node --check core/cmd/hongguotv/ui/auto-cinema.js
-          node --check core/cmd/hongguotv/ui/compat.js
-          node --check core/cmd/hongguotv/ui/episode-prefetch.js
-          node --check core/cmd/hongguotv/ui/playback-recovery.js
-          node --check core/cmd/hongguotv/ui/end-recommendations.js
-          node --check core/cmd/hongguotv/ui/updates.js
-          node --check core/cmd/hongguotv/ui/engagement.js
-          node --check core/cmd/hongguotv/ui/sms-verification.js
-          node --check core/cmd/hongguotv/ui/numeric-keypad.js
-          node --check core/cmd/hongguotv/ui/number-input.js
-          node --check core/cmd/hongguotv/ui/search-history.js
-          node --check core/cmd/hongguotv/ui/recommendation-direction.js
-          python3 -m unittest discover -s tests -p "test_*.py"
-          node --test tests/*.test.cjs
       - name: Check release tag
         if: startsWith(github.ref, 'refs/tags/')
         run: test "$GITHUB_REF_NAME" = "v$APP_VERSION"
@@ -142,8 +124,8 @@ jobs:
           # Package the two flavors in separate Gradle invocations. AGP's
           # native-library splitter can race when standard and MPV packaging
           # workers are scheduled in the same invocation on a hosted runner.
-          gradle --no-daemon --max-workers=1 --stacktrace -p android testStandardReleaseUnitTest assembleStandardRelease lintStandardRelease
-          gradle --no-daemon --max-workers=1 --stacktrace -p android testMpvReleaseUnitTest assembleMpvRelease lintMpvRelease
+          gradle --no-daemon --max-workers=1 --stacktrace -p android assembleStandardRelease lintStandardRelease
+          gradle --no-daemon --max-workers=1 --stacktrace -p android assembleMpvRelease lintMpvRelease
       - name: Verify APK signature and version
         run: |
           python3 scripts/verify_apks.py --standard android/app/build/outputs/apk/standard/release/app-standard-release.apk --mpv android/app/build/outputs/apk/mpv/release/app-mpv-release.apk --version "$APP_VERSION" --standard-code "$APP_VERSION_CODE" --mpv-code "$MPV_VERSION_CODE" | tee "$RUNNER_TEMP/apk-verification.json"
@@ -151,6 +133,8 @@ jobs:
       - name: Build and verify independent Android 5 compatibility APK
         id: android5
         uses: ./.github/actions/android5-build
+        with:
+          run-unit-tests: "false" # exact source API21 CI already ran its own release unit tests
         env:
           GH_TOKEN: ${{ github.token }}
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/hongguo-release.keystore

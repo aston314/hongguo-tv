@@ -4,6 +4,9 @@ inputs:
   build-type:
     description: release with the existing signing environment, or debug
     default: release
+  run-unit-tests:
+    description: Run API21 Java unit tests (only skip after exact source CI gate)
+    default: "true"
 outputs:
   apk:
     description: Verified APK path
@@ -22,11 +25,17 @@ runs:
       shell: bash
       env:
         BUILD_TYPE: ${{ inputs.build-type }}
+        RUN_UNIT_TESTS: ${{ inputs.run-unit-tests }}
       run: |
         case "$BUILD_TYPE" in
-          release) tasks='testStandardReleaseUnitTest assembleStandardRelease lintStandardRelease'; verify_flags='' ;;
-          debug) tasks='testStandardDebugUnitTest assembleStandardDebug lintStandardDebug'; verify_flags='--debug' ;;
+          release) tasks='assembleStandardRelease lintStandardRelease'; unit='testStandardReleaseUnitTest'; verify_flags='' ;;
+          debug) tasks='assembleStandardDebug lintStandardDebug'; unit='testStandardDebugUnitTest'; verify_flags='--debug' ;;
           *) echo 'Unsupported build type' >&2; exit 1 ;;
+        esac
+        case "$RUN_UNIT_TESTS" in
+          true) tasks="$unit $tasks" ;;
+          false) : ;;
+          *) echo "Unsupported unit-test policy" >&2; exit 1 ;;
         esac
         gradle --no-daemon --max-workers=1 --stacktrace -p android -Pandroid5Compat=true $tasks
         mkdir -p "$RUNNER_TEMP/android5-verification"

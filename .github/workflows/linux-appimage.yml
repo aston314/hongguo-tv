@@ -9,7 +9,7 @@ on:
         default: true
         required: true
       allow_debian_playback_failure:
-        description: Publish when Debian 12 only has a missing optional playback sample; Ubuntu must still pass
+        description: Allow a Debian-only diagnostic failure only when public publishing is disabled
         type: boolean
         default: false
         required: false
@@ -19,9 +19,26 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve immutable release application source
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 scripts/verify_release_source.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" --sha "$GITHUB_SHA"
+          python3 scripts/linux_release_source.py --github-env "$GITHUB_ENV"
+      - name: Require trusted exact-source CI before Linux release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_public)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_release_ci.py --sha "$HONGGUO_LINUX_SOURCE_COMMIT" --platform linux
+
   desktop-compatibility:
+    needs: release-gate
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +65,7 @@ jobs:
         run: go test -tags production ./...
 
   build:
+    needs: release-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -101,7 +119,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_debian_playback_failure == true }}
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_debian_playback_failure == true && inputs.publish_public == false && matrix.label == 'debian-12' }}
     strategy:
       fail-fast: false
       matrix:
@@ -153,8 +171,8 @@ jobs:
           if-no-files-found: warn
 
   publish-linux:
-    needs: [desktop-compatibility, playback]
-    if: always() && needs.desktop-compatibility.result == 'success' && (needs.playback.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.allow_debian_playback_failure == true)) && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_public))
+    needs: [release-gate, desktop-compatibility, build, playback]
+    if: always() && needs.release-gate.result == 'success' && needs.desktop-compatibility.result == 'success' && needs.build.result == 'success' && needs.playback.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_public))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

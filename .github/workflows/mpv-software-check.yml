@@ -2,6 +2,7 @@ name: MPV software HEVC
 
 on:
   push:
+    branches: ["**"]
     paths:
       - core/cmd/hongguotv/minireel.go
       - scripts/prepare_mpv.py
