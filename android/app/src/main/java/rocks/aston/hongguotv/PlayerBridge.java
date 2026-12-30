@@ -27,6 +27,8 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.Timeline;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -64,6 +66,26 @@ final class PlayerBridge implements NativePlayerAdapter {
     private boolean playerCompatibility, playerPcmAudio, playerLive, playerForceSoftwareHevc, playerHardwareHevc;
     private Map<String,String> playerHeaders=Collections.emptyMap();
     private Session session;
+    // UI owns the assignment; Media3 loaders can only read this immutable owner.
+    private volatile NativeRangeOwner rangeOwner;
+    private void revokeRangeOwner() {
+        NativeRangeOwner previous = rangeOwner;
+        rangeOwner = null;
+        if (previous != null) CoreService.revokeRangeOwner(previous);
+    }
+    private String activateRangeOwner(Session target, String uri) {
+        if (target.live || background || !target.wantsPlay || !"webview_media3".equals(BuildConfig.PLAYER_ENGINE)) return null;
+        NativeRangeOwner owner = NativeRangeOwner.create(CoreService.endpoint(), uri);
+        if (owner == null || !CoreService.publishRangeOwner(owner.endpoint, owner)) return null;
+        rangeOwner = owner;
+        return owner.key;
+    }
+    private DataSpec localRangeRequest(DataSpec request) {
+        NativeRangeOwner owner = rangeOwner;
+        if (owner == null) return request;
+        Map<String,String> headers = owner.headers(CoreService.endpoint(), request.key, request.uri.toString(), request.httpMethod == DataSpec.HTTP_METHOD_GET);
+        return headers.isEmpty() ? request : request.withAdditionalHeaders(headers);
+    }
     private Session queuedNext;
     private long queueTransitions;
     private long nextSessionGeneration;
@@ -179,6 +201,7 @@ final class PlayerBridge implements NativePlayerAdapter {
             }
             handler.post(()->{
                 if(destroyed)return;
+                revokeRangeOwner();
                 suspendedSession=null;
                 discardQueuedNext(false);
                 clearTimeout();
@@ -210,6 +233,7 @@ final class PlayerBridge implements NativePlayerAdapter {
     }
     private void startCandidate(Session target) {
         if(destroyed||session!=target)return;
+        revokeRangeOwner();
         discardQueuedNext(true);
         target.firstFrame=false;target.clock.reset();videoWidth=videoHeight=0;
         target.selectedHevc=false;target.hardwareDecoderInitialized=false;target.softwareDecoderInitialized=false;
@@ -222,10 +246,14 @@ final class PlayerBridge implements NativePlayerAdapter {
         active.pause();
         active.clearMediaItems();
         event(target,"buffering");
-        MediaItem item=new MediaItem.Builder()
+        String uri=target.urls.get(target.candidate);
+        String rangeKey=activateRangeOwner(target,uri);
+        MediaItem.Builder mediaItem=new MediaItem.Builder()
             .setMediaId(mediaId(target))
-            .setUri(target.urls.get(target.candidate))
-            .setMimeType(target.live?MimeTypes.APPLICATION_M3U8:MimeTypes.VIDEO_MP4).build();
+            .setUri(uri)
+            .setMimeType(target.live?MimeTypes.APPLICATION_M3U8:MimeTypes.VIDEO_MP4);
+        if(rangeKey!=null)mediaItem.setCustomCacheKey(rangeKey);
+        MediaItem item=mediaItem.build();
         active.setMediaItem(item,target.position);
         active.prepare();active.setPlayWhenReady(target.wantsPlay&&!background);
         timeout=()->{if(session==target&&player==active&&currentMediaMatches(target)&&!target.firstFrame&&!background)firstFrameTimedOut(target,active);};
@@ -291,6 +319,7 @@ final class PlayerBridge implements NativePlayerAdapter {
             next.manualPreviousPosition=Math.max(0,active.getCurrentPosition());
             next.manualPreviousDuration=Math.max(next.manualPreviousPosition,active.getDuration());
             try{
+                revokeRangeOwner();
                 active.seekToNextMediaItem();
                 active.play();
             }catch(RuntimeException ignored){
@@ -308,7 +337,7 @@ final class PlayerBridge implements NativePlayerAdapter {
             // A user command may win in JS just after the native boundary.
             // Do not let a refused successor continue playing behind that command.
             if(session!=null&&session.queueParentId.equals(parentId)&&session.id.equals(nextId)&&player!=null){
-                session.wantsPlay=false;player.pause();
+                revokeRangeOwner();session.wantsPlay=false;player.pause();
             }
         });
     }
@@ -338,6 +367,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         boolean eligible=!background&&supportsEpisodeQueue();
         boolean automatic=eligible&&reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
         boolean manual=eligible&&reason==Player.MEDIA_ITEM_TRANSITION_REASON_SEEK&&next.manualQueueAdvance;
+        revokeRangeOwner();
         if(!automatic&&!manual)active.pause();
         clearTimeout();queuedNext=null;
         next.wantsPlay=manual||current.wantsPlay;
@@ -382,7 +412,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         DefaultRenderersFactory renderers=PlayerRendererPolicy.create(web.getContext(),
                 configuredTarget.forceSoftwareHevc, configuredTarget.pcmAudio, selector);
         ExoPlayer.Builder builder=new ExoPlayer.Builder(web.getContext(),renderers)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(source));
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(new ResolvingDataSource.Factory(source,this::localRangeRequest)));
         if(configuredTarget.live){
             // Live streams need a short startup cushion, not the VOD default.
             // Keep it bounded and retain a larger cushion for rebuffering.
@@ -479,12 +509,13 @@ final class PlayerBridge implements NativePlayerAdapter {
                 Session current=session;
                 if(state==Player.STATE_BUFFERING){current.clock.reset();event(current,"buffering");}
                 if(state==Player.STATE_READY&&current.firstFrame)event(current,current.wantsPlay?"playing":"paused");
-                if(state==Player.STATE_ENDED){event(current,"ended");markInactive();}
+                if(state==Player.STATE_ENDED){revokeRangeOwner();event(current,"ended");markInactive();}
             }
             @Override public void onIsPlayingChanged(boolean playing){Session current=session;if(current()){if(!playing)current.clock.reset();else if(current.firstFrame)event(current,"playing");}}
-            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(current()){Session current=session;current.clock.reset();}}
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(current()){Session current=session;current.clock.reset();if(current.firstFrame&&reason==Player.DISCONTINUITY_REASON_SEEK)revokeRangeOwner();}}
             @Override public void onPlayerError(PlaybackException error){
                 if(!current())return;
+                revokeRangeOwner();
                 Session current=session;
                 String kind=PlaybackCodecPolicy.failureKind(error.errorCode);
                 if("decoder".equals(kind)){
@@ -663,6 +694,7 @@ final class PlayerBridge implements NativePlayerAdapter {
     @JavascriptInterface public void begin(String id){handler.post(()->{if(!destroyed){suspendedSession=null;releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);}});}
     @JavascriptInterface public void beginPreservingPlayer(String id){handler.post(()->{
         if(destroyed)return;
+        revokeRangeOwner();
         suspendedSession=null;
         discardQueuedNext(true);
         boolean primary=PlayerRendererPolicy.primaryPlayback()||
@@ -681,7 +713,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         }
     });}
     @JavascriptInterface public void stop(){handler.post(()->{suspendedSession=null;releasePlayer();markInactive();session=null;holder.setVisibility(View.GONE);});}
-    @JavascriptInterface public void pause(){handler.post(()->{if(session!=null){session.clock.reset();session.wantsPlay=false;clearTimeout();if(player!=null)player.pause();if(session.firstFrame)event(session,"paused");}});}
+    @JavascriptInterface public void pause(){handler.post(()->{revokeRangeOwner();if(session!=null){session.clock.reset();session.wantsPlay=false;clearTimeout();if(player!=null)player.pause();if(session.firstFrame)event(session,"paused");}});}
     @JavascriptInterface public void setSpeed(double speed){
         if(Double.isNaN(speed)||Double.isInfinite(speed)||speed<=0||speed>4)return;
         handler.post(()->{requestedSpeed=(float)speed;if(session!=null)session.clock.reset();if(player!=null)player.setPlaybackParameters(new PlaybackParameters(requestedSpeed));});
@@ -692,8 +724,8 @@ final class PlayerBridge implements NativePlayerAdapter {
         handler.post(()->{requestedVolume=value;requestedMuted=muted;if(player!=null)player.setVolume(muted?0:value);});
     }
     @JavascriptInterface public void resume(){handler.post(()->{if(session!=null){session.wantsPlay=true;if(player!=null&&!background)player.play();if(session.firstFrame)event(session,"playing");}});}
-    @JavascriptInterface public void seekBy(int seconds){handler.post(()->{if(player!=null&&session!=null&&!session.live&&session.firstFrame){long duration=player.getDuration();long position=player.getCurrentPosition()+Math.max(-60,Math.min(60,seconds))*1000L;player.seekTo(Math.max(0,duration>0?Math.min(duration,position):position));}});}
-    @JavascriptInterface public void seekTo(double seconds){if(Double.isNaN(seconds)||Double.isInfinite(seconds)||seconds<0)return;handler.post(()->{if(player!=null&&session!=null&&!session.live&&session.firstFrame){long duration=player.getDuration();if(duration>0)player.seekTo((long)Math.min(duration,seconds*1000));}});}
+    @JavascriptInterface public void seekBy(int seconds){handler.post(()->{if(player!=null&&session!=null&&!session.live&&session.firstFrame){long duration=player.getDuration();long position=player.getCurrentPosition()+Math.max(-60,Math.min(60,seconds))*1000L;revokeRangeOwner();player.seekTo(Math.max(0,duration>0?Math.min(duration,position):position));}});}
+    @JavascriptInterface public void seekTo(double seconds){if(Double.isNaN(seconds)||Double.isInfinite(seconds)||seconds<0)return;handler.post(()->{if(player!=null&&session!=null&&!session.live&&session.firstFrame){long duration=player.getDuration();if(duration>0){revokeRangeOwner();player.seekTo((long)Math.min(duration,seconds*1000));}}});}
     @JavascriptInterface public void bounds(float l,float t,float w,float h){handler.post(()->{
         if(!PlaybackBounds.valid(l,t,w,h))return;
         if(!PlaybackBounds.visible(Math.round(web.getWidth()*w),Math.round(web.getHeight()*h)))return;
@@ -794,7 +826,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         return target.generation+"#"+target.candidate+"#"+target.decoderAttempt;
     }
     private void clearTimeout(){if(timeout!=null){handler.removeCallbacks(timeout);timeout=null;}}
-    private void releasePlayer(){discardQueuedNext(true);clearTimeout();ExoPlayer old=player;player=null;playerHeaders=Collections.emptyMap();playerCompatibility=false;playerPcmAudio=false;playerLive=false;playerForceSoftwareHevc=false;playerHardwareHevc=false;if(old!=null){old.setVolume(0);if(surface!=null)old.clearVideoSurfaceView(surface);else old.clearVideoTextureView(texture);old.release();}}
+    private void releasePlayer(){revokeRangeOwner();discardQueuedNext(true);clearTimeout();ExoPlayer old=player;player=null;playerHeaders=Collections.emptyMap();playerCompatibility=false;playerPcmAudio=false;playerLive=false;playerForceSoftwareHevc=false;playerHardwareHevc=false;if(old!=null){old.setVolume(0);if(surface!=null)old.clearVideoSurfaceView(surface);else old.clearVideoTextureView(texture);old.release();}}
     private void cancelStoppedRelease(){
         if(releaseStopped!=null){handler.removeCallbacks(releaseStopped);releaseStopped=null;}
     }
@@ -805,6 +837,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.progress("+JSONObject.quote(target.id)+","+target.position+","+Math.max(0,active.getDuration())+")",null);
     }
     public void onPause(){
+        revokeRangeOwner();
         background=true;discardQueuedNext(true);clearTimeout();
         if(session!=null){session.clock.reset();saveNativePosition(session,player);}
         if(player!=null)player.pause();markInactive();
