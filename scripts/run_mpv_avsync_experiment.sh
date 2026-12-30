@@ -41,7 +41,10 @@ adb exec-out screencap -p > "$root/virtual-screen.png"
 adb shell dumpsys media.audio_flinger > "$root/virtual-audio.txt"
 deadline=$((SECONDS+seconds+145))
 while (( SECONDS < deadline )); do
-    if adb exec-out run-as "$pkg" cat files/mpv-avsync.json >"$root/metrics.json.tmp" 2>/dev/null; then
+    # exec-out does not reliably propagate guest command failure; only accept
+    # the atomically finalized JSON, never a "No such file" line on stdout.
+    if adb exec-out run-as "$pkg" cat files/mpv-avsync.json >"$root/metrics.json.tmp" 2>/dev/null &&
+       python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert isinstance(r,dict) and "status" in r and isinstance(r.get("samples"),list)' "$root/metrics.json.tmp" 2>/dev/null; then
         mv "$root/metrics.json.tmp" "$root/metrics.json"
         break
     fi
