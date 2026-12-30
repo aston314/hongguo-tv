@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [codex/mpv-avsync-experiment-212]
+    branches-ignore: [codex/mpv-avsync-experiment-212, codex/mpv-avsync-device-212]
   pull_request:
   workflow_dispatch:
     inputs:

@@ -11,7 +11,7 @@ import subprocess
 URI = "/minireel-proxy/media/000000000000000000000001.mp4"
 
 
-def make(output: Path, seconds: int, width: int, height: int, rate: int):
+def make(output: Path, seconds: int, width: int, height: int, rate: int, codec: str = "hevc"):
     output.parent.mkdir(parents=True, exist_ok=True)
     # Audio starts with 50ms, 1000Hz diagnostic tone on each integral second.
     # Video starts with a white patch on the same timestamps, plus burned PTS.
@@ -28,19 +28,25 @@ def make(output: Path, seconds: int, width: int, height: int, rate: int):
         vfilter += f",drawbox=x={width // 3 + bit * (width // 20)}:y=0:w={width // 23}:h=ih/20:color=black:t=fill"
         vfilter += f",drawbox=x={width // 3 + bit * (width // 20)}:y=0:w={width // 23}:h=ih/20:color=yellow:t=fill:enable='bitand(trunc(t),{1 << bit})'"
     audio = f"aevalsrc=if(lt(mod(t\\,1)\\,0.05)\\,0.20*sin(2*PI*1000*t)\\,0):s={rate}:d={seconds}"
+    video_options = (
+        ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
+         "-x265-params", "pools=2:frame-threads=2:log-level=error:keyint=60:min-keyint=60"]
+        if codec == "hevc" else
+        ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-threads", "2",
+         "-g", "60", "-keyint_min", "60", "-sc_threshold", "0"]
+    )
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
            "-f", "lavfi", "-i", "testsrc=size=360x640:rate=30",
            "-f", "lavfi", "-i", audio,
            "-t", str(seconds), "-vf", vfilter,
-           "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
-           "-x265-params", "pools=2:frame-threads=2:log-level=error:keyint=60:min-keyint=60",
+           *video_options, "-preset", "ultrafast",
            "-c:a", "aac", "-b:a", "96k", "-ar", str(rate), "-ac", "2",
            "-movflags", "+faststart", str(output)]
     subprocess.run(cmd, check=True)
     report = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                                                  "-show_format", "-of", "json", str(output)]))
     v, a = report["streams"]
-    assert v["codec_type"] == "video" and v["codec_name"] == "hevc"
+    assert v["codec_type"] == "video" and v["codec_name"] == ("hevc" if codec == "hevc" else "h264")
     assert v["width"] == width and v["height"] == height
     assert v["avg_frame_rate"] == "30/1"
     assert a["codec_type"] == "audio" and a["codec_name"] == "aac" and int(a["sample_rate"]) == rate
@@ -82,7 +88,7 @@ def serve(path: Path, port: int):
             self.send_clip(False)
 
         def send_clip(self, write):
-            if self.path != URI:
+            if self.path not in (URI, URI.replace("000001.mp4", "000002.mp4")):
                 self.send_error(404)
                 return
             size = path.stat().st_size
@@ -139,16 +145,17 @@ def main():
     gen.add_argument("--width", type=int, default=720)
     gen.add_argument("--height", type=int, default=1280)
     gen.add_argument("--rate", type=int, default=44100)
+    gen.add_argument("--codec", choices=["hevc", "avc"], default="hevc")
     gen.add_argument("--metadata", type=Path)
     origin = sub.add_parser("serve")
     origin.add_argument("file", type=Path)
     origin.add_argument("--port", type=int, default=18763)
     args = parser.parse_args()
     if args.command == "generate":
-        report = make(args.output, args.seconds, args.width, args.height, args.rate)
+        report = make(args.output, args.seconds, args.width, args.height, args.rate, args.codec)
         if args.metadata:
             args.metadata.write_text(json.dumps(report, indent=2))
-        print(f"validated original {args.width}x{args.height} {args.rate}Hz {args.seconds}s fixture")
+        print(f"validated original {args.codec} {args.width}x{args.height} {args.rate}Hz {args.seconds}s fixture")
     else:
         serve(args.file, args.port)
 

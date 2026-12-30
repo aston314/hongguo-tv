@@ -20,14 +20,16 @@ import java.nio.charset.StandardCharsets;
 /** Debug-only test: the unmodified 212 adapter owns its own real SurfaceView and audio output. */
 public final class MpvAvsyncExperimentActivity extends Activity {
     private static final String TAG = "HongguoAVSyncTest";
-    private static final String SOURCE = "http://127.0.0.1:18763/minireel-proxy/media/000000000000000000000001.mp4";
+    private static final String SOURCE = "http://127.0.0.1:18763/minireel-proxy/media/";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final JSONArray samples = new JSONArray();
     private MpvPlayerBridge bridge;
     private WebView web;
     private long startMs;
-    private int seconds;
-    private String mode;
+    private int seconds, cycles, cycleIndex = 1;
+    private boolean controls, pauseDone, seekDone;
+    private String mode, codec;
+    private boolean hardOverrideApplied;
     private double speed;
     private boolean finished;
     private Field playerField;
@@ -40,8 +42,14 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         seconds = getIntent().getIntExtra("seconds", 120);
-        if (seconds < 10 || seconds > 1200) { finish(); return; }
-        mode = "mpv_software".equals(getIntent().getStringExtra("mode")) ? "mpv_software" : "mpv_auto";
+        cycles = getIntent().getIntExtra("cycles", 1);
+        controls = getIntent().getBooleanExtra("controls", false);
+        if (seconds < 10 || seconds > 1200 || cycles < 1 || cycles > 20 ||
+                (long) seconds * cycles > 1200 || (controls && cycles > 1)) { finish(); return; }
+        String requestedMode = getIntent().getStringExtra("mode");
+        mode = "mpv_software".equals(requestedMode) ? "mpv_software" :
+                "mpv_hard".equals(requestedMode) ? "mpv_hard" : "mpv_auto";
+        codec = "avc".equals(getIntent().getStringExtra("codec")) ? "avc" : "hevc";
         try { speed = Double.parseDouble(getIntent().getStringExtra("speed") == null ? "1.0" : getIntent().getStringExtra("speed")); }
         catch (NumberFormatException e) { finish(); return; }
         if (!Double.isFinite(speed) || speed < 0.5 || speed > 2.0) { finish(); return; }
@@ -71,34 +79,68 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         try {
             if (web.getWidth() <= 0 || web.getHeight() <= 0) { complete("invalid_surface", "WebView not laid out"); return; }
             bridge.bounds(0f, 0f, 1f, 1f);
-            bridge.setDecoderMode(mode);
+            // Only production-supported modes are passed to the real bridge.
+            bridge.setDecoderMode("mpv_hard".equals(mode) ? "mpv_auto" : mode);
             bridge.setVolume(0.25, false);
-            JSONObject request = new JSONObject().put("source", SOURCE).put("diagnostic_id", "avsync-experiment")
-                    .put("speed", speed).put("start_position", 0).put("paused", false);
-            bridge.play("avsync-experiment", request.toString());
             startMs = SystemClock.elapsedRealtime();
+            openClip();
             handler.postDelayed(this::sample, 1000);
         } catch (Exception e) { complete("start_failed", e.toString()); }
+    }
+
+    private String clipId() { return "avsync-experiment-" + cycleIndex; }
+    private void openClip() throws Exception {
+        String source = SOURCE + (cycleIndex % 2 == 1 ? "000000000000000000000001" : "000000000000000000000002") + ".mp4";
+        hardOverrideApplied = false;
+        JSONObject request = new JSONObject().put("source", source).put("diagnostic_id", clipId())
+                .put("speed", speed).put("start_position", 0).put("paused", false);
+        bridge.begin(clipId());
+        bridge.play(clipId(), request.toString());
+    }
+
+    private void recordAction(String action, double pos) throws Exception {
+        samples.put(new JSONObject().put("elapsed_ms", SystemClock.elapsedRealtime() - startMs)
+                .put("cycle", cycleIndex).put("action", action).put("time-pos", pos));
+        Log.i(TAG, "ACTION " + action + " cycle=" + cycleIndex + " pos=" + pos);
     }
 
     private void sample() {
         if (finished) return;
         long now = SystemClock.elapsedRealtime();
         try {
-            JSONObject row = new JSONObject().put("elapsed_ms", now - startMs);
+            JSONObject row = new JSONObject().put("elapsed_ms", now - startMs).put("cycle", cycleIndex);
             JSONObject diag = new JSONObject(bridge.diagnostics());
+            if (!clipId().equals(diag.optString("diagnostic_id"))) {
+                if (now - startMs > (long)(seconds * cycles * 1000 / speed) + 120000L) complete("playback_timeout", "waiting_current_clip");
+                else handler.postDelayed(this::sample, 1000);
+                return;
+            }
             for (String name : new String[]{"state", "output_ready", "surface_visible", "surface_attached", "software_fallback", "fallback_reason", "error_kind"})
                 if (diag.has(name)) row.put(name, diag.get(name));
             MPVLib p = (MPVLib) playerField.get(bridge);
             if (p != null) {
+                // Test-only forced-hardware request: production exposes only auto/soft.
+                // Change the active MPV option exactly once, then seek back to the beginning.
+                // Its actual hwdec-current is recorded independently and may still be software.
+                if ("mpv_hard".equals(mode) && !hardOverrideApplied
+                        && diag.optBoolean("output_ready")) {
+                    hardOverrideApplied = true;
+                    p.setPropertyString("hwdec", "mediacodec-copy");
+                    bridge.seekTo(0);
+                    samples.put(new JSONObject().put("elapsed_ms", now - startMs)
+                            .put("cycle", cycleIndex).put("debug_transition", "request_mediacodec_copy_seek_zero"));
+                    handler.postDelayed(this::sample, 5000);
+                    return;
+                }
+                row.put("hard_override_applied", hardOverrideApplied);
                 // Synchronous production JNI calls stay on the main thread.
                 for (String name : new String[]{"avsync", "audio-pts", "time-pos", "total-avsync-change",
                         "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration",
-                        "audio-out-params/samplerate", "duration", "speed", "audio-delay", "estimated-vf-fps", "container-fps"}) {
+                        "audio-out-params/samplerate", "audio-params/samplerate", "duration", "speed", "audio-delay", "estimated-vf-fps", "container-fps", "video-dec-params/w", "video-dec-params/h"}) {
                     Double value = p.getPropertyDouble(name);
                     if (value != null && !Double.isNaN(value) && !Double.isInfinite(value)) row.put(name, value);
                 }
-                for (String name : new String[]{"current-ao", "current-vo", "hwdec-current", "video-sync", "framedrop", "video-format"})
+                for (String name : new String[]{"current-ao", "current-vo", "hwdec", "hwdec-current", "video-sync", "framedrop", "video-format", "video-codec", "video-dec-params/pixelformat", "audio-codec"})
                     row.put(name, p.getPropertyString(name));
                 for (String name : new String[]{"pause", "paused-for-cache", "core-idle", "eof-reached", "vo-configured", "mute", "seeking"})
                     row.put(name, p.getPropertyBoolean(name));
@@ -108,8 +150,34 @@ public final class MpvAvsyncExperimentActivity extends Activity {
             Log.i(TAG, row.toString());
             double pos = row.optDouble("time-pos", -1);
             if (row.has("error_kind")) { complete("player_error", row.optString("error_kind")); return; }
-            if (pos >= seconds - 0.75) { complete("reached_end", ""); return; }
-            if (now - startMs > (long)(seconds * 1000 / speed) + 120000L) { complete("playback_timeout", ""); return; }
+            if (controls && !pauseDone && pos >= seconds * .25) {
+                pauseDone = true;
+                recordAction("pause_3s", pos);
+                bridge.pause();
+                handler.postDelayed(() -> {
+                    if (finished) return;
+                    bridge.resume();
+                    handler.postDelayed(this::sample, 1000);
+                }, 3000);
+                return;
+            }
+            if (controls && !seekDone && pos >= seconds * .5) {
+                seekDone = true;
+                recordAction("seek_forward_5s", pos);
+                bridge.seekTo(Math.min(seconds - 2, pos + 5));
+                handler.postDelayed(this::sample, 1000);
+                return;
+            }
+            if (pos >= seconds - 0.75) {
+                if (cycleIndex < cycles) {
+                    recordAction("next_clip", pos);
+                    cycleIndex++;
+                    openClip();
+                    handler.postDelayed(this::sample, 1500);
+                } else complete("reached_end", "");
+                return;
+            }
+            if (now - startMs > (long)(seconds * cycles * 1000 / speed) + 120000L) { complete("playback_timeout", ""); return; }
             handler.postDelayed(this::sample, 5000);
         } catch (Exception e) { complete("sample_failed", e.toString()); }
     }
@@ -120,7 +188,7 @@ public final class MpvAvsyncExperimentActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         try {
             JSONObject report = new JSONObject().put("status", status).put("error", error)
-                    .put("seconds", seconds).put("speed", speed).put("mode", mode)
+                    .put("seconds", seconds).put("speed", speed).put("mode", mode).put("codec_requested", codec).put("engine", "mpv").put("cycles", cycles).put("controls", controls)
                     .put("android_api", android.os.Build.VERSION.SDK_INT)
                     .put("device", android.os.Build.MODEL).put("samples", samples);
             File output = new File(getFilesDir(), "mpv-avsync.json");
