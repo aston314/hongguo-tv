@@ -81,7 +81,7 @@ final class PlayerBridge implements NativePlayerAdapter {
         if(destroyed)return;
         if(session!=null&&player!=null&&session.firstFrame){
             Session target=session;long duration=player.getDuration(),position=player.getCurrentPosition();
-            if(!target.live&&target.clock.observe(position,SystemClock.elapsedRealtime(),player.isPlaying()&&!background))fail(target,"clock",0);
+            if(!target.live&&target.clock.observe(position,SystemClock.elapsedRealtime(),player.isPlaying()&&!background,player.getPlaybackParameters().speed))fail(target,"clock",0);
             else{
                 updateDiagnostic(target,diagnosticFields.optString("state","playing"));
                 web.evaluateJavascript("window.HongguoNativePlayback&&window.HongguoNativePlayback.progress("+JSONObject.quote(target.id)+","+position+","+Math.max(0,duration)+")",null);
@@ -684,7 +684,7 @@ final class PlayerBridge implements NativePlayerAdapter {
     @JavascriptInterface public void pause(){handler.post(()->{if(session!=null){session.clock.reset();session.wantsPlay=false;clearTimeout();if(player!=null)player.pause();if(session.firstFrame)event(session,"paused");}});}
     @JavascriptInterface public void setSpeed(double speed){
         if(Double.isNaN(speed)||Double.isInfinite(speed)||speed<=0||speed>4)return;
-        handler.post(()->{requestedSpeed=(float)speed;if(player!=null)player.setPlaybackParameters(new PlaybackParameters(requestedSpeed));});
+        handler.post(()->{requestedSpeed=(float)speed;if(session!=null)session.clock.reset();if(player!=null)player.setPlaybackParameters(new PlaybackParameters(requestedSpeed));});
     }
     @JavascriptInterface public void setVolume(double volume, boolean muted){
         if(Double.isNaN(volume)||Double.isInfinite(volume))return;
