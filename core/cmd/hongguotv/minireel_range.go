@@ -555,10 +555,10 @@ func serveMiniReelRangeMedia(w http.ResponseWriter, r *http.Request, source *min
 			return
 		}
 		w.WriteHeader(http.StatusPartialContent)
-		if _, err := w.Write(data); err != nil {
+		if written, err := w.Write(data); err != nil || written != len(data) {
 			return
 		}
-		writeMiniReelRangeRemainder(w, r, source, firstEnd+1, end)
+		writeMiniReelRangeRemainder(w, r, source, firstEnd+1, end, nativeForegroundRangeGrant(r, start == 0 && strings.HasPrefix(r.Header.Get("Range"), "bytes=0-")))
 		return
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(source.Length, 10))
@@ -573,10 +573,10 @@ func serveMiniReelRangeMedia(w http.ResponseWriter, r *http.Request, source *min
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(data); err != nil {
+	if written, err := w.Write(data); err != nil || written != len(data) {
 		return
 	}
-	writeMiniReelRangeRemainder(w, r, source, firstEnd+1, source.Length-1)
+	writeMiniReelRangeRemainder(w, r, source, firstEnd+1, source.Length-1, nativeForegroundRangeGrant(r, r.Header.Get("Range") == ""))
 }
 
 func miniReelRangeChunkEnd(start, requestedEnd int64) int64 {
@@ -587,14 +587,34 @@ func miniReelRangeChunkEnd(start, requestedEnd int64) int64 {
 	return end
 }
 
-func writeMiniReelRangeRemainder(w http.ResponseWriter, r *http.Request, source *miniReelRangeSource, start, end int64) {
+func writeMiniReelRangeRemainder(w http.ResponseWriter, r *http.Request, source *miniReelRangeSource, start, end int64, grant *nativeRangeGrant) {
 	for start <= end {
+		if grant.eligible() && end-start+1 > miniReelRangeChunkBytes {
+			windowEnd := start + miniReelForegroundRangeBytes - 1
+			if windowEnd > end {
+				windowEnd = end
+			}
+			result := source.streamForegroundRange(r.Context(), w, grant, start, windowEnd)
+			if result.err != nil {
+				return
+			}
+			start = result.next
+			if !result.downgrade {
+				continue
+			}
+			// Sticky downgrade for the remaining local request; never retry a
+			// rejected large window or discard bytes already written.
+			grant = nil
+			if start > end {
+				return
+			}
+		}
 		chunkEnd := miniReelRangeChunkEnd(start, end)
 		data, err := source.readAndTransform(r.Context(), start, chunkEnd)
 		if err != nil {
 			return
 		}
-		if _, err := w.Write(data); err != nil {
+		if written, err := w.Write(data); err != nil || written != len(data) {
 			return
 		}
 		start = chunkEnd + 1
@@ -644,6 +664,20 @@ func (source *miniReelRangeSource) readAndTransform(ctx context.Context, start, 
 	if err != nil {
 		return nil, err
 	}
+	if err := source.transformRange(start, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// Transform an already verified, bounded fragment at its absolute offset.
+// Existing small reads and streaming fragments use exactly the same patch
+// and CTR logic, including encrypted samples that straddle chunk boundaries.
+func (source *miniReelRangeSource) transformRange(start int64, data []byte) error {
+	end := start + int64(len(data)) - 1
+	if len(data) == 0 || start < 0 || end >= source.Length {
+		return errors.New("invalid media fragment")
+	}
 	if prefixEnd := int64(len(source.Prefix)) - 1; prefixEnd >= start {
 		copyEnd := end
 		if copyEnd > prefixEnd {
@@ -652,11 +686,11 @@ func (source *miniReelRangeSource) readAndTransform(ctx context.Context, start, 
 		copy(data[:copyEnd-start+1], source.Prefix[start:copyEnd+1])
 	}
 	if len(source.Samples) == 0 {
-		return data, nil
+		return nil
 	}
 	block, err := aes.NewCipher(source.Key)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	index := sort.Search(len(source.Samples), func(i int) bool { return int64(source.Samples[i].Offset+source.Samples[i].Size) > start })
 	for ; index < len(source.Samples); index++ {
@@ -679,10 +713,10 @@ func (source *miniReelRangeSource) readAndTransform(ctx context.Context, start, 
 		}
 		fragment := data[from-start : to-start+1]
 		if err := decryptMiniReelCTRFragment(fragment, sample.IV, block, from-sampleStart); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return data, nil
+	return nil
 }
 
 func decryptMiniReelCTRFragment(data, iv []byte, block cipher.Block, offset int64) error {
