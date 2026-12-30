@@ -31,6 +31,8 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     // serialized onto the main thread.
     private volatile Session session;
     private MPVLib player;
+    // Isolated diagnostic branch only: never available in a production package.
+    private String decoderLabHwdec = "";
     private boolean enhancedScaling;
     private boolean hardwareInPlaceDisabled;
     private volatile boolean inPlaceReplaceAvailable;
@@ -364,8 +366,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             option(active, "config", "no"); option(active, "terminal", "no");
             option(active, "vo", "gpu"); option(active, "gpu-context", "android");
             option(active, "opengl-es", "yes");
-            option(active, "hwdec", MpvPortraitAspectPolicy.hwdec(android.os.Build.MODEL,
-                MpvDecodeMode.stored(decoderMode()), false));
+            option(active, "hwdec", requestedHwdec(MpvDecodeMode.stored(decoderMode()), false));
             option(active, "keepaspect", "yes"); option(active, "panscan", "0");
             option(active, "video-align-x", "0"); option(active, "video-align-y", "0");
             ActivityManager manager = (ActivityManager) web.getContext().getSystemService(Context.ACTIVITY_SERVICE);
@@ -667,8 +668,22 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         handler.removeCallbacks(target.timeout);
         refreshInPlaceReplaceAvailability();
     }
-    private static String activeHwdec(Session target) {
-        return MpvPortraitAspectPolicy.hwdec(android.os.Build.MODEL, target.mode, target.softwareFallback);
+    void setDecoderLabHwdec(String requested) {
+        if (!BuildConfig.DEBUG || !web.getContext().getPackageName().endsWith(".decoderlab.debug")
+                || player != null || session != null) throw new IllegalStateException("decoder lab only before source");
+        if (!"mediacodec".equals(requested) && !"mediacodec-copy".equals(requested))
+            throw new IllegalArgumentException("invalid decoder lab path");
+        decoderLabHwdec = requested;
+    }
+    private String requestedHwdec(MpvDecodeMode mode, boolean softwareFallback) {
+        // Preserve production recovery, and independently report the actual decoder;
+        // a fallback cannot count as a successfully tested requested hardware mode.
+        if (mode == MpvDecodeMode.AUTOMATIC && !softwareFallback && !decoderLabHwdec.isEmpty())
+            return decoderLabHwdec;
+        return MpvPortraitAspectPolicy.hwdec(android.os.Build.MODEL, mode, softwareFallback);
+    }
+    private String activeHwdec(Session target) {
+        return requestedHwdec(target.mode, target.softwareFallback);
     }
     private void maybeApplyPortraitAspect(Session target) {
         if (!current(target) || target.player == null || !target.output.loaded

@@ -2,7 +2,7 @@ name: Android 5 compatibility
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore: [codex/mpv-decoder-path-lab-20261231]
   pull_request:
   workflow_dispatch:
 

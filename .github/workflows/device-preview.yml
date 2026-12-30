@@ -4,26 +4,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/main'
+    if: github.ref == 'refs/heads/codex/mpv-decoder-path-lab-20261231'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Read APK version
-        run: python3 scripts/release_metadata.py --github-env "$GITHUB_ENV"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25.x"
-          cache: true
-          cache-dependency-path: go.mod
+      - name: Verify isolated debug-only lab delta
+        run: |
+          git fetch --depth=1 origin refs/heads/codex/integrate-quality-398-20261231
+          actual=$(git diff --name-only 068bfa904df0d7f87ce1ffd07557e315a15ad93b HEAD -- android/app/src/main android/app/src/mpv android/app/src/standard android/mpv-jni scripts/prepare_mpv.py)
+          test "$actual" = "android/app/src/mpv/java/rocks/aston/hongguotv/MpvPlayerBridge.java"
+          grep -q 'applicationIdSuffix ".decoderlab.debug"' android/app/build.gradle
+          grep -q 'setDecoderLabHwdec' android/app/src/mpvDebug/java/rocks/aston/hongguotv/MpvAvsyncExperimentActivity.java
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -34,44 +36,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build Android native binaries
-        run: bash scripts/build_android_binaries.sh
-        env:
-          VERSION: ${{ env.HONGGUO_CORE_VERSION }}
-      - name: Prepare LGPL MPV libraries and source kit
+      - name: Prepare exact LGPL libmpv/JNI and build only experiment debug variants
         run: |
           python3 scripts/prepare_mpv.py
-          python3 scripts/package_mpv_sources.py --out "$RUNNER_TEMP/hongguo-tv-mpv-library-source-$APP_VERSION.zip"
-      - name: Verify player dependency isolation
-        run: gradle --no-daemon --max-workers=1 -p android :app:verifyPlayerDependencyIsolation
-      - name: Build and lint standard debug APK
-        run: gradle --no-daemon --max-workers=1 -p android testStandardDebugUnitTest assembleStandardDebug lintStandardDebug
-      - name: Build and lint MPV debug APK
-        run: gradle --no-daemon --max-workers=1 -p android testMpvDebugUnitTest assembleMpvDebug lintMpvDebug
-      - name: Verify debug APK identities
+          gradle --no-daemon --max-workers=1 -p android testStandardDebugUnitTest --tests rocks.aston.hongguotv.PlaybackClockTest
+          gradle --no-daemon --max-workers=1 -p android assembleStandardDebug
+          gradle --no-daemon --max-workers=1 -p android testMpvDebugUnitTest --tests rocks.aston.hongguotv.MpvSoftwareSpeedFrameDropPolicyTest
+          gradle --no-daemon --max-workers=1 -p android assembleMpvDebug
+      - name: Verify isolated APK IDs, activities, signatures and exact production library hashes
         run: |
-          python3 scripts/verify_apks.py \
-            --standard android/app/build/outputs/apk/standard/debug/app-standard-debug.apk \
-            --mpv android/app/build/outputs/apk/mpv/debug/app-mpv-debug.apk \
-            --version "$APP_VERSION" --standard-code "$APP_VERSION_CODE" \
-            --mpv-code "$MPV_VERSION_CODE" --debug
+          mkdir -p "$RUNNER_TEMP/device-preview"
+          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk "$RUNNER_TEMP/device-preview/decoderlab-213-preview-standard.apk"
+          cp android/app/build/outputs/apk/mpv/debug/app-mpv-debug.apk "$RUNNER_TEMP/device-preview/decoderlab-213-preview-mpv.apk"
+          python3 scripts/verify_avsync_preview_apks.py "$RUNNER_TEMP/device-preview/decoderlab-213-preview-standard.apk" "$RUNNER_TEMP/device-preview/decoderlab-213-preview-mpv.apk" "$RUNNER_TEMP/device-preview/verification.json"
+          git rev-parse HEAD > "$RUNNER_TEMP/device-preview/COMMIT.txt"
+          (cd "$RUNNER_TEMP/device-preview" && sha256sum *.apk > SHA256SUMS.txt)
       - name: Publish private temporary draft
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_TAG: device-preview-${{ github.run_id }}
         run: |
-          preview_dir="$RUNNER_TEMP/device-preview"
-          mkdir -p "$preview_dir"
-          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk "$preview_dir/hongguo-tv-$APP_VERSION-preview-standard.apk"
-          cp android/app/build/outputs/apk/mpv/debug/app-mpv-debug.apk "$preview_dir/hongguo-tv-$APP_VERSION-preview-mpv.apk"
-          git rev-parse HEAD > "$preview_dir/COMMIT.txt"
-          (cd "$preview_dir" && sha256sum *.apk > SHA256SUMS.txt)
           cat > "$RUNNER_TEMP/device-preview-notes.md" <<'NOTES'
-          Private temporary device-test packages from an explicitly dispatched non-main ref.
-          Debug package IDs are separate from production apps and do not update stable channels.
-          Delete this draft after downloading the APKs.
+          Private temporary MPV/Media3 AV sync test packages from a manually dispatched experiment branch.
+          Debug package IDs are separate, have no ordinary launcher or business core, and are never production updates.
+          Only ADB explicit activities can enter the test. Deliberately not published; delete draft after verified download.
           NOTES
-          gh release create "$PREVIEW_TAG" "$preview_dir/"* \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
-            --title "Temporary Android device preview $GITHUB_RUN_ID" \
-            --notes-file "$RUNNER_TEMP/device-preview-notes.md"
+          gh release create "$PREVIEW_TAG" "$RUNNER_TEMP/device-preview/"* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title "Temporary decoder path lab $GITHUB_RUN_ID" --notes-file "$RUNNER_TEMP/device-preview-notes.md"

@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+    <!-- Device experiment has no regular launcher, no account/core or updater entry. -->
+    <application android:label="Hongguo AV sync experiment (standard)" tools:replace="android:label">
+        <activity android:name=".MainActivity" tools:node="remove" />
+        <receiver android:name=".TvHomeChannelReceiver" tools:node="remove" />
+        <service android:name=".CoreService" tools:node="remove" />
+        <activity android:name=".Media3AvsyncExperimentActivity"
+                  android:screenOrientation="landscape" android:exported="true" />
+    </application>
+</manifest>
