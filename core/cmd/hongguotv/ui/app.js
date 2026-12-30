@@ -3289,6 +3289,17 @@
     var audio = webosShell && window.HongguoWebOSAudio;
     return !webosShell || !!(audio && audio.supported && audio.isEnabled());
   }
+  function updatePlaybackBuffer() {
+    if (!window.HongguoPlaybackBuffer) return;
+    var video = document.getElementById('hero-video');
+    var mse = window.HongguoWebOSMSE, decoder = window.HongguoWindowsDecoder;
+    var overrides = null;
+    // The WASM video frame queue is not an audio+video buffered time range.
+    if (decoder && decoder.current && decoder.current() === 'wasm') overrides = { unsupported: true };
+    // MSE's raw timeline spans episodes; only its mapped active-episode end is meaningful.
+    else if (mse && mse.isBufferTimelineActive && mse.isBufferTimelineActive()) overrides = { end: mse.bufferedEpisodeEnd };
+    window.HongguoPlaybackBuffer.render(document.getElementById('control-buffered'), video, overrides);
+  }
   function updatePlaybackControls() {
     var video = document.getElementById('hero-video');
     var duration = Number.isFinite(video.duration) ? video.duration : 0;
@@ -3305,6 +3316,7 @@
     var fill = progress.querySelector('span');
     var width = (duration ? position / duration * 100 : 0) + '%';
     if (fill.style.width !== width) fill.style.width = width;
+    if (typeof updatePlaybackBuffer === 'function') updatePlaybackBuffer();
     var paused = video.paused || video.ended;
     setControlIcon('pause', paused ? uiText('ui.play', '播放') : uiText('ui.pause', '暂停'), paused ? 'icon-play' : 'icon-pause');
     var speedLabel = video.playbackRate + 'x';
@@ -10565,6 +10577,8 @@
     }
   });
   media.addEventListener('emptied', updatePlaybackControls);
+  media.addEventListener('progress', function () { if (typeof updatePlaybackBuffer === 'function' && !shell.classList.contains('is-controls-hidden')) updatePlaybackBuffer(); });
+  media.addEventListener('seeking', function () { if (typeof updatePlaybackBuffer === 'function') updatePlaybackBuffer(); });
   media.addEventListener('waiting', function () {
     resetNextSeasonHint();
     if (!activePlayback) return;

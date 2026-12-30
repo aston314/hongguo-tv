@@ -44,7 +44,7 @@
   // the page reloads. Never match a persisted snapshot from an earlier page.
   var diagnosticPage = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
   var nativeDiagnosticId = '';
-  var state = { source: '', currentTime: 0, startPosition: 0, duration: NaN, paused: true, ended: false, seeking: false,
+  var state = { source: '', currentTime: 0, startPosition: 0, duration: NaN, bufferedEnd: null, paused: true, ended: false, seeking: false,
     readyState: 0, videoWidth: 0, videoHeight: 0, seekPending: false, playbackRate: 1, volume: 1, muted: true, started: false };
   function now() { return Date.now(); }
   function browserVersion() {
@@ -399,7 +399,7 @@
     dispatch('nativefallbackend');
     try {
       state.source = source;
-      state.currentTime = position; state.duration = NaN; state.readyState = 0;
+      state.currentTime = position; state.duration = NaN; state.bufferedEnd = null; state.readyState = 0;
       state.videoWidth = 0; state.videoHeight = 0; state.ended = false; state.seeking = false; state.started = false;
       domVideo.src = source;
       domVideo.playbackRate = state.playbackRate;
@@ -478,7 +478,7 @@
     attempt = newAttempt();
     nativeAttempted = primaryMedia3;
     state.source = next;
-    state.currentTime = 0; state.startPosition = 0; state.duration = NaN; state.paused = true; state.ended = false;
+    state.currentTime = 0; state.startPosition = 0; state.duration = NaN; state.bufferedEnd = null; state.paused = true; state.ended = false;
     state.seeking = false; state.readyState = 0; state.videoWidth = 0; state.videoHeight = 0;
     state.seekPending = false; state.started = false;
     // The MPV edition never loads media into WebView, including between episodes.
@@ -517,7 +517,7 @@
       nativeRequested = false;
       nativeDiagnosticId = '';
       proxy.error = null;
-      state.currentTime = state.startPosition; state.duration = NaN; state.paused = true; state.ended = false; state.seeking = false;
+      state.currentTime = state.startPosition; state.duration = NaN; state.bufferedEnd = null; state.paused = true; state.ended = false; state.seeking = false;
       state.readyState = 0; state.videoWidth = 0; state.videoHeight = 0; state.seekPending = false; state.started = false;
       var preservePlayer = !!(primaryMedia3 && state.source &&
         (preserveNativePlayerForLoad || preserveNativePlayerNextSource));
@@ -556,10 +556,16 @@
     classList: domVideo.classList,
     style: domVideo.style,
     error: null,
-    networkState: 0,
-    buffered: { length: 0, start: function () { return 0; }, end: function () { return 0; } }
+    networkState: 0
   };
   Object.defineProperties(proxy, {
+    buffered: { get: function () {
+      if (!isNative()) return domVideo.buffered;
+      var end = state.bufferedEnd, from = state.currentTime;
+      return typeof end === "number" && isFinite(end) && end > from && !state.seeking ?
+        { length: 1, start: function () { return from; }, end: function () { return end; } } :
+        { length: 0, start: function () { return 0; }, end: function () { return 0; } };
+    } },
     src: { get: function () { return isNative() ? state.source : domVideo.src; }, set: function (value) {
       var next = value == null ? '' : String(value);
       if (!isNative()) {
@@ -568,7 +574,7 @@
       if (next !== state.source || prefersPrimaryMedia3() !== primaryMedia3) { resetToDomSource(next); return; }
       state.source = next; proxy.networkState = state.source ? 2 : 0; if (!state.source) setClass('has-source', false);
     } },
-    currentTime: { get: function () { return isNative() ? state.currentTime : domVideo.currentTime; }, set: function (value) { if (!isNative()) { domVideo.currentTime = value; return; } var next = Number(value); if (!isFinite(next)) return; state.seeking = true; state.seekPending = true; state.currentTime = Math.max(0, next); dispatch('seeking'); if (bridge.seekTo) try { bridge.seekTo(state.currentTime); } catch (ignored) {} } },
+    currentTime: { get: function () { return isNative() ? state.currentTime : domVideo.currentTime; }, set: function (value) { if (!isNative()) { domVideo.currentTime = value; return; } var next = Number(value); if (!isFinite(next)) return; state.seeking = true; state.seekPending = true; state.bufferedEnd = null; state.currentTime = Math.max(0, next); dispatch('seeking'); if (bridge.seekTo) try { bridge.seekTo(state.currentTime); } catch (ignored) {} } },
     duration: { get: function () { return isNative() ? state.duration : domVideo.duration; } },
     paused: { get: function () { return isNative() ? state.paused : domVideo.paused; } },
     ended: { get: function () { return isNative() ? state.ended : domVideo.ended; } },
@@ -625,7 +631,7 @@
         state.source = queued.data.path;
         sourceCodec = queued.data.video_codec || '';
         sourceWidth = Number(queued.data.video_width) || 0; sourceHeight = Number(queued.data.video_height) || 0; preparedEpisode = false;
-        state.currentTime = 0; state.startPosition = 0; state.duration = NaN;
+        state.currentTime = 0; state.startPosition = 0; state.duration = NaN; state.bufferedEnd = null;
         state.ended = false; state.seeking = false; state.seekPending = false; state.started = false;
         state.readyState = 1; state.videoWidth = 0; state.videoHeight = 0;
         nativeRequested = true; proxy.error = null;
@@ -672,7 +678,7 @@
         } else fallbackToDom();
       }
     },
-    progress: function (id, position, duration) {
+    progress: function (id, position, duration, bufferedPosition) {
       if (!isNative() || id !== loadId) return;
       // PlayerBridge reports both values in milliseconds. Keep the adapter's
       // HTMLMediaElement-compatible state in seconds; leaving position in ms
@@ -682,6 +688,8 @@
       state.currentTime = isFinite(positionMs) && positionMs >= 0 ? positionMs / 1000 : 0;
       state.duration = isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : NaN;
       if (isFinite(state.duration) && state.currentTime > state.duration) state.currentTime = state.duration;
+      // Optional fourth argument is the native engine’s actual buffered time in ms. Older bridges (including MPV) leave it unknown.
+      state.bufferedEnd = !fixedNative && typeof bufferedPosition === "number" && isFinite(bufferedPosition) && bufferedPosition >= 0 && isFinite(state.duration) ? Math.min(state.duration, bufferedPosition / 1000) : null;
       if (state.seekPending) { state.seekPending = false; state.seeking = false; dispatch('seeked'); } else state.seeking = false; dispatch('timeupdate');
     }
   };

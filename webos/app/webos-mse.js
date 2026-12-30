@@ -844,6 +844,22 @@
     canHandoff: function (path) { return !!(state.active && state.handoff && state.handoff.targetPath === path); },
     ensureHooks: installVideoHooks,
     isEnabled: isMseEnabled,
+    isBufferTimelineActive: function () { return state.active; },
+    bufferedEpisodeEnd: function () {
+      // A raw MSE TimeRanges can include both adjacent episodes. Convert only
+      // the continuous range covering the real current time to local episode time.
+      var seg = getViewSeg();
+      if (!state.active || state.handoff || !seg || !videoEl || !isFinite(seg.duration)) return null;
+      var position = getRawCurrentTime();
+      try {
+        var ranges = videoEl.buffered;
+        for (var i = 0; i < Math.min(ranges.length, 128); i++) {
+          var start = ranges.start(i), end = ranges.end(i);
+          if (start <= position && end > position) return Math.min(seg.duration, Math.max(0, end - seg.start));
+        }
+      } catch (e) {}
+      return null;
+    },
     setEnabled: setMseEnabled,
     teardown: teardown,
     getStatusText: function () {
