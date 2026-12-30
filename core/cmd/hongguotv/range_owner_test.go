@@ -155,3 +155,21 @@ func TestNativeRangeOwnerLocalHeaderRemovedBeforeHandler(t *testing.T) {
 		t.Fatal("ownership missing from request context")
 	}
 }
+
+func TestNativeRangeOwnerExpiresWithoutNewForegroundLoad(t *testing.T) {
+	registry := rangeOwnerRegistry{lifetime: 50 * time.Millisecond}
+	registry.apply(1, ownerTestToken, ownerTestProof)
+	g, done := registry.begin(ownerRequest(http.MethodGet, ownerTestToken, ownerTestProof), ownerTestToken)
+	defer done()
+	if !g.eligible() {
+		t.Fatal("fresh owner did not qualify")
+	}
+	select {
+	case <-g.ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("lease did not expire")
+	}
+	if g.eligible() {
+		t.Fatal("expired lease qualified")
+	}
+}

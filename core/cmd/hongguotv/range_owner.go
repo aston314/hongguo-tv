@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // The only way to establish ownership is the Android parent's private process
 // stdin. HTTP headers are proofs of an existing owner, never activation.
 // No window size or playback delivery behavior is changed in this candidate.
 const nativeRangeOwnerHeader = "X-Hongguo-Native-Range-Owner"
+const nativeRangeOwnerLifetime = 5 * time.Minute
 
 var rangeOwnerToken = regexp.MustCompile("^[a-f0-9]{24}$")
 var rangeOwnerProof = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -29,6 +31,7 @@ type rangeOwnerRegistry struct {
 	ownerCtx     context.Context
 	cancel       context.CancelFunc
 	readers      map[string]int
+	lifetime     time.Duration
 }
 
 func (o *rangeOwnerRegistry) apply(generation uint64, token, proof string) bool {
@@ -44,7 +47,11 @@ func (o *rangeOwnerRegistry) apply(generation uint64, token, proof string) bool 
 	o.generation = generation
 	o.token, o.proof = token, proof
 	if token != "" {
-		o.ownerCtx, o.cancel = context.WithCancel(context.Background())
+		lifetime := o.lifetime
+		if lifetime <= 0 || lifetime > nativeRangeOwnerLifetime {
+			lifetime = nativeRangeOwnerLifetime
+		}
+		o.ownerCtx, o.cancel = context.WithTimeout(context.Background(), lifetime)
 	}
 	return true
 }
@@ -118,7 +125,7 @@ func (o *rangeOwnerRegistry) begin(r *http.Request, token string) (*nativeRangeG
 	if err == nil && remote != nil && remote.IsLoopback() && local != nil && r.Host == local.String() &&
 		r.URL.EscapedPath() == "/minireel-proxy/media/"+token+".mp4" && r.URL.RawQuery == "" && !r.URL.ForceQuery && r.URL.Fragment == "" &&
 		len(proof) == 1 && subtle.ConstantTimeCompare([]byte(proof[0]), []byte(o.proof)) == 1 && token == o.token &&
-		o.ownerCtx != nil && o.readers[token] == 1 {
+		o.ownerCtx != nil && o.ownerCtx.Err() == nil && o.readers[token] == 1 {
 		grant = &nativeRangeGrant{registry: o, token: token, generation: o.generation, ctx: o.ownerCtx}
 	}
 	return grant, func() {
@@ -140,7 +147,7 @@ func (g *nativeRangeGrant) eligible() bool {
 	}
 	g.registry.mu.Lock()
 	defer g.registry.mu.Unlock()
-	return !g.closed && g.registry.generation == g.generation && g.registry.token == g.token && g.registry.readers[g.token] == 1
+	return !g.closed && g.ctx.Err() == nil && g.registry.generation == g.generation && g.registry.token == g.token && g.registry.readers[g.token] == 1
 }
 
 type nativeRangeGrantContextKey struct{}
