@@ -50,7 +50,7 @@ button:focus { outline: none; }
 .watching-return-meta { display: block; margin-top: 3px; color: #b7b8c6; font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .watching-return-tooltip { position: fixed; z-index: 25; width: 230px; max-width: calc(100vw - 16px); padding: 12px 15px; border: 1px solid #4a4a58; border-radius: 8px; color: #f7f7fb; background: #24242f; pointer-events: none; }
 .watching-return-tooltip strong { display: block; margin-top: 3px; font-size: 16px; overflow-wrap: break-word; }
-.app-shell.sidebar-icons .watching-return { justify-content: center; padding: 7px; }
+.app-shell.sidebar-icons .watching-return { justify-content: center; padding: 6px; }
 .app-shell.sidebar-icons .watching-return-copy { display: none; }
 @media (max-height: 560px) { .watching-return-wrap { padding-top: 6px; } .watching-return { padding: 7px; } .watching-return-poster { height: 46px; } .app-shell.has-watching-return .side-nav { gap: 3px; padding-top: 4px; padding-bottom: 4px; } }
 /* Absolute badges do not move the label or add a remote focus target.
@@ -65,7 +65,9 @@ button:focus { outline: none; }
 
 /* Both rail widths are fixed preferences; focus never changes the layout. */
 /* Trim outer whitespace so navigation icons, focus targets and the return card keep their size. */
-.app-shell.sidebar-icons .sidebar { flex-basis: 88px; padding-left: 7px; padding-right: 7px; }
+.app-shell.sidebar-icons .sidebar { flex-basis: 68px; padding-left: 5px; padding-right: 5px; }
+/* Keep 3px focus rings clear of the scrollport while removing horizontal whitespace. */
+.app-shell.sidebar-icons .side-nav { padding-left: 4px; padding-right: 4px; }
 .app-shell.sidebar-icons .brand { flex-shrink: 0; justify-content: center; padding: 0; }
 .app-shell.sidebar-icons .brand > span:last-child,
 .app-shell.sidebar-icons .side-item > span { display: none; }
@@ -73,7 +75,7 @@ button:focus { outline: none; }
 .app-shell.sidebar-icons .brand-mark { flex: 0 0 32px; width: 32px; height: 32px; }
 .app-shell.sidebar-icons .side-item { display: block; flex-shrink: 0; padding: 9px 0; text-align: center; }
 .app-shell.sidebar-icons .side-icon { width: 36px; height: 36px; vertical-align: middle; }
-.app-shell.sidebar-icons .main-surface { width: calc(100% - 88px); }
+.app-shell.sidebar-icons .main-surface { width: calc(100% - 68px); }
 
 .main-surface { position: relative; display: flex; flex: 1 1 auto; width: calc(100% - 200px); min-width: 0; flex-direction: column; background: #111217; }
 .main-surface.has-playback-drawer #hero { flex: 1 1 auto; width: calc(100% - 320px); }

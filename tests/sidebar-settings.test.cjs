@@ -183,3 +183,12 @@ test('settings remote focus follows the visible card order and keeps version upd
   assert.equal(c.moveFrom(hevcHardware,'down'),update);
   assert.equal(c.moveFrom(update,'up'),hevcAuto,'Android 7–9 returns to the last visible playback card');
 });
+
+test('icon-only rail uses compact width and matching content geometry without altering expanded rail', () => {
+  const css = fs.readFileSync(require.resolve('../core/cmd/hongguotv/ui/app.css'), 'utf8');
+  assert.match(css, /\.app-shell\.sidebar-icons \.sidebar \{ flex-basis: 68px; padding-left: 5px; padding-right: 5px; \}/);
+  assert.match(css, /\.app-shell\.sidebar-icons \.main-surface \{ width: calc\(100% - 68px\); \}/);
+  assert.match(css, /\.app-shell\.sidebar-icons \.side-nav \{ padding-left: 4px; padding-right: 4px; \}/);
+  assert.match(css, /\.app-shell\.sidebar-icons \.side-icon \{ width: 36px; height: 36px;/);
+  assert.match(css, /\.sidebar \{ display: flex; flex: 0 0 200px;/);
+});
