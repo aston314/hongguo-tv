@@ -6271,7 +6271,7 @@
       }
       if (warm.pending || warm.done || Date.now() < warm.retryAt) return;
       warm.pending = true;
-      function finishWarm(data) {
+      var finishWarm = function (data) {
         warm.pending = false;
         warm.retryAt = Date.now() + 30000;
         var current = typeof episodePrefetch.peek === 'function' ? episodePrefetch.peek() : null;
@@ -6280,7 +6280,7 @@
             current.target.vid !== target.vid) return;
         warm.done = true;
         prewarmEpisodeCover({ series_id: target.series_id, vid: target.vid, episode: targetEpisode }, data, playback);
-      }
+      };
       engagement.prewarm(target).then(finishWarm, function () { finishWarm(null); });
     }
   }

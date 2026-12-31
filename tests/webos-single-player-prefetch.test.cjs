@@ -180,3 +180,13 @@ test('optional next-episode cover prewarm attaches once, retries failure after 3
   requests[2].resolve({episode_cover:'stale.jpg'});requests[3].resolve({episode_cover:'new.jpg'});await tick();
   assert.deepEqual(covers,[['222','fixture.jpg'],['333','new.jpg']]);
 });
+
+test('Android 5 strict-mode WebView parses the optional next-episode prewarm callback as an ES5 function expression',()=>{
+  // Legacy V8 rejects FunctionDeclaration inside an if block in strict
+  // mode before executing any app.js code. Modern Node accepts ES2015
+  // block declarations, so the functional prewarm test cannot catch this.
+  const method=app.slice(app.indexOf('  function maybePrefetchNextEpisode('),app.indexOf('  function holdPlaybackAudio('));
+  assert.match(app, /^\(function \(\) \{\s*'use strict';/);
+  assert.doesNotMatch(method,/^\s+function\s+finishWarm\s*\(/m);
+  assert.match(method,/var finishWarm\s*=\s*function\s*\(data\)\s*\{/);
+});
