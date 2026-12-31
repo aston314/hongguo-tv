@@ -142,6 +142,9 @@
       var originalViewport = [innerWidth, innerHeight];
       var miniSource = video.currentSrc, miniPosition = video.currentTime;
       if (!mini || !await mini.request(true)) throw new Error('mini player entry failed');
+      var entryCheck = await send('heartbeat', {});
+      report.miniEntry = { viewport: [innerWidth, innerHeight], nativeGeometry: entryCheck.windowGeometry,
+        aspectState: entryCheck.miniAspectState, windowState: JSON.parse(await window.go.main.desktopApp.GetWindowState()) };
       await waitFor('compact mini player layout', function () { return innerWidth < 600 && innerHeight < 650; }, 10000);
       await sleep(1000);
       var miniWindow = JSON.parse(await window.go.main.desktopApp.GetWindowState());
@@ -185,6 +188,11 @@
     } catch (error) {
       report.failure = String(error.message || error).replace(/https?:\/\/\S+/g, '[URL omitted]');
       report.last = sample();
+      try {
+        var failureCheck = await send('heartbeat', {});
+        report.failureWindow = { nativeGeometry: failureCheck.windowGeometry, aspectState: failureCheck.miniAspectState,
+          windowState: JSON.parse(await window.go.main.desktopApp.GetWindowState()) };
+      } catch (ignoredWindow) {}
       try { await capture('failure'); } catch (ignored) {}
     }
     await send('report', report);
