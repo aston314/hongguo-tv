@@ -518,6 +518,7 @@
   "account.mergeHistory": "ログイン前の記録を統合",
   "settings.currentVersion": "現在のバージョン ",
   "settings.openFolder": "保存先フォルダーを開く",
+  "settings.updateZipPath": "更新 ZIP の保存先：",
   "settings.licenses": "オープンソースライセンス",
   "settings.playbackDescription": "自動デコードではハードウェアアクセラレーションを優先します。映像に問題がある場合はソフトウェアデコードを選択できます。次の再生または話数切り替えから有効になります。",
     "settings.playbackRoute": "再生方式",

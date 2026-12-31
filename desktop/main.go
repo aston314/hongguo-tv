@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -78,28 +77,7 @@ func (a *desktopApp) AutomaticCheckUpdate() {
 func (a *desktopApp) MarkUpdateNotified(code int) { a.updater.markNotified(code) }
 func (a *desktopApp) DownloadUpdate()             { a.updater.download() }
 func (a *desktopApp) OpenUpdateFolder() {
-	status := a.updater.snapshot()
-	if status.State != "ready" || status.File == "" {
-		return
-	}
-	// The folder opener only receives a path produced by this updater.
-	directory := filepath.Dir(status.File)
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("explorer.exe", directory)
-	} else if runtime.GOOS == "linux" {
-		cmd = exec.Command("xdg-open", directory)
-	} else {
-		cmd = exec.Command("/usr/bin/open", directory)
-	}
-	configureProcess(cmd)
-	go func() {
-		if err := cmd.Run(); err != nil {
-			a.updater.mu.Lock()
-			a.updater.status.Message = "无法打开文件夹，ZIP 已保存在下载目录。"
-			a.updater.mu.Unlock()
-		}
-	}()
+	go a.updater.openReadyFolder(desktopOpenUpdateDirectory)
 }
 
 func (a *desktopApp) FinishExit() {

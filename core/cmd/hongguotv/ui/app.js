@@ -11092,11 +11092,21 @@
     return true;
   }
 
+  function renderDesktopUpdatePath(data) {
+    var row = document.getElementById('desktop-update-path');
+    var file = document.getElementById('desktop-update-file');
+    if (!row || !file) return;
+    var path = data.desktop && data.state === 'ready' && typeof data.file === 'string' ? data.file : '';
+    row.classList.toggle('is-hidden', !path);
+    if (file.textContent !== path) file.textContent = path;
+  }
+
   var appUpdates = window.HongguoAppUpdates.create({
     bridge: window.HongguoTVUpdates,
     canPrompt: canShowAppUpdate,
     foreground: function () { return !applicationInBackground && !applicationHidden(); },
     render: function (data) {
+      renderDesktopUpdatePath(data);
       var updateAvailable = !!(data.supported && data.update_available);
       document.getElementById("update-sidebar-badge").classList.toggle("is-hidden", !updateAvailable);
       document.getElementById("update-system-badge").classList.toggle("is-hidden", !updateAvailable);

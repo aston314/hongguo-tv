@@ -2,7 +2,7 @@ name: Desktop window checks
 
 on:
   push:
-    branches: [main, codex/desktop-mini-titlebar, codex/desktop-media-cache-391, codex/hongguo-next-integration, codex/hongguo-update-route-395]
+    branches: [main, codex/desktop-mini-titlebar, codex/desktop-media-cache-391, codex/hongguo-next-integration, codex/hongguo-update-route-395, codex/desktop-update-folder-396]
     paths: ['desktop/**', 'core/cmd/hongguotv/ui/desktop*', 'tests/desktop*', '.github/workflows/desktop-window-checks.yml']
   pull_request:
     paths: ['desktop/**', 'core/cmd/hongguotv/ui/desktop*', 'tests/desktop*', '.github/workflows/desktop-window-checks.yml']
@@ -54,7 +54,7 @@ jobs:
       - name: Verify real Wails and WebView2 window transitions
         if: runner.os == 'Windows'
         working-directory: desktop
-        run: go test -tags production -v -run '^TestWindowsWebViewWindowTransitions$' -timeout 120s
+        run: go test -tags production -v -run '^Test(WindowsWebViewWindowTransitions|WindowsShellOpenUpdateDirectory)$' -timeout 120s
         env:
           HONGGUO_WINDOWS_WEBVIEW_TEST: '1'
       - name: Test Linux native windows

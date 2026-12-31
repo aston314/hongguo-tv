@@ -518,6 +518,7 @@
   "account.mergeHistory": "合併登入前記錄",
   "settings.currentVersion": "當前版本 ",
   "settings.openFolder": "打開所在資料夾",
+  "settings.updateZipPath": "更新 ZIP 儲存路徑：",
   "settings.licenses": "開源許可",
   "settings.playbackDescription": "自動解碼優先嚐試硬件加速；畫面異常時可選軟體解碼。設定在下次播放或切集時生效。",
     "settings.playbackRoute": "播放方式",

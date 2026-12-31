@@ -521,6 +521,7 @@
     'account.mergeHistory': '合并登录前记录',
     'settings.currentVersion': '当前版本 ',
     'settings.openFolder': '打开所在文件夹',
+    'settings.updateZipPath': '更新 ZIP 保存路径：',
     'settings.licenses': '开源许可',
     'settings.playbackDescription': '自动解码优先尝试硬件加速；画面异常时可选软件解码。设置在下次播放或切集时生效。',
     "settings.playbackRoute": "播放方式",
