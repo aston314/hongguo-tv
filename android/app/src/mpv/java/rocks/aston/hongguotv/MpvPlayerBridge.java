@@ -32,6 +32,8 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     private volatile Session session;
     private MPVLib player;
     private boolean enhancedScaling;
+    private final boolean constrainedMemory;
+    private boolean retireIdleRequested;
     private boolean hardwareInPlaceDisabled;
     private volatile boolean inPlaceReplaceAvailable;
     private boolean playerSurfaceAttached;
@@ -93,6 +95,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
 
     MpvPlayerBridge(WebView web, FrameLayout holder) {
         this.web = web; this.holder = holder;
+        constrainedMemory = DeviceDiagnostics.constrainedMemory(web.getContext());
         portraitBackdrop = new PortraitBackdropCapture(web);
         preferences = web.getContext().getSharedPreferences("hongguo_mpv_playback", Context.MODE_PRIVATE);
         decodeMemory = new MpvDecodeMemory(preferences.getString(MpvDecodeMemory.STORAGE_KEY, null));
@@ -188,6 +191,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
     }
 
     private void requestPlay(String id, String source, JSONObject data) {
+        retireIdleRequested = false;
         if (stopFence.isActive()) {
             transition.queue(new Session(generation, id, source, data, MpvDecodeMode.stored(decoderMode())));
             return;
@@ -1069,6 +1073,22 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
         });
     }
     @JavascriptInterface public void stop() { handler.post(() -> { requestStop(null, null, null); holder.setVisibility(View.VISIBLE); holder.setAlpha(0f); }); }
+    // Explicit page departure only; normal episode transitions continue to reuse mpv.
+    @JavascriptInterface public void retireIdlePlayer() {
+        if (!constrainedMemory) return;
+        handler.post(() -> {
+            if (destroyed || session != null || transition.hasPendingSession()) return;
+            retireIdleRequested = true;
+            retireIdleIfReady();
+        });
+    }
+    private void retireIdleIfReady() {
+        if (!retireIdleRequested || destroyed || stopFence.isActive() || session != null ||
+                transition.hasPendingSession() || !playerQuiescent) return;
+        retireIdleRequested = false;
+        retire(player);
+        holder.setAlpha(0f); holder.setVisibility(View.GONE);
+    }
     @JavascriptInterface public void pause() { handler.post(() -> {
         if (stopFence.isActive()) { transition.setPlayIntent(false); return; }
         Session s = session; if (s != null) guarded(s, () -> { cancelStartupProgress(s); s.wantsPlay = false; if (s.player != null) s.player.setPropertyBoolean("pause", true); });
@@ -1270,6 +1290,7 @@ public final class MpvPlayerBridge implements NativePlayerAdapter, SurfaceHolder
             reusable, sameSurface, surfaceAvailable());
         if (!canReuse) retire(stopped);
         else playerQuiescent = true;
+        retireIdleIfReady();
         installPendingSessionIfReady();
     }
     private Session newSession(long generation, String id, String source, JSONObject data,

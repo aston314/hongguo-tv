@@ -212,6 +212,20 @@
     if (state) state.textContent = uiText('settings.currentLanguage', '当前：{language}', { language: current === 'zh-TW' ? uiText('settings.languageChineseTraditional', '繁體中文') : current === 'ja-JP' ? uiText('settings.languageJapanese', '日本語') : uiText('settings.languageChineseSimplified', '简体中文') });
   }
   var androidShell = /HongguoTV-Android/.test(navigator.userAgent);
+  var constrainedListMemory = false;
+  try { constrainedListMemory = androidShell && !!window.HongguoTVDiagnostics &&
+    typeof window.HongguoTVDiagnostics.isConstrainedMemory === 'function' && window.HongguoTVDiagnostics.isConstrainedMemory() === true; } catch (ignoredMemory) {}
+  var listImages = constrainedListMemory && window.HongguoListImages ? window.HongguoListImages.create({
+    containers: function () { return ['search-results', 'rank-list', 'new-grid', 'calendar-list', 'new-reservation-list',
+      'follow-grid', 'reservation-list', 'library-grid'].map(function (id) { return document.getElementById(id); }); },
+    bounds: function (container) {
+      var port = container.closest('#rank-list-scroll,.page-workspace,#search-page') || mainSurface;
+      var bounds = port.getBoundingClientRect(), main = mainSurface.getBoundingClientRect();
+      return { top: Math.max(bounds.top, main.top), bottom: Math.min(bounds.bottom, main.bottom) };
+    },
+    defer: function (run) { return setTimeout(run, 60); }, cancel: clearTimeout,
+    load: function (image, source) { applyCoverSource(image, source); }
+  }) : null;
   var webosShell = !!window.HongguoWebOS;
   // Explicit Wails configuration or ?platform=desktop; TV browser previews
   // retain the Android interaction model but do not expose native settings.
@@ -805,6 +819,7 @@
     return null;
   }
   function queueTailCheck() {
+    if (typeof listImages !== 'undefined' && listImages) listImages.schedule();
     clearTimeout(tailTimer); tailTimer = setTimeout(checkListTail, 80);
   }
   function checkListTail() {
@@ -915,7 +930,7 @@
       return writePlayerAction(Object.assign(session, { action: 'comment-delete', comment_id: row.__item.comment_id })).then(function () {
         if (epoch !== discussionEpoch) return true;
         var next = row.nextElementSibling || row.previousElementSibling;
-        if (row.__replyPager) row.__replyPager.cancel();
+        if (row.__replyPager) { row.__replyPager.release(); replyPagers = replyPagers.filter(function (pager) { return pager !== row.__replyPager; }); }
         row.remove(); confirmReturnFocus = next && next.classList.contains('discussion-item') ? next : document.getElementById('discussion-input');
         return true;
       }).catch(function (error) { if (epoch === discussionEpoch) document.getElementById('confirm-copy').textContent = localizedError(error, 'common.operationFailed', '操作未完成，请重试。'); return false; });
@@ -988,8 +1003,10 @@
     if (discussionSession) storeDraft(discussionDrafts, draftKey(discussionSession), document.getElementById('discussion-input').value);
     ++discussionEpoch; if (discussionRequest) discussionRequest.abort(); discussionRequest = null; discussionBusy = false; discussionSession = null;
     document.getElementById('discussion-input').readOnly = false; document.getElementById('discussion-send').removeAttribute('aria-busy');
-    replyPagers.forEach(function (pager) { pager.cancel(); }); replyPagers = [];
-    discussionOpen = false; discussionComposeAnchor = null; discussionPager.cancel(); shell.classList.remove('is-discussion-open');
+    replyPagers.forEach(function (pager) { pager.release(); }); replyPagers = [];
+    discussionOpen = false; discussionComposeAnchor = null; discussionReplyTarget = null; discussionPager.release(); shell.classList.remove('is-discussion-open');
+    document.getElementById('discussion-list').innerHTML = '';
+    document.getElementById('discussion-scroll').scrollTop = 0;
     document.getElementById('discussion-panel').classList.add('is-hidden'); document.getElementById('discussion-panel').setAttribute('aria-hidden', 'true');
     if (restore !== false) {
       var target = isFocusTarget(discussionReturn) ? discussionReturn : firstVisible('#hero-feed-focus') || activeSidebar();
@@ -1713,6 +1730,63 @@
   function firstNewReservationRow() { return firstVisible('.new-reservation-row'); }
   function firstCalendarDay() { return firstVisible('.calendar-day.is-active') || firstVisible('.calendar-day'); }
   function firstCalendarRow() { return firstVisible('.calendar-row'); }
+
+  // Park only paged list DOM on known memory-constrained Android devices.
+  // Keep full logical rows and upstream cursors; the currently visible page
+  // still supports normal D-pad, pointer scrolling and unlimited pagination.
+  function memoryPagedViews() {
+    return [searchPager, rankPager, newPager, calendarPager, reservationRankPager, reservationPager, followPager];
+  }
+  function listScrollPort(container) {
+    return container.closest('#rank-list-scroll,.page-workspace,#search-page') || mainSurface;
+  }
+  function capturePagedViews() {
+    if (!constrainedListMemory) return;
+    memoryPagedViews().forEach(function (pager) {
+      var container = pager.container;
+      if (!container || pager.renderParked || !pager.loaded || !container.getClientRects().length) return;
+      pager.parkedView = { scrollTop: listScrollPort(container).scrollTop, focus: {} };
+    });
+  }
+  function matchingFocus(container, key) {
+    if (!container || !key) return null;
+    var nodes = container.querySelectorAll('[data-focus]');
+    for (var i = 0; i < nodes.length; i++) if (nodes[i].dataset.focus === key && nodes[i].getClientRects().length) return nodes[i];
+    return null;
+  }
+  function refreshPagedViews() {
+    if (!constrainedListMemory) return;
+    memoryPagedViews().forEach(function (pager) {
+      var container = pager.container;
+      if (!container || !pager.loaded) return;
+      if (container.getClientRects().length) {
+        if (!pager.rebuild()) return;
+        var state = pager.parkedView;
+        pager.parkedView = null;
+        if (state) {
+          listScrollPort(container).scrollTop = state.scrollTop || 0;
+          Object.keys(state.focus).forEach(function (mode) {
+            var remembered = matchingFocus(container, state.focus[mode]);
+            if (remembered) lastPageFocus[mode] = remembered;
+          });
+        }
+      } else if (pager.park()) {
+        var saved = pager.parkedView || { scrollTop: 0, focus: {} };
+        Object.keys(lastPageFocus).forEach(function (mode) {
+          var remembered = lastPageFocus[mode];
+          if (remembered && container.contains(remembered)) {
+            if (remembered.dataset.focus) saved.focus[mode] = remembered.dataset.focus;
+            delete lastPageFocus[mode];
+          }
+        });
+        if (lastContentFocus && container.contains(lastContentFocus)) lastContentFocus = null;
+        if (typeof paintedFocus !== 'undefined' && paintedFocus && container.contains(paintedFocus)) paintFocus(null);
+        pager.parkedView = saved;
+        container.innerHTML = '';
+      }
+    });
+    if (listImages) listImages.schedule();
+  }
 
   function hideWorkspacePages() {
     if (typeof recommendedApps !== 'undefined' && recommendedApps) recommendedApps.hide();
@@ -4050,6 +4124,7 @@
     // Keep its playback and the user's history/settings untouched.
     idlePrefetchBlockedUntil = Date.now() + 30000;
     episodePrefetch.cancelPending();
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
   }
   function resumeFromBackground() {
     var wasBackground = applicationInBackground;
@@ -4473,7 +4548,7 @@
       tile.__entry = entry;
       keep[id] = true;
       var card = tile.querySelector('.library-card');
-      if (card.querySelector('img').alt !== entry.drama.title) setCover(card.querySelector('img'), entry.drama);
+      if (card.querySelector('img').alt !== entry.drama.title) setCover(card.querySelector('img'), entry.drama, true);
       updatePosterSeason(card.querySelector('.drama-poster'), entry.drama);
       var likeBadge = card.querySelector('.library-card-like-badge');
       likeBadge.classList.toggle('is-hidden', kind !== 'likes');
@@ -4969,9 +5044,13 @@
     return values.join(' · ') || uiText('app.name', '红果短剧');
   }
 
-  function setCover(image, item) {
+  function setCover(image, item, listCover) {
     image.alt = item.title || '';
     var source = item.cover_fallback || item.cover || '';
+    if (listCover && typeof listImages !== 'undefined' && listImages) { listImages.register(image, source); if (!source) applyCoverSource(image, source); return; }
+    applyCoverSource(image, source);
+  }
+  function applyCoverSource(image, source) {
     if (image.getAttribute('src') === source && image.complete && image.naturalWidth) return;
     var generation = image.__coverGeneration = (image.__coverGeneration || 0) + 1;
     image.classList.remove('is-empty');
@@ -4984,6 +5063,7 @@
     };
     image.onerror = function () {
       image.removeAttribute('src'); image.alt = ''; image.classList.add('is-empty');
+      if (image.getAttribute('data-list-cover') !== null) image.__listCoverFailed = true;
     };
     if (source) image.src = source;
     else image.onerror();
@@ -7099,6 +7179,7 @@
     var launchFromCard = shouldAutoCinemaForLaunch(pageMode(), returnFocus, startOptions);
     if (typeof notificationHidePopup === 'function') notificationHidePopup();
     var recommendation = rememberRecommendation();
+    if (typeof capturePagedViews === 'function') capturePagedViews();
     allPagers.forEach(function (pager) { pager.cancel(); });
     if (!isPlaybackPage()) resetPlayerUI();
     if (pageMode() !== 'player') {
@@ -7114,6 +7195,7 @@
     mainSurface.classList.remove('has-search', 'has-placeholder', 'has-workspace');
     hideWorkspacePages();
     searchPage.classList.add('is-hidden');
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
     if (searchDiscovery) searchDiscovery.hide(true);
     pagePlaceholder.classList.add('is-hidden');
     document.getElementById('page-context').textContent = uiText('ui.back', '← 返回');
@@ -7147,6 +7229,7 @@
       var reminder = focusables('.follow-notification-play').filter(function (node) { return node.dataset.focus === target.dataset.focus; })[0];
       goFocus(reminder || firstNotificationFocus());
     } else if (target && document.contains(target)) goFocus(target);
+    else if (target && target.dataset && target.dataset.focus && typeof matchingFocus === 'function') goFocus(matchingFocus(mainSurface, target.dataset.focus) || firstContentFocus());
     else goFocus(firstContentFocus());
   }
 
@@ -7251,7 +7334,7 @@
       var image = document.createElement('img');
       image.className = 'search-result-card-image';
       image.loading = 'lazy';
-      setCover(image, item);
+      setCover(image, item, true);
       var title = document.createElement('span');
       title.className = 'search-result-card-title';
       setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
@@ -8289,6 +8372,7 @@
       }).then(function () { if (radarRequest === request) radarRequest = null; });
   }
   function setRankView(view, focusAfter) {
+    if (typeof capturePagedViews === 'function') capturePagedViews();
     rankView = view === 'radar' ? 'radar' : 'official';
     var radar = rankView === 'radar';
     document.getElementById('rank-official-controls').classList.toggle('is-hidden', radar);
@@ -8297,6 +8381,7 @@
     document.querySelectorAll('.rank-view-tab').forEach(function (node) { var active = node.dataset.rankView === rankView; node.classList.toggle('is-active', active); node.setAttribute('aria-pressed', String(active)); });
     if (radarData) renderRadar();
     if (radar) loadRadar(false);
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
     if (focusAfter !== false) goFocus(radar ? firstRadarViewTab() || firstRadarOfficialTab() || firstRankView() : firstVisible('.rank-tab.is-active') || firstRankTab());
   }
 
@@ -8325,7 +8410,7 @@
       rank.textContent = String(item.rank || index + 1);
       var image = document.createElement('img');
       image.className = 'rank-row-image';
-      setCover(image, item);
+      setCover(image, item, true);
       var copy = document.createElement('span');
       copy.className = 'rank-row-copy';
       var title = document.createElement('span');
@@ -8381,7 +8466,7 @@
     (items || []).forEach(function (item) {
       var card = document.createElement('button');
       card.className = 'follow-card'; card.dataset.focus = 'follow-' + item.series_id;
-      var image = document.createElement('img'); image.className = 'follow-card-image'; setCover(image, item);
+      var image = document.createElement('img'); image.className = 'follow-card-image'; setCover(image, item, true);
       var copy = document.createElement('span'); copy.className = 'follow-card-copy';
       var title = document.createElement('strong'); setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
       var watched = item.latest_watched_episode || (libraryEntry(item.series_id) || {}).episode || 0;
@@ -8401,7 +8486,7 @@
       card.dataset.focus = prefix + item.series_id;
       var poster = document.createElement('span'); poster.className = 'new-card-poster drama-poster';
       var image = document.createElement('img');
-      image.className = 'new-card-image'; setCover(image, item);
+      image.className = 'new-card-image'; setCover(image, item, true);
       var episodeCount = document.createElement('span'); episodeCount.className = 'new-card-episodes'; episodeCount.textContent = item.episode_count ? uiText('ui.totalEpisodes', '共{count}集', { count: item.episode_count }) : '';
       poster.appendChild(image); if (episodeCount.textContent) poster.appendChild(episodeCount); updatePosterSeason(poster, item);
       var title = document.createElement('span'); title.className = 'new-card-title'; setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
@@ -8601,7 +8686,7 @@
       }
       var row = document.createElement('div'); row.className = 'publication-row ' + (reservations ? 'reservation-row' : 'calendar-row'); row.tabIndex = 0; row.dataset.reservationId = item.reservation_id || '';
       row.dataset.focus = (reservations ? 'reservation-' : 'calendar-') + (item.reservation_id || item.series_id); row.__item = item;
-      var image = document.createElement('img'); image.loading = 'lazy'; setCover(image, item); row.appendChild(image);
+      var image = document.createElement('img'); image.loading = 'lazy'; setCover(image, item, true); row.appendChild(image);
       var copy = document.createElement('div'); copy.className = 'publication-copy';
       var title = document.createElement('strong'); setContentText(title, item.title);
       var meta = document.createElement('span'); meta.textContent = dramaMeta(item);
@@ -8682,7 +8767,7 @@
         row.appendChild(rank);
       }
       var image = document.createElement('img');
-      image.loading = 'lazy'; setCover(image, item); row.appendChild(image);
+      image.loading = 'lazy'; setCover(image, item, showRank); row.appendChild(image);
       var copy = document.createElement('div'); copy.className = 'publication-copy';
       var title = document.createElement('strong'); setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
       var meta = document.createElement('span'); meta.textContent = (item.tags || []).slice(0, 3).join(' · ') || uiText('ui.newDrama', '新剧');
@@ -8785,12 +8870,14 @@
     document.getElementById('new-reservation-pagination').classList.toggle('is-hidden', !reservation);
   }
   function switchNewMode(mode) {
+    if (typeof capturePagedViews === 'function') capturePagedViews();
     newMode = mode === 'calendar' || mode === 'reservation' ? mode : 'recommend';
     document.querySelectorAll('.new-tab').forEach(function (node) { node.classList.toggle('is-active', node.dataset.newMode === newMode); });
     newPager.cancel(); calendarPager.cancel(); reservationRankPager.cancel(); renderNewMode();
     if (newMode === 'calendar') { if (!calendarPager.loaded) loadCalendar(); else queueTailCheck(); }
     else if (newMode === 'reservation') { if (!reservationRankPager.loaded) loadReservationRank(); else queueTailCheck(); }
     else { if (!newPager.loaded) loadNew(); else queueTailCheck(); }
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
   }
   function renderReservations(mode, restoring) {
     reservationMode = mode || reservationMode;
@@ -8838,6 +8925,7 @@
     return firstVisible('.follow-action') || firstVisible('.follow-card') || firstVisible('#follow-pagination .list-retry');
   }
   function switchFollowView(view, shouldFocus, restoring) {
+    if (typeof capturePagedViews === 'function') capturePagedViews();
     followView = view === 'notifications' || view === 'reservations' ? view : 'follow';
     var reservations = followView === 'reservations';
     var showNotifications = followView === 'notifications';
@@ -8870,6 +8958,7 @@
     } else {
       queueTailCheck();
     }
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
     if (shouldFocus !== false) goFocus(firstFollowViewFocus() || firstVisible('.follow-tab.is-active'));
   }
 
@@ -9683,7 +9772,10 @@
     // load() would issue a redundant native begin; HTML5 still needs load()
     // to release its decoder and buffered media.
     var adapter = typeof window !== 'undefined' ? window.HongguoNativePlaybackAdapter : null;
-    if (adapter && typeof adapter.isNative === 'function' && adapter.isNative()) return;
+    if (adapter && typeof adapter.isNative === 'function' && adapter.isNative()) {
+      if (typeof adapter.retireIdlePlayer === 'function') adapter.retireIdlePlayer();
+      return;
+    }
     // The HTML5-through-native adapter setter can assign an empty src string.
     // Remove the real attribute too, so load() does not request the page URL.
     if (adapter && typeof adapter.domVideo === 'function') adapter.domVideo().removeAttribute('src');
@@ -9726,6 +9818,7 @@
     var recommendation = rememberRecommendation();
     rememberWatchingReturn();
     settleRecommendationSave(recommendation, saveProgress(true));
+    if (typeof capturePagedViews === 'function') capturePagedViews();
     allPagers.forEach(function (pager) { pager.cancel(); });
     activePlayback = null;
     ++feedGeneration;
@@ -9821,6 +9914,7 @@
     document.getElementById('page-placeholder-copy').textContent = uiText('ui.pageNotReady', '这个页面的数据和交互正在接入。');
     showNotice(uiText('ui.pageEntered', '{page}页面已进入，下一步接入对应数据。', { page: label ? label.textContent : uiText('ui.page', '页面') }));
     }
+    if (typeof refreshPagedViews === 'function') refreshPagedViews();
     if (typeof syncPhoneSearch === 'function') syncPhoneSearch();
     if (!restoring) goFocus(firstContentFocus());
   }

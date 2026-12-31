@@ -14,6 +14,12 @@ public class PlaybackMemoryPolicyTest {
         assertTrue(PlaybackMemoryPolicy.RESUME_BUFFER_MS <= PlaybackMemoryPolicy.MIN_BUFFER_MS);
         assertTrue(PlaybackMemoryPolicy.MIN_BUFFER_MS <= PlaybackMemoryPolicy.MAX_BUFFER_MS);
     }
+    @Test public void tvVendorsMayOmitLowRamFlag() {
+        assertTrue(PlaybackMemoryPolicy.constrainedDevice(false, 2L * 1024 * 1024 * 1024, 256));
+        assertTrue(PlaybackMemoryPolicy.constrainedDevice(true, 4L * 1024 * 1024 * 1024, 256));
+        assertTrue(PlaybackMemoryPolicy.constrainedDevice(false, 0, 256));
+        assertFalse(PlaybackMemoryPolicy.constrainedDevice(false, 3L * 1024 * 1024 * 1024, 256));
+    }
     @Test public void ordinaryUiHiddenDoesNotDiscardSpeculation() {
         assertFalse(PlaybackMemoryPolicy.trimSpeculation(5));
         assertFalse(PlaybackMemoryPolicy.trimSpeculation(20));

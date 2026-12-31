@@ -11,6 +11,11 @@ final class PlaybackMemoryPolicy {
     static boolean constrained(boolean lowRam, int heapMiB) {
         return lowRam || heapMiB <= 128;
     }
+    // Some 1–2 GiB TV devices omit Android's low-RAM flag. Use the real
+    // device class for optional artwork and idle-player retention only.
+    static boolean constrainedDevice(boolean lowRam, long totalMemBytes, int heapMiB) {
+        return constrained(lowRam, heapMiB) || totalMemBytes <= 0 || totalMemBytes <= 2L * 1024 * 1024 * 1024;
+    }
     static int targetBytes(boolean lowRam, int heapMiB) {
         return (constrained(lowRam, heapMiB) ? 12 : 16) * 1024 * 1024;
     }

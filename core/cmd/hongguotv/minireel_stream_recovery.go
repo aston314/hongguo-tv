@@ -46,6 +46,18 @@ func newMiniReelIdentityRecovery() *miniReelIdentityRecovery {
 	}
 }
 
+// Retain a cooldown only while useful; never evict an unexpired one to
+// admit more upstream identity registrations.
+const miniReelRecoveryCooldownLimit = 512
+
+func (r *miniReelIdentityRecovery) pruneCooldownsLocked(now time.Time) {
+	for key, started := range r.lastStarted {
+		if r.active[key] == nil && now.Sub(started) >= r.cooldown {
+			delete(r.lastStarted, key)
+		}
+	}
+}
+
 var miniReelPlaybackRecovery = newMiniReelIdentityRecovery()
 
 func miniReelRecoveryKey(identity *miniReelPlaybackDeviceCache, endpoint, vid, codecMode, contentType string) string {
@@ -62,13 +74,19 @@ func (r *miniReelIdentityRecovery) recover(ctx context.Context, identity *miniRe
 		r.mu.Unlock()
 		return task.wait(ctx)
 	}
-	if started := r.lastStarted[key]; !started.IsZero() && time.Since(started) < r.cooldown {
+	now := time.Now()
+	r.pruneCooldownsLocked(now)
+	if started := r.lastStarted[key]; !started.IsZero() && now.Sub(started) < r.cooldown {
 		r.mu.Unlock()
 		return nil, fmt.Errorf("%w: %w", errMiniReelIdentityRefreshCoolingDown, original)
 	}
+	if _, existing := r.lastStarted[key]; !existing && len(r.lastStarted) >= miniReelRecoveryCooldownLimit {
+		r.mu.Unlock()
+		return nil, fmt.Errorf("%w: recovery capacity reached: %w", errMiniReelIdentityRefreshCoolingDown, original)
+	}
 	task := &miniReelIdentityRecoveryTask{done: make(chan struct{}), key: key}
 	r.active[key] = task
-	r.lastStarted[key] = time.Now()
+	r.lastStarted[key] = now
 	identity.mu.Lock()
 	identity.refreshAfter = time.Now().Add(r.cooldown)
 	identity.mu.Unlock()
@@ -83,6 +101,7 @@ func (r *miniReelIdentityRecovery) recover(ctx context.Context, identity *miniRe
 		close(task.done)
 		r.mu.Lock()
 		delete(r.active, key)
+		r.pruneCooldownsLocked(time.Now())
 		r.mu.Unlock()
 	}()
 	return task.wait(ctx)

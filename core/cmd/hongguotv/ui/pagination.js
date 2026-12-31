@@ -49,6 +49,7 @@
     var p = { items: [], buffer: [], params: {}, cursor: {}, busy: false, error: '',
       more: true, loaded: false, generation: 0, emptyPages: 0, pagesLoaded: 0, seen: Object.create(null), request: null };
     var inFlight = null;
+    p.renderParked = false;
     var recent = [], scope = null, savedCursors = Object.create(null), cursorKeys=[];
     function status() { if (options.status) options.status(p); }
     p.clearSavedCursors = function () { savedCursors = Object.create(null); cursorKeys = []; scope = null; recent = []; };
@@ -58,7 +59,24 @@
       p.request = null; p.busy = false; inFlight = null;
       status();
     };
+    // A hidden page can release its rendered children without throwing away
+    // pagination metadata, cursors, or the ability to continue from its tail.
+    p.park = function () {
+      if (!p.loaded || p.renderParked) return false;
+      p.cancel(); p.renderParked = true; return true;
+    };
+    p.rebuild = function () {
+      if (!p.renderParked) return false;
+      p.renderParked = false; options.render(p.items, false, p); status(); return true;
+    };
+    // Closing a transient view (comments) abandons the session entirely.
+    p.release = function () {
+      p.cancel(); p.renderParked = false; p.parkedView = null; p.params = {}; p.cursor = {};
+      p.items = []; p.buffer = []; p.seen = Object.create(null); p.more = false;
+      p.loaded = false; p.error = ""; p.emptyPages = 0; p.pagesLoaded = 0; status();
+    };
     p.reset = function (params) {
+      p.renderParked = false; p.parkedView = null;
       // Preserve a healthy in-process cursor when switching sources or asking for
       // another batch. Exhaustion/stall starts a fresh server session; recent
       // IDs survive both cases. Account identity is included in every key.
@@ -79,6 +97,7 @@
     };
     p.hasMore = function () { return p.buffer.length > 0 || p.more; };
     p.local = function (items, count) {
+      p.renderParked = false;
       p.items = items.slice(0, count); p.buffer = items.slice(count);
       p.loaded = true; p.more = false; p.error = ''; p.pagesLoaded = 0; status();
     };
@@ -91,6 +110,7 @@
     }
     p.load = function (retry) {
       if (p.busy) return inFlight;
+      if (p.renderParked) p.rebuild();
       if (p.error && !retry || !p.hasMore()) return Promise.resolve([]);
       if (p.buffer.length) {
         var added = flush(); status();

@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         diagnosticDeviceJSON = DeviceDiagnostics.snapshot(this);
+        final boolean constrainedMemory = DeviceDiagnostics.constrainedMemory(this);
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface public String readDevice() {
                 return pageReady && !destroyed ? diagnosticDeviceJSON : "{}";
@@ -138,6 +139,7 @@ public class MainActivity extends Activity {
             @JavascriptInterface public String readMemory() {
                 return pageReady && !destroyed ? DeviceDiagnostics.memorySnapshot() : "{}";
             }
+            @JavascriptInterface public boolean isConstrainedMemory() { return constrainedMemory; }
             @JavascriptInterface public boolean isTelevision() {
                 return DeviceDiagnostics.isTelevision(MainActivity.this);
             }

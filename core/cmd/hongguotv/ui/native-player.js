@@ -731,6 +731,9 @@
     enabled: true,
     engine: fixedNative ? 'mpv' : primaryMedia3 ? 'media3' : 'webview_media3',
     primaryPlayback: function () { return primaryMedia3; },
+    retireIdlePlayer: function () {
+      if (fixedNative && !state.source && bridge.retireIdlePlayer) try { bridge.retireIdlePlayer(); } catch (ignored) {}
+    },
     queueNext: function (data, callbacks) {
       if (!primaryMedia3 || !isNative() || !nativeRequested || !state.started || state.paused || state.ended || queuedSource ||
           !bridge.queueNext || !bridge.cancelQueuedNext || !bridge.supportsEpisodeQueue) return false;

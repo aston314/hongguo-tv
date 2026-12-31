@@ -7,6 +7,8 @@ final class MpvTransitionState<T> {
 
     void queue(T session) { pendingSession = session; }
 
+    boolean hasPendingSession() { return pendingSession != null; }
+
     T takePendingSession() {
         T next = pendingSession;
         pendingSession = null;

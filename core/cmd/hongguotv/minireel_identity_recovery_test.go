@@ -514,3 +514,27 @@ func TestMiniReelIdentityRecoveryDoesNotPublishUnverifiedCandidate(t *testing.T)
 		t.Fatalf("candidate registrations/requests = %d/%d, want 3/2", registrations.Load(), candidateRequests.Load())
 	}
 }
+
+func TestMiniReelRecoveryCooldownPrunesOnlyExpiredInactiveEntriesAndCapsAdmission(t *testing.T) {
+	r := newMiniReelIdentityRecovery()
+	now := time.Now()
+	r.lastStarted["expired"] = now.Add(-2 * r.cooldown)
+	r.lastStarted["active"] = now.Add(-2 * r.cooldown)
+	r.active["active"] = &miniReelIdentityRecoveryTask{}
+	r.lastStarted["recent"] = now
+	r.pruneCooldownsLocked(now)
+	if len(r.lastStarted) != 2 || r.lastStarted["expired"] != (time.Time{}) {
+		t.Fatalf("unexpected cooldown entries: %v", r.lastStarted)
+	}
+	for n := len(r.lastStarted); n < miniReelRecoveryCooldownLimit; n++ {
+		r.lastStarted[fmt.Sprint(n)] = now
+	}
+	cache := newMiniReelPlaybackDeviceCache(func() (miniReelDevice, error) {
+		t.Fatal("capacity rejection must not begin registration")
+		return miniReelDevice{}, nil
+	})
+	_, err := r.recover(context.Background(), cache, miniReelDevice{}, "123", "local-fixture", "default", "1004", errMiniReelStreamMiss)
+	if !errors.Is(err, errMiniReelIdentityRefreshCoolingDown) || len(r.lastStarted) != miniReelRecoveryCooldownLimit || len(r.active) != 1 {
+		t.Fatalf("unexpected capacity result: %v, cooldowns=%d active=%d", err, len(r.lastStarted), len(r.active))
+	}
+}

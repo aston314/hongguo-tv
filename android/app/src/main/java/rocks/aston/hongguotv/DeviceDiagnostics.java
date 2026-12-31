@@ -33,6 +33,16 @@ final class DeviceDiagnostics {
         }
     }
 
+    static boolean constrainedMemory(Context context) {
+        try {
+            android.app.ActivityManager manager = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager == null) return true;
+            android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(info);
+            return PlaybackMemoryPolicy.constrainedDevice(manager.isLowRamDevice(), info.totalMem, manager.getMemoryClass());
+        } catch (RuntimeException ignored) { return true; }
+    }
+
     // Called only for a user-opened playback diagnostic. PSS covers this app
     // process (including its native player), not isolated renderer/Go processes.
     static String memorySnapshot() {
