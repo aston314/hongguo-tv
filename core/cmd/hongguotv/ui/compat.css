@@ -31,6 +31,16 @@
 .legacy-grid .detail-related-list { display: flex; flex-wrap: wrap; margin: 0 -14px -14px 0; }
 .legacy-grid .detail-episodes { display: flex; flex-wrap: wrap; gap: 0; margin-right: -8px; }
 .legacy-grid .detail-episode { flex: 0 0 58px; width: auto; margin: 0 8px 8px 0; }
+/* Old TV WebViews can lose the outer shadow in the scrolling episode grid.
+   Paint focus inside the button and keep the playing episode pink. */
+.legacy-grid .detail-episode.is-focused,
+.legacy-grid .detail-episode:focus:not(.pointer-focus-muted) {
+  border: 3px solid #fff; box-shadow: none;
+}
+.legacy-grid .detail-episode.is-focused:not(.is-playing),
+.legacy-grid .detail-episode:focus:not(.pointer-focus-muted):not(.is-playing) {
+  background: #fff; color: #202126;
+}
 .legacy-grid .detail-related-list > .related-card { flex: 0 0 calc(100% / 5 - 14px); margin: 0 14px 14px 0; }
 .legacy-grid .detail-cast-all { display: flex; flex-wrap: wrap; margin: 0 -8px -8px 0; }
 .legacy-grid .detail-cast-all > .detail-cast-modal-item { flex: 0 0 calc(25% - 8px); margin: 0 8px 8px 0; }

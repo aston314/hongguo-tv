@@ -25,5 +25,9 @@ assert.match(compatCss, /\.legacy-grid \.detail-episodes \{[^}]*display: flex;[^
   'legacy WebViews should keep the flex episode layout fallback');
 assert.match(compatCss, /\.legacy-grid \.detail-episode \{[^}]*flex: 0 0 58px;[^}]*width: auto;/,
   'legacy WebViews should keep fixed-width episode buttons');
+assert.match(compatCss, /\.legacy-grid \.detail-episode\.is-focused,\s*\.legacy-grid \.detail-episode:focus:not\(\.pointer-focus-muted\) \{[^}]*border: 3px solid #fff;/,
+  'legacy episode focus must stay visible without a shadow, even on the playing episode');
+assert.match(compatCss, /\.legacy-grid \.detail-episode\.is-focused:not\(\.is-playing\),\s*\.legacy-grid \.detail-episode:focus:not\(\.pointer-focus-muted\):not\(\.is-playing\) \{[^}]*background: #fff; color: #202126;/,
+  'only non-playing episodes should switch to a contrasting fill on focus');
 
 console.log('content page title, top spacing, and episode grid contract: PASS');
