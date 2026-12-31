@@ -180,3 +180,18 @@ test('cancelling a transition clears the loaded target image',()=>{
  assert.equal(f.cover.style.backgroundImage,'none');
  assert.equal(f.cover.classList.contains('is-ready'),false);
 });
+
+test('already cleared episode cover is not rewritten during steady playback',()=>{
+ const f=fixture();f.context.setEpisodeCover(target,{episode_cover:'https://img.example/episode-2.jpg'});
+ f.images[0].onload();
+ f.context.clearEpisodeCover(f.playback);
+ let writes=0,value=f.cover.style.backgroundImage;
+ Object.defineProperty(f.cover.style,'backgroundImage',{get:()=>value,set:v=>{writes++;value=v;}});
+ for(const node of [f.hero,f.cover]) {
+  const remove=node.classList.remove;
+  node.classList.remove=function(...args){writes++;return remove.apply(this,args);};
+ }
+ for(let i=0;i<600;i++)f.context.clearEpisodeCover(f.playback);
+ assert.equal(writes,0);
+ assert.equal(f.cover.style.backgroundImage,'none');
+});

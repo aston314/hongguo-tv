@@ -1154,12 +1154,13 @@
         .then(function () { if (generation === danmakuGeneration) { danmakuBusy = false; danmakuRequest = null; } });
     }
     var layer = document.getElementById('danmaku-layer'); var last = danmakuLast;
-    var layout = danmakuLaneLayout(layer);
-    if (!layout.count) return;
+    var layout = null;
     var lane = -2;
     danmakuRows.forEach(function (item) {
       if (item.shown || item.offset_ms > now || now - last < 700 || layer.children.length >= 8) return;
       if (item.offset_ms < now - 2000) { item.shown = true; return; }
+      if (!layout) layout = danmakuLaneLayout(layer);
+      if (!layout.count) return;
       if (lane === -2) lane = availableDanmakuLane(layer, layout);
       if (lane < 0) return;
       item.shown = true; last = now; danmakuLast = now;
@@ -3321,13 +3322,14 @@
     }
     var transition = !!(message && !failed && preparing);
     if (failed) { clearEpisodeCover(); if (portraitBackdrop) portraitBackdrop.reset(); }
-    hero.classList.toggle('is-transition-loading', transition);
-    panel.classList.toggle('is-loading', !!(message && !failed));
+    if (hero.classList.contains('is-transition-loading') !== transition) hero.classList.toggle('is-transition-loading', transition);
+    var loading = !!(message && !failed);
+    if (panel.classList.contains('is-loading') !== loading) panel.classList.toggle('is-loading', loading);
     // The complete poster provides the title. All normal starts and switches
     // keep only the spinner and target episode over it, without a panel.
     var title = document.getElementById('player-status-title');
-    title.textContent = '';
-    title.classList.add('is-hidden');
+    if (title.textContent !== '') title.textContent = '';
+    if (!title.classList.contains('is-hidden')) title.classList.add('is-hidden');
     // On affected older TV WebViews, revealing this panel in the same render
     // commit as the catalog-to-player layout change can crash the renderer.
     // Let that layout paint first, then reveal the loading state.
@@ -3346,18 +3348,21 @@
       }
     } else {
       setPlayerStatus.revealTicket = (setPlayerStatus.revealTicket || 0) + 1;
-      panel.classList.toggle('is-hidden', !message);
+      if (panel.classList.contains('is-hidden') !== !message) panel.classList.toggle('is-hidden', !message);
     }
     // The ellipsis keeps loading active while the target episode is unknown.
     // Its spinner already conveys loading; do not invent an episode number.
     var text = document.getElementById('player-status-text');
     var copy = message === '…' ? '' : message || '';
-    text.textContent = copy;
-    text.classList.toggle('is-hidden', !copy);
-    panel.querySelector('.player-spinner').classList.toggle('is-hidden', !!failed);
-    document.getElementById('player-retry').classList.toggle('is-hidden', !failed);
+    if (text.textContent !== copy) text.textContent = copy;
+    if (text.classList.contains('is-hidden') !== !copy) text.classList.toggle('is-hidden', !copy);
+    var spinner = panel.querySelector('.player-spinner');
+    if (spinner.classList.contains('is-hidden') !== !!failed) spinner.classList.toggle('is-hidden', !!failed);
+    var retry = document.getElementById('player-retry');
+    if (retry.classList.contains('is-hidden') !== !failed) retry.classList.toggle('is-hidden', !failed);
     updatePlaybackRepairOffer(!!failed);
-    document.getElementById('player-failure-diagnostics').classList.toggle('is-hidden', !failed);
+    var diagnostics = document.getElementById('player-failure-diagnostics');
+    if (diagnostics.classList.contains('is-hidden') !== !failed) diagnostics.classList.toggle('is-hidden', !failed);
     if (failed) {
       clearLastPlaybackFrame();
       revealControls();
@@ -6156,8 +6161,9 @@
     if (!badge) return;
     var position = playbackPreferences.webos_episode_badge;
     badge.classList.toggle('is-hidden', !playback || !playback.started || position === 'off');
-    badge.setAttribute('data-position', position);
-    badge.setAttribute('data-background', playbackPreferences.webos_badge_background ? 'true' : 'false');
+    if (badge.getAttribute('data-position') !== position) badge.setAttribute('data-position', position);
+    var background = playbackPreferences.webos_badge_background ? 'true' : 'false';
+    if (badge.getAttribute('data-background') !== background) badge.setAttribute('data-background', background);
     if (playback) {
       var episode = Math.max(1, Number(playback.episode) || 1);
       var total = Number(playback.item && playback.item.episode_count);
@@ -6257,13 +6263,25 @@
       var target = { series_id: prepared.target.series_id, vid: prepared.target.vid };
       var targetEpisode = prepared.target.episode;
       var generation = playback.generation, owner = accountEpoch;
-      engagement.prewarm(target).then(function (data) {
+      // A progress poll is not a retry policy. Keep one continuation for the
+      // exact next episode; a failed optional artwork request waits 30s.
+      var warm = playback.engagementWarm;
+      if (!warm || warm.series_id !== target.series_id || warm.vid !== target.vid || warm.owner !== owner || warm.generation !== generation) {
+        warm = playback.engagementWarm = { series_id: target.series_id, vid: target.vid, owner: owner, generation: generation, pending: false, done: false, retryAt: 0 };
+      }
+      if (warm.pending || warm.done || Date.now() < warm.retryAt) return;
+      warm.pending = true;
+      function finishWarm(data) {
+        warm.pending = false;
+        warm.retryAt = Date.now() + 30000;
         var current = typeof episodePrefetch.peek === 'function' ? episodePrefetch.peek() : null;
-        if (!data || activePlayback !== playback || playback.generation !== generation || generation !== feedGeneration ||
+        if (!data || activePlayback !== playback || playback.engagementWarm !== warm || playback.generation !== generation || generation !== feedGeneration ||
             accountEpoch !== owner || !current || !current.target || current.target.series_id !== target.series_id ||
             current.target.vid !== target.vid) return;
+        warm.done = true;
         prewarmEpisodeCover({ series_id: target.series_id, vid: target.vid, episode: targetEpisode }, data, playback);
-      });
+      }
+      engagement.prewarm(target).then(finishWarm, function () { finishWarm(null); });
     }
   }
   function cancelFullEpisodePrefetchForPlayback(playback) {
@@ -6309,7 +6327,7 @@
       }
     }
     hero.__preparedTransitionHold = null;
-    hero.classList.remove('is-prepared-transition-hold');
+    if (hero.classList.contains('is-prepared-transition-hold')) hero.classList.remove('is-prepared-transition-hold');
   }
   function beginPreparedTransitionHold(item, episode, generation, sourceGeneration, nativeAtSwitch, capturedLastFrame) {
     if (nativeAtSwitch || !capturedLastFrame || typeof androidShell === 'undefined' || !androidShell || webosShell || !prefetchedEpisodeHint || !episodePrefetch.readyDataFor ||
@@ -6348,10 +6366,12 @@
       cover.__coverLoader = null;
       cover.__coverSource = '';
       cover.__episodeTarget = null;
-      cover.style.backgroundImage = 'none';
-      cover.classList.remove('is-ready');
+      if (cover.style.backgroundImage !== 'none') cover.style.backgroundImage = 'none';
+      if (cover.classList.contains('is-ready')) cover.classList.remove('is-ready');
     }
-    if (hero) hero.classList.remove('is-episode-cover', 'is-native-frame-revealing', 'is-native-media3-episode-transition', 'is-native-mpv-episode-transition', 'is-native-mpv-source-unloaded');
+    if (hero && (hero.classList.contains('is-episode-cover') || hero.classList.contains('is-native-frame-revealing') ||
+        hero.classList.contains('is-native-media3-episode-transition') || hero.classList.contains('is-native-mpv-episode-transition') ||
+        hero.classList.contains('is-native-mpv-source-unloaded'))) hero.classList.remove('is-episode-cover', 'is-native-frame-revealing', 'is-native-media3-episode-transition', 'is-native-mpv-episode-transition', 'is-native-mpv-source-unloaded');
   }
   function prewarmEpisodeCover(target, data, playback) {
     if (!target || !data || !data.episode_cover || activePlayback !== playback || playback.generation !== feedGeneration ||
@@ -11092,7 +11112,7 @@
     var button = document.getElementById('player-enable-repair');
     var show = !!(failed && !repairRetrying && playbackRepair && activePlayback && playbackRepair.eligible(activePlayback.preparationError));
     if (!show && document.activeElement === button) goFocus(document.getElementById('player-retry'));
-    button.classList.toggle('is-hidden', !show);
+    if (button.classList.contains('is-hidden') !== !show) button.classList.toggle('is-hidden', !show);
   }
   function renderPlaybackRepair(state) {
     var view = window.HongguoPlaybackRepair.view(state);

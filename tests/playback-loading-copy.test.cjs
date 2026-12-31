@@ -279,3 +279,24 @@ test('webOS ready full-cache handoff hides transient spinner for 1.5 seconds',()
  assert.equal(f.hero.classList.contains('is-prefetched-episode-text-only'),false);
  assert.equal(f.panel.classList.contains('is-loading'),true);
 });
+
+test('advancing steady playback does not rewrite its already cleared status DOM',()=>{
+  const f=fixture({frameScheduler:true});
+  f.hero.classList.remove('is-preparing-video');f.c.activePlayback={started:true};
+  f.c.setPlayerStatus('');
+  let writes=0;
+  for(const node of [f.hero,f.title,f.text,f.spinner,f.retry,f.diagnostics,f.panel]) {
+    let copy=node.textContent;
+    Object.defineProperty(node,'textContent',{get:()=>copy,set:v=>{writes++;copy=v;}});
+    for(const method of ['add','remove','toggle']){
+      const original=node.classList[method];
+      node.classList[method]=function(...args){writes++;return original.apply(this,args);};
+    }
+  }
+  for(let i=0;i<600;i++)f.c.setPlayerStatus('');
+  assert.equal(writes,0);
+  f.c.setPlayerStatus('正在缓冲…');
+  assert.ok(writes>0);assert.equal(f.text.textContent,'正在缓冲…');
+  f.paint();f.paint();assert.equal(f.panel.classList.contains('is-hidden'),false);
+  f.c.setPlayerStatus('');assert.equal(f.panel.classList.contains('is-hidden'),true);
+});

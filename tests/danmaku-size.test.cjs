@@ -222,3 +222,21 @@ test('large text waits for a clear lane entrance, then resumes with spacing with
   layer.children=[];
   assert.equal(f.c.availableDanmakuLane(layer,taller),0,'clearing comments releases lane occupancy');
 });
+
+test('a window without due comments or still throttled does not measure the layer',()=>{
+  const f=fixture({saved:{danmaku_size:100,danmaku_region:'quarter'}});
+  const layer=f.nodes['danmaku-layer'];let measures=0;
+  Object.defineProperty(layer,'clientHeight',{get(){measures++;return 160;}});
+  layer.getBoundingClientRect=()=>({right:960});
+  f.video.paused=false;f.video.currentTime=10;f.video.duration=60;
+  Object.assign(f.c,{danmakuEnabled:true,activePlayback:{vid:'video',item:{series_id:'series'}},
+    isPlaybackPage:()=>true,applicationHidden:()=>false,applicationInBackground:false,
+    danmakuWindow:0,danmakuBusy:false,danmakuLast:-1,danmakuLane:0,
+    danmakuRows:[{text:'future',offset_ms:15000}],fetchData:()=>{throw Error('unexpected request')}});
+  vm.runInContext(slice('tickDanmaku','pageMode'),f.c);
+  for(let i=0;i<100;i++)f.c.tickDanmaku();
+  assert.equal(measures,0);
+  f.c.danmakuRows.push({text:'due',offset_ms:10000});f.c.danmakuLast=9800;
+  f.c.tickDanmaku();assert.equal(measures,0);
+  f.c.danmakuLast=9000;f.c.tickDanmaku();assert.equal(measures,1);assert.equal(layer.children.length,1);
+});
