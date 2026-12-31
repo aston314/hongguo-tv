@@ -282,6 +282,112 @@ async function testStartupRangeBudget() {
   } finally { await close(upstream); }
 }
 
+async function testMissingStrongETagAndDownloadCap() {
+  var fixture = makeFixture();
+  var audioCancel = require('./audio-cancel');
+  var declaredTotal = 20 * 1024 * 1024;
+  var declaredBodyDrained = false;
+  var cancelWriteTimer = null;
+  var upstream = http.createServer(function (request, response) {
+    if (request.url === '/weak') {
+      response.statusCode = 206;
+      response.setHeader('ETag', 'W/"weak-etag"');
+      response.setHeader('Content-Range', 'bytes 0-63/' + declaredTotal);
+      response.end(Buffer.alloc(64));
+      return;
+    }
+    if (request.url === '/bad-range') {
+      response.statusCode = 206;
+      response.setHeader('Content-Range', 'bytes 1-64/' + declaredTotal);
+      response.end(Buffer.alloc(64));
+      return;
+    }
+    if (request.url === '/bad-length') {
+      response.statusCode = 206;
+      response.setHeader('Content-Range', 'bytes 0-63/' + declaredTotal);
+      response.end(Buffer.alloc(32));
+      return;
+    }
+    if (request.url === '/declared-large') {
+      response.statusCode = 200;
+      response.setHeader('Content-Length', String(2 * 1024 * 1024));
+      response.flushHeaders();
+      response.write(Buffer.alloc(1024));
+      var timer = setTimeout(function () {
+        if (!response.destroyed) {
+          declaredBodyDrained = true;
+          response.end(Buffer.alloc(1024));
+        }
+      }, 200);
+      response.on('close', function () { clearTimeout(timer); });
+      return;
+    }
+    if (request.url === '/slow-write') {
+      response.statusCode = 200;
+      response.write(Buffer.alloc(256));
+      cancelWriteTimer = setTimeout(function () {
+        if (!response.destroyed) response.end(Buffer.alloc(256));
+      }, 2000);
+      response.on('close', function () { clearTimeout(cancelWriteTimer); });
+      return;
+    }
+    response.statusCode = 200;
+    response.write(Buffer.alloc(600));
+    response.end(Buffer.alloc(600));
+  });
+  var port = await listen(upstream);
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hongguo-range-cap-'));
+  try {
+    var err;
+    try { await rangeMedia.open('http://127.0.0.1:' + port + '/weak', fixture.key, { vid: '123', quality: '720P' }); }
+    catch (caught) { err = caught; }
+    assert(err, 'weak ETag must fail strict Range open');
+    assert.strictEqual(err.code, 'RANGE_WEAK_ETAG');
+    assert.strictEqual(err.requiresFullFile, true);
+    assert.strictEqual(err.mediaLength, declaredTotal);
+
+    var badRangeErr;
+    try { await rangeMedia.open('http://127.0.0.1:' + port + '/bad-range', fixture.key, { vid: '123', quality: '720P' }); }
+    catch (caught) { badRangeErr = caught; }
+    assert(badRangeErr && badRangeErr.code === 'RANGE_UNAVAILABLE' && !badRangeErr.requiresFullFile, 'invalid Content-Range must not be classified as RANGE_WEAK_ETAG');
+
+    var badLenErr;
+    try { await rangeMedia.open('http://127.0.0.1:' + port + '/bad-length', fixture.key, { vid: '123', quality: '720P' }); }
+    catch (caught) { badLenErr = caught; }
+    assert(badLenErr && badLenErr.code !== 'RANGE_WEAK_ETAG' && !badLenErr.requiresFullFile, 'truncated body must not be classified as RANGE_WEAK_ETAG');
+
+    var declaredErr;
+    var declaredFile = path.join(dir, 'declared.mp4');
+    try { await rangeMedia.downloadFile('http://127.0.0.1:' + port + '/declared-large', declaredFile, {}, 1024); }
+    catch (caught) { declaredErr = caught; }
+    assert(declaredErr && declaredErr.code === 'MEDIA_TOO_LARGE', 'Content-Length over cap rejects before writing');
+    assert.strictEqual(fs.existsSync(declaredFile), false, 'oversized Content-Length must not create a file');
+    assert.strictEqual(declaredBodyDrained, false, 'oversized Content-Length must abort immediately instead of draining');
+
+    var streamErr;
+    var chunkedFile = path.join(dir, 'chunked.mp4');
+    try { await rangeMedia.downloadFile('http://127.0.0.1:' + port + '/chunked-large', chunkedFile, {}, 1024); }
+    catch (caught) { streamErr = caught; }
+    assert(streamErr && streamErr.code === 'MEDIA_TOO_LARGE', 'streamed bytes over cap reject with MEDIA_TOO_LARGE');
+    assert.strictEqual(fs.existsSync(chunkedFile), false, 'streamed overflow must remove partial file');
+
+    var abortCancel = audioCancel.create();
+    var abortFile = path.join(dir, 'aborted.mp4');
+    var abortErr;
+    try {
+      await rangeMedia.downloadFile('http://127.0.0.1:' + port + '/slow-write', abortFile, {}, 4096, function () {
+        abortCancel.abort('CANCELLED_MID_WRITE');
+      }, { signal: abortCancel.signal });
+    } catch (caught) { abortErr = caught; }
+    assert(abortErr && abortErr.code === 'CANCELLED_MID_WRITE' && abortErr.status === 499, 'aborting mid-write rejects with cancellation error');
+    assert.strictEqual(fs.existsSync(abortFile), false, 'aborting mid-write must clean up partial file');
+  } finally {
+    clearTimeout(cancelWriteTimer);
+    fs.rmSync(dir, { recursive: true, force: true });
+    await close(upstream);
+  }
+}
+
 async function run() {
   assert.deepStrictEqual(rangeMedia.parseByteRange('bytes=-3', 10), { start: 7, end: 9, partial: true });
   assert.strictEqual(rangeMedia.parseByteRange('bytes=1-2,5-6', 10), null);
@@ -291,6 +397,7 @@ async function run() {
   await testFullDownloadRedirectFallbackHelper();
   await testPersistentMediaResponses();
   await testStartupRangeBudget();
+  await testMissingStrongETagAndDownloadCap();
   console.log('webOS Range/CENC decrypt, redirects, full-download fallback and persistent media responses: PASS');
 }
 

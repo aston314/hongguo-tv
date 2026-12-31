@@ -325,3 +325,67 @@ test('readyDataFor exposes only the exact fresh fully prepared result, never pen
   now=601;assert.equal(p.readyDataFor(selected),null);
   p.cancel();assert.equal(p.readyDataFor(selected),null);
 });
+
+test('webOS keeps all 4 Range attempts Range-only and allows 1 extra full fallback only when all 4 fail RANGE_WEAK_ETAG',async()=>{
+  const { prepareParams } = require('../core/cmd/hongguotv/ui/episode-prefetch');
+  let now=1000;
+  const seen=[];
+  const p=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+    lookup:async()=>target({mode:'range'}),
+    prepare:async(t)=>{
+      seen.push(!!t.full_on_missing_etag);
+      if(!t.full_on_missing_etag)throw Object.assign(Error('no strong ETag'),{code:'RANGE_WEAK_ETAG',status:502});
+      return {path:'/full-fallback.mp4',mode:'full'};
+    }});
+  for(let i=0;i<8;i++){p.maybe(info({mode:'range'}));await tick();now+=1500;}
+  assert.deepEqual(seen,[false,false,false,false,true],'initial + 3 Range retries must all be Range-only; 5th call enables bounded full fallback');
+  assert.equal(prepareParams(target({mode:'range',full_on_missing_etag:true})).full_on_missing_etag,'1');
+  assert.equal(prepareParams(target({mode:'range'})).full_on_missing_etag,undefined);
+  assert.equal((await p.consume(target({mode:'range'})).promise).path,'/full-fallback.mp4');
+
+  // 4th Range attempt recovers -> never triggers full fallback
+  now=1000;
+  const recovered=[];
+  const r=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+    lookup:async()=>target({mode:'range'}),
+    prepare:async(t)=>{
+      recovered.push(!!t.full_on_missing_etag);
+      if(recovered.length<4)throw Object.assign(Error('no strong ETag'),{code:'RANGE_WEAK_ETAG',status:502});
+      return {path:'/range-recovered.mp4',mode:'range'};
+    }});
+  for(let i=0;i<6;i++){r.maybe(info({mode:'range'}));await tick();now+=1500;}
+  assert.deepEqual(recovered,[false,false,false,false],'4th Range recovery must never request full fallback');
+  assert.equal((await r.consume(target({mode:'range'})).promise).path,'/range-recovered.mp4');
+
+  // Mixed timeout/5xx with RANGE_WEAK_ETAG -> never triggers full fallback
+  now=1000;
+  const mixed=[];
+  const codes=['RANGE_WEAK_ETAG','RANGE_TIMEOUT','RANGE_WEAK_ETAG','RANGE_WEAK_ETAG'];
+  const q=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+    lookup:async()=>target({mode:'range'}),
+    prepare:async(t)=>{
+      const idx=mixed.length;
+      mixed.push(!!t.full_on_missing_etag);
+      throw Object.assign(Error('mixed'),{code:codes[idx]||'RANGE_TIMEOUT',status:502});
+    }});
+  for(let i=0;i<8;i++){q.maybe(info({mode:'range'}));await tick();now+=1500;}
+  assert.deepEqual(mixed,[false,false,false,false],'mixed timeout/5xx must never request full fallback');
+
+  // Paused, cancelled, or claimed after 4th failure must not launch the 5th full fallback
+  for(const mode of ['pause','cancel','consume']){
+    now=1000;
+    const calls=[];
+    const s=create({now:()=>now,maxRetries:3,retryDelayMs:1500,retryWindowMs:12000,fullFallbackAfterMissingEtagRetries:true,
+      lookup:async()=>target({mode:'range'}),
+      prepare:async(t)=>{
+        calls.push(!!t.full_on_missing_etag);
+        throw Object.assign(Error('no strong ETag'),{code:'RANGE_WEAK_ETAG',status:502});
+      }});
+    for(let i=0;i<4;i++){s.maybe(info({mode:'range'}));await tick();now+=1500;}
+    assert.deepEqual(calls,[false,false,false,false]);
+    if(mode==='pause'){s.maybe(info({mode:'range',paused:true}));await tick();}
+    else if(mode==='cancel'){s.cancel();s.maybe(info({mode:'range',active:false}));await tick();}
+    else {s.consume(target({mode:'range'}));await tick();}
+    assert.equal(calls.length,4,'must not launch background full fallback after '+mode);
+  }
+});

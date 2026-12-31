@@ -580,6 +580,7 @@
     retryWindowMs: window.HongguoWebOS ? 12000 : 0,
     maxAgeMs: window.HongguoWebOS ? 120000 : 0,
     allowRecoveredTransient5xx: !!window.HongguoWebOS,
+    fullFallbackAfterMissingEtagRetries: !!window.HongguoWebOS,
     fullMaxAgeMs: 110 * 60 * 1000,
     onReady: function (info, target, data, signal) {
       if (typeof queuePreparedMedia3Episode === 'function') queuePreparedMedia3Episode(info, target, data, signal);

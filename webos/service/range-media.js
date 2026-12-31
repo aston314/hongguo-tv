@@ -360,10 +360,15 @@ function open(target, key, metadata, options) {
   var firstEnd = PROBE_BYTES - 1;
   return read(target, 0, firstEnd, '').then(function (response) {
     if (response.status !== 206) throw fail('上游未支持 Range (HTTP ' + response.status + ')');
-    var etag = String(response.headers.etag || '').trim();
-    if (!strongETag(etag)) throw fail('上游没有稳定的强 ETag');
     var range = parseContentRange(response.headers['content-range']);
     if (!range || range.start !== 0 || range.end < 0 || range.total <= range.end || range.end > firstEnd || response.body.length !== range.end + 1 || range.total > MAX_MEDIA_BYTES) throw fail('上游初始 Content-Range 无效');
+    var etag = String(response.headers.etag || '').trim();
+    if (!strongETag(etag)) {
+      var unversioned = fail('上游没有稳定的强 ETag', 'RANGE_WEAK_ETAG');
+      unversioned.requiresFullFile = true;
+      unversioned.mediaLength = range.total;
+      throw unversioned;
+    }
     var found = findMoovEnd(response.body, range.total);
     var prefixPromise;
     if (found.complete) prefixPromise = Promise.resolve(response.body.slice(0, found.end));
@@ -675,22 +680,38 @@ function downloadFile(target, destination, headers, maxBytes, beforeWrite, optio
           if (response.statusCode < 200 || response.statusCode >= 300) {
             response.resume(); finish(fail('媒体源 HTTP ' + response.statusCode)); return;
           }
-          try { output = fs.createWriteStream(destination, { mode: 384 }); } catch (error) { response.resume(); finish(error); return; }
+          var declaredLength = Number(response.headers['content-length']);
+          if (isFinite(declaredLength) && declaredLength > maxBytes) {
+            stop(fail('媒体超过大小限制', 'MEDIA_TOO_LARGE')); return;
+          }
+          try { output = fs.createWriteStream(destination, { mode: 384 }); } catch (error) { stop(error); return; }
           var total = 0;
           response.on('data', function (chunk) {
+            if (settled || failure) return;
             total += chunk.length;
             try {
-              if (total > maxBytes) throw fail('媒体超过大小限制');
+              if (total > maxBytes) throw fail('媒体超过大小限制', 'MEDIA_TOO_LARGE');
               if (beforeWrite) beforeWrite(total);
             } catch (error) {
               stop(error);
+              return;
             }
+            if (settled || failure) return;
+            if (!output.write(chunk)) response.pause();
+          });
+          output.on('drain', function () {
+            if (!settled && !failure && responseStream) responseStream.resume();
+          });
+          response.on('end', function () {
+            if (!settled && !failure && output) output.end();
           });
           response.on('error', stop);
           response.on('aborted', function () { stop(fail('媒体下载中断', 'MEDIA_DOWNLOAD_INTERRUPTED')); });
           output.on('error', stop);
-          output.on('close', function () { finish(failure); });
-          response.pipe(output);
+          output.on('close', function () {
+            if (failure) { try { fs.unlinkSync(destination); } catch (ignored) {} }
+            finish(failure);
+          });
         });
       } catch (error) { finish(error); return; }
       request.on('error', stop);
