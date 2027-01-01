@@ -31,6 +31,7 @@ type coreHost struct {
 	starting bool
 	stopped  bool
 	failure  string
+	locale   string
 	done     chan struct{}
 	path     string
 	dataDir  string
@@ -284,6 +285,20 @@ func (h *coreHost) proxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/desktop/locale":
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var locale string
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64))
+		if err != nil || json.Unmarshal(body, &locale) != nil || !validDesktopLocale(locale) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		h.storeLocale(locale)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "/desktop/status":
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -353,7 +368,12 @@ func (h *coreHost) proxy(w http.ResponseWriter, r *http.Request) {
 }
 func (h *coreHost) writePage(w http.ResponseWriter, html string) {
 	config, _ := json.Marshal(map[string]interface{}{"platform": runtime.GOOS, "version": desktopVersion, "mediaBase": h.target(), "wasmDecoder": desktopWasmAvailable()})
-	html = strings.Replace(html, "<head>", "<head><script>window.HongguoDesktop="+string(config)+";</script>", 1)
+	injection := "<head><script>window.HongguoDesktop=" + string(config) + ";</script>"
+	if html == startupHTML {
+		messages, _ := json.Marshal(desktopHostMessages)
+		injection += "<script>window.HongguoDesktopHostMessages=" + string(messages) + ";</script>"
+	}
+	html = strings.Replace(html, "<head>", injection, 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprint(w, html)
 }

@@ -264,14 +264,14 @@ public class MainActivity extends Activity {
         startupMessage.setGravity(Gravity.CENTER);
         startupPanel.addView(startupMessage, new LinearLayout.LayoutParams(-2, -2));
         TextView versionLabel = new TextView(this);
-        versionLabel.setText("版本 " + BuildConfig.VERSION_NAME);
+        versionLabel.setText(NativeUiLocale.text(this, "版本 ") + BuildConfig.VERSION_NAME);
         versionLabel.setTextColor(0xFFA9A9B3);
         versionLabel.setTextSize(14);
         versionLabel.setGravity(Gravity.CENTER);
         versionLabel.setPadding(0, 16, 0, 16);
         startupPanel.addView(versionLabel, new LinearLayout.LayoutParams(-2, -2));
         startupRetry = new Button(this);
-        startupRetry.setText("重试");
+        startupRetry.setText(NativeUiLocale.text(this, "重试"));
         startupRetry.setOnClickListener(view -> {
             if (rendererGone) {
                 if (!rendererRecoveryScheduled) {
@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
     private void showRendererFailure() {
         if (destroyed || isFinishing()) return;
         startupAnimation.stop();
-        startupMessage.setText("界面运行异常，播放已停止，请重试");
+        startupMessage.setText(NativeUiLocale.message(this, "界面运行异常，播放已停止，请重试"));
         startupPanel.setVisibility(View.VISIBLE);
         startupRetry.setVisibility(View.VISIBLE);
         startupRetry.requestFocus();
@@ -347,7 +347,7 @@ public class MainActivity extends Activity {
     private void recoverRendererIfAllowed() {
         if (!rendererGone || rendererRecoveryScheduled || !activityForeground || destroyed || isFinishing()) return;
         rendererRecoveryScheduled = true;
-        startupMessage.setText("界面运行异常，正在恢复…");
+        startupMessage.setText(NativeUiLocale.message(this, "界面运行异常，正在恢复…"));
         startupRetry.setVisibility(View.GONE);
         startupAnimation.start();
         // Leave the renderer callback before recreating the Activity. The Go
@@ -365,7 +365,7 @@ public class MainActivity extends Activity {
 
     private void showStartupFailure() {
         if (destroyed) return;
-        startupMessage.setText("本机服务连接失败，请重试");
+        startupMessage.setText(NativeUiLocale.message(this, "本机服务连接失败，请重试"));
         pageReady = false;
         startupAnimation.stop();
         startupRetry.setVisibility(View.VISIBLE);
@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
 
     private void waitForCore() {
         if (startupThread != null && startupThread.isAlive()) return;
-        startupMessage.setText("正在启动红果短剧…");
+        startupMessage.setText(NativeUiLocale.message(this, "正在启动红果短剧…"));
         startupRetry.setVisibility(View.GONE);
         startupPanel.setVisibility(View.VISIBLE);
         if (activityForeground) startupAnimation.start();
@@ -424,7 +424,7 @@ public class MainActivity extends Activity {
                     coreUrl = coreReady.url;
                     webView.loadUrl(coreUrl);
                     grantWebViewFocus(false);
-                } else { showStartupFailure(); startupMessage.setText(failureMessage); }
+                } else { showStartupFailure(); startupMessage.setText(NativeUiLocale.message(this, failureMessage)); }
             });
         }, "hongguo-tv-startup");
         startupThread.start();
@@ -785,9 +785,9 @@ public class MainActivity extends Activity {
 
     private void showExitConfirmation() {
         exitDialog = new AlertDialog.Builder(this)
-                .setTitle("退出红果短剧？")
-                .setNegativeButton("取消", (dialog, which) -> dialog.dismiss())
-                .setPositiveButton("退出", (dialog, which) -> {
+                .setTitle(NativeUiLocale.text(this, "退出红果短剧？"))
+                .setNegativeButton(NativeUiLocale.text(this, "取消"), (dialog, which) -> dialog.dismiss())
+                .setPositiveButton(NativeUiLocale.text(this, "退出"), (dialog, which) -> {
                     stopCoreService();
                     finish();
                 })

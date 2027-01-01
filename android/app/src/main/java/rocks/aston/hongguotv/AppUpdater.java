@@ -107,7 +107,14 @@ final class AppUpdater {
     }
 
     final class Bridge {
-        @JavascriptInterface public String getStatus() { return host.trusted() ? snapshot : "{}"; }
+        @JavascriptInterface public String getStatus() { if (!host.trusted()) return "{}";
+            try {
+                JSONObject value = new JSONObject(snapshot);
+                String locale = NativeUiLocale.effective(activity);
+                value.put("message", NativeUiLocale.message(locale, value.optString("message")));
+                value.put("edition", NativeUiLocale.text(locale, value.optString("edition")));
+                return value.toString();
+            } catch (Exception ignored) { return snapshot; } }
         @JavascriptInterface public void check() { if (host.trusted()) activity.runOnUiThread(() -> checkNow(true)); }
         @JavascriptInterface public void automatic() { if (host.trusted()) activity.runOnUiThread(() -> { if (started && host.foreground() && host.trusted()) checkNow(false); }); }
         @JavascriptInterface public void install() {
@@ -288,10 +295,10 @@ final class AppUpdater {
             promptCheckPending = false;
             if (!allowed || !canShow() || target != latest || !"available".equals(state)) return;
             manualPrompt = false;
-            AlertDialog prompt = new AlertDialog.Builder(activity).setTitle("发现新版本 " + target.name)
-                .setMessage((target.notes.isEmpty() ? "红果短剧有新版本可以安装。" : target.notes) + "\n\n覆盖升级保留账号和记录。")
-                .setNegativeButton("稍后", (d, which) -> defer(target))
-                .setPositiveButton("立即更新", (d, which) -> beginDownload(target)).create();
+            AlertDialog prompt = new AlertDialog.Builder(activity).setTitle(tr("发现新版本 ") + target.name)
+                .setMessage((target.notes.isEmpty() ? tr("红果短剧有新版本可以安装。") : target.notes) + "\n\n" + tr("覆盖升级保留账号和记录。"))
+                .setNegativeButton(tr("稍后"), (d, which) -> defer(target))
+                .setPositiveButton(tr("立即更新"), (d, which) -> beginDownload(target)).create();
             prompt.setOnCancelListener(d -> defer(target));
             show(prompt, AlertDialog.BUTTON_NEGATIVE);
         });
@@ -327,12 +334,12 @@ final class AppUpdater {
         LinearLayout panel = new LinearLayout(activity); panel.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
         panel.setPadding(padding, padding, padding, padding);
-        progressText = new TextView(activity); progressText.setText("正在连接下载服务…"); progressText.setTextSize(17);
+        progressText = new TextView(activity); progressText.setText(tr("正在连接下载服务…")); progressText.setTextSize(17);
         progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setIndeterminate(true);
         panel.addView(progressText); panel.addView(progress, new LinearLayout.LayoutParams(-1, -2));
-        AlertDialog next = new AlertDialog.Builder(activity).setTitle("下载更新").setView(panel)
-                .setNegativeButton("取消", (d, which) -> cancelDownload()).create();
+        AlertDialog next = new AlertDialog.Builder(activity).setTitle(tr("下载更新")).setView(panel)
+                .setNegativeButton(tr("取消"), (d, which) -> cancelDownload()).create();
         next.setOnCancelListener(d -> cancelDownload());
         show(next, AlertDialog.BUTTON_NEGATIVE);
     }
@@ -422,7 +429,7 @@ final class AppUpdater {
             if (!valid(epoch)) return;
             downloaded = 0; message = text; publish();
             if (progress != null) progress.setIndeterminate(true);
-            if (progressText != null) progressText.setText(message);
+            if (progressText != null) progressText.setText(tr(message));
         });
     }
 
@@ -441,7 +448,7 @@ final class AppUpdater {
             downloaded = bytes; publish();
             if (progress != null) { progress.setIndeterminate(false); progress.setProgress((int) (bytes * 100 / total)); }
             if (progressText != null) progressText.setText(String.format(java.util.Locale.ROOT,
-                    "已下载 %.1f / %.1f MB · %d%%", bytes / 1048576.0, total / 1048576.0, bytes * 100 / total));
+                    tr("已下载 %.1f / %.1f MB · %d%%"), bytes / 1048576.0, total / 1048576.0, bytes * 100 / total));
         });
     }
 
@@ -609,10 +616,10 @@ final class AppUpdater {
     }
 
     private void showInstallPermission(Manifest target, String explanation) {
-        AlertDialog permission = new AlertDialog.Builder(activity).setTitle("允许安装更新")
-                .setMessage(explanation)
-                .setNegativeButton("稍后", null)
-                .setPositiveButton("去设置", (d, which) -> openInstallPermissionSettings(target))
+        AlertDialog permission = new AlertDialog.Builder(activity).setTitle(tr("允许安装更新"))
+                .setMessage(tr(explanation))
+                .setNegativeButton(tr("稍后"), null)
+                .setPositiveButton(tr("去设置"), (d, which) -> openInstallPermissionSettings(target))
                 .create();
         show(permission, AlertDialog.BUTTON_NEGATIVE);
     }
@@ -642,10 +649,10 @@ final class AppUpdater {
         String attemptedRoute = preferences.getString("install_mode", "");
         boolean retryAlternative = UpdateInstallPolicy.INSTALL_PACKAGE.equals(
                 UpdateInstallPolicy.retryRoute(attemptedRoute));
-        AlertDialog.Builder retry = new AlertDialog.Builder(activity).setTitle("继续安装 " + target.name)
-                .setMessage(explanation + "\n\n已校验的安装包仍保留，可以重试安装。")
-                .setNegativeButton("稍后", null)
-                .setPositiveButton(retryAlternative ? "尝试备用安装器" : "继续安装", (d, which) -> {
+        AlertDialog.Builder retry = new AlertDialog.Builder(activity).setTitle(tr("继续安装 ") + target.name)
+                .setMessage(tr(explanation) + "\n\n" + tr("已校验的安装包仍保留，可以重试安装。"))
+                .setNegativeButton(tr("稍后"), null)
+                .setPositiveButton(retryAlternative ? tr("尝试备用安装器") : tr("继续安装"), (d, which) -> {
                     if (retryAlternative) launchAlternativeInstaller(target, explanation);
                     else launchInstaller(target);
                 });
@@ -654,21 +661,21 @@ final class AppUpdater {
         int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
         exportPanel.setPadding(padding, 0, padding, 0);
         Button save = new Button(activity);
-        save.setText("保存安装包");
+        save.setText(tr("保存安装包"));
         save.setOnClickListener(view -> {
             dismissDialog();
             activity.getWindow().getDecorView().post(() -> saveApk(target));
         });
         exportPanel.addView(save, new LinearLayout.LayoutParams(-1, -2));
         TextView hint = new TextView(activity);
-        hint.setText("保存到下载目录后，请通过电视文件管理器自行安装。");
+        hint.setText(tr("保存到下载目录后，请通过电视文件管理器自行安装。"));
         hint.setTextSize(15);
         exportPanel.addView(hint);
         retry.setView(exportPanel);
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-            retry.setNeutralButton("去设置", (d, which) -> openInstallPermissionSettings(target));
+            retry.setNeutralButton(tr("去设置"), (d, which) -> openInstallPermissionSettings(target));
         } else {
-            retry.setNeutralButton("备用方式", (d, which) -> launchSessionInstaller(target, explanation));
+            retry.setNeutralButton(tr("备用方式"), (d, which) -> launchSessionInstaller(target, explanation));
         }
         show(retry.create(), AlertDialog.BUTTON_POSITIVE);
     }
@@ -692,9 +699,9 @@ final class AppUpdater {
         }
         savingApk = true; saveCancelled = false;
         message = "正在保存安装包…"; publish();
-        AlertDialog saving = new AlertDialog.Builder(activity).setTitle("保存安装包")
-                .setMessage("正在保存到下载目录…")
-                .setNegativeButton("取消", (d, which) -> saveCancelled = true).create();
+        AlertDialog saving = new AlertDialog.Builder(activity).setTitle(tr("保存安装包"))
+                .setMessage(tr("正在保存到下载目录…"))
+                .setNegativeButton(tr("取消"), (d, which) -> saveCancelled = true).create();
         saving.setOnCancelListener(d -> saveCancelled = true);
         show(saving, AlertDialog.BUTTON_NEGATIVE);
         worker.execute(() -> {
@@ -720,8 +727,8 @@ final class AppUpdater {
                 if (dialog == saving) dismissDialog();
                 if (result != null) {
                     message = "安装包已保存：" + result.location + "，请自行安装"; publish();
-                    showSaveResult("安装包已保存", "文件：" + result.name + "\n位置：" + result.location
-                            + "\n\n请在电视文件管理器中打开该 APK，自行完成安装。");
+                    showSaveResult("安装包已保存", tr("文件：") + result.name + "\n" + tr("位置：") + result.location
+                            + "\n\n" + tr("请在电视文件管理器中打开该 APK，自行完成安装。"));
                 } else if (saveCancelled) {
                     message = "已取消保存，原安装包仍保留"; publish();
                 } else {
@@ -764,8 +771,8 @@ final class AppUpdater {
 
     private void showSaveResult(String title, String text) {
         if (destroyed || !host.foreground() || dialog != null) return;
-        show(new AlertDialog.Builder(activity).setTitle(title).setMessage(text)
-                .setPositiveButton("知道了", null).create(), AlertDialog.BUTTON_POSITIVE);
+        show(new AlertDialog.Builder(activity).setTitle(tr(title)).setMessage(tr(text))
+                .setPositiveButton(tr("知道了"), null).create(), AlertDialog.BUTTON_POSITIVE);
     }
 
     private void rememberInstallHandoff(Manifest target, String mode) {
@@ -860,8 +867,8 @@ final class AppUpdater {
 
     private void showFailure(String text) {
         if (!host.foreground() || destroyed || dialog != null) return;
-        show(new AlertDialog.Builder(activity).setTitle("更新未完成").setMessage(text)
-                .setPositiveButton("知道了", null).create(), AlertDialog.BUTTON_POSITIVE);
+        show(new AlertDialog.Builder(activity).setTitle(tr("更新未完成")).setMessage(tr(text))
+                .setPositiveButton(tr("知道了"), null).create(), AlertDialog.BUTTON_POSITIVE);
     }
 
     private void cancelDownload() {
@@ -889,6 +896,8 @@ final class AppUpdater {
         if (error instanceof java.net.UnknownHostException) return "无法连接更新服务，应用会自动尝试其他线路";
         return error.getMessage() == null ? "网络或文件校验失败" : error.getMessage();
     }
+
+    private String tr(String source) { return NativeUiLocale.message(activity, source); }
 
     private void publish() {
         try {

@@ -7667,7 +7667,7 @@
       var copy = document.createElement('span'); copy.className = 'search-suggestion-copy';
       var name = document.createElement('span'); name.className = 'search-suggestion-name'; setContentText(name, item.name, item.kind !== 'short_play_name');
       var meta = document.createElement('span'); meta.className = 'search-suggestion-meta';
-      meta.textContent = item.meta || (item.kind === 'short_play_actor' ? uiText('search.suggestionActorMeta', '演员作品') : uiText('search.suggestionSearchMeta', '按此关键词搜索'));
+      setContentText(meta, item.meta || (item.kind === 'short_play_actor' ? uiText('search.suggestionActorMeta', '演员作品') : uiText('search.suggestionSearchMeta', '按此关键词搜索')), true);
       var kind = document.createElement('span'); kind.className = 'search-suggestion-kind'; kind.textContent = searchSuggestionType(item.kind);
       copy.appendChild(name); copy.appendChild(meta); button.appendChild(image); button.appendChild(copy); button.appendChild(kind);
       button.__suggestion = item;
@@ -8329,10 +8329,10 @@
     var list = document.getElementById('actor-works-list');
     var progress = document.getElementById('actor-works-progress');
     var retry = document.getElementById('actor-works-retry');
-    document.getElementById('actor-works-name').textContent = result.actor && result.actor.name ? result.actor.name : uiText('ui.actorWorks', '演员作品');
+    setContentText(document.getElementById('actor-works-name'), result.actor && result.actor.name ? result.actor.name : uiText('ui.actorWorks', '演员作品'), true);
     var avatar = document.getElementById('actor-works-avatar');
     if (result.actor && result.actor.avatar) { avatar.src = result.actor.avatar; avatar.classList.remove('is-hidden'); } else { avatar.removeAttribute('src'); avatar.classList.add('is-hidden'); }
-    document.getElementById('actor-works-description').textContent = result.actor && result.actor.description ? result.actor.description : '';
+    setContentText(document.getElementById('actor-works-description'), result.actor && result.actor.description ? result.actor.description : '', true);
     list.innerHTML = '';
     retry.classList.add('is-hidden');
     var items = result.items || [];
@@ -8343,7 +8343,7 @@
       card.className = 'actor-work-card'; card.dataset.focus = 'actor-work-' + item.series_id;
       var image = document.createElement('img'); image.className = 'actor-work-image'; setCover(image, item);
       var title = document.createElement('strong'); title.className = 'actor-work-title'; setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
-      var meta = document.createElement('span'); meta.className = 'actor-work-meta'; meta.textContent = dramaMeta(item);
+      var meta = document.createElement('span'); meta.className = 'actor-work-meta'; setContentText(meta, dramaMeta(item));
       var artwork = document.createElement('span'); artwork.className = 'drama-poster';
       artwork.appendChild(image); card.appendChild(artwork); card.appendChild(title); card.appendChild(meta);
       card.addEventListener('click', function () {
@@ -8367,7 +8367,7 @@
     var generation = ++actorWorksGeneration;
     var modal = document.getElementById('actor-works-modal');
     modal.classList.remove('is-hidden'); modal.setAttribute('aria-hidden', 'false');
-    document.getElementById('actor-works-name').textContent = item.title || uiText('ui.actorWorks', '演员作品');
+    setContentText(document.getElementById('actor-works-name'), item.title || uiText('ui.actorWorks', '演员作品'), true);
     document.getElementById('actor-works-avatar').classList.add('is-hidden');
     document.getElementById('actor-works-description').textContent = item.intro || '';
     document.getElementById('actor-works-progress').textContent = uiText('ui.actorWorksLoading', '正在读取作品…');
@@ -8608,13 +8608,13 @@
       setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'), !!item.actor_id);
       var meta = document.createElement('span');
       meta.className = 'rank-row-meta';
-      meta.textContent = dramaMeta(item);
+      setContentText(meta, dramaMeta(item));
       var intro = document.createElement('span');
       intro.className = 'rank-row-intro';
       setContentText(intro, item.intro || uiText('ui.noIntro', '暂无简介'), !!item.actor_id);
       var heat = document.createElement('span');
       heat.className = 'rank-row-heat';
-      heat.textContent = item.heat || item.favorite_text || item.like_text || '';
+      setContentText(heat, item.heat || item.favorite_text || item.like_text || '');
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(intro); copy.appendChild(heat);
       // The row is the only action on ordinary ranking entries. Playback
       // still exposes the full episode/detail drawer; actor rows open works.
@@ -8662,7 +8662,7 @@
       var watched = item.latest_watched_episode || (libraryEntry(item.series_id) || {}).episode || 0;
       var meta = document.createElement('span'); meta.textContent = watched ? uiText('ui.watchedEpisode', '已看第{episode}集', { episode: watched }) : item.episode_count ? uiText('content.episodeCount', '全{count}集', { count: item.episode_count }) : uiText('common.updating', '更新中');
       var status = document.createElement('span'); status.className = 'follow-card-status';
-      status.textContent = item.follow_album_title ? uiText('ui.followAlbum', '合集：{title}', { title: contentText(item.follow_album_title) }) : followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中');
+      setContentText(status, item.follow_album_title ? uiText('ui.followAlbum', '合集：{title}', { title: contentText(item.follow_album_title) }) : followState(item) === 'ended' ? uiText('common.finished', '已完结') : item.has_watched_latest_episode ? uiText('ui.followCaughtUp', '已追平') : item.show_update_frequency || uiText('common.updating', '更新中'));
       copy.appendChild(title); copy.appendChild(meta); copy.appendChild(status); card.appendChild(dramaPoster(image, item)); card.appendChild(copy);
       card.addEventListener('click', function () { startPlayer(item, card); });
       card.addEventListener('focus', function () { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
@@ -8680,7 +8680,7 @@
       var episodeCount = document.createElement('span'); episodeCount.className = 'new-card-episodes'; episodeCount.textContent = item.episode_count ? uiText('ui.totalEpisodes', '共{count}集', { count: item.episode_count }) : '';
       poster.appendChild(image); if (episodeCount.textContent) poster.appendChild(episodeCount); updatePosterSeason(poster, item);
       var title = document.createElement('span'); title.className = 'new-card-title'; setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
-      var meta = document.createElement('span'); meta.className = 'new-card-meta'; meta.textContent = (item.tags || []).slice(0, 3).join(' · ') || (prefix === 'reservation-' ? uiText('common.online', '已上线') : uiText('ui.newDrama', '新剧'));
+      var meta = document.createElement('span'); meta.className = 'new-card-meta'; setContentText(meta, (item.tags || []).slice(0, 3).join(' · ') || (prefix === 'reservation-' ? uiText('common.online', '已上线') : uiText('ui.newDrama', '新剧')));
       var score = document.createElement('span'); score.className = 'new-card-score'; score.textContent = item.score ? item.score + ' ' + uiText('ui.scoreSuffix', '分') : (item.episode_count ? uiText('ui.totalEpisodes', '共{count}集', { count: item.episode_count }) : '');
       card.appendChild(poster); card.appendChild(title); card.appendChild(meta); card.appendChild(score);
       card.addEventListener('click', function () { startPlayer(item, card); });
@@ -8879,7 +8879,7 @@
       var image = document.createElement('img'); image.loading = 'lazy'; setCover(image, item, true); row.appendChild(image);
       var copy = document.createElement('div'); copy.className = 'publication-copy';
       var title = document.createElement('strong'); setContentText(title, item.title);
-      var meta = document.createElement('span'); meta.textContent = dramaMeta(item);
+      var meta = document.createElement('span'); setContentText(meta, dramaMeta(item));
       var summary = document.createElement('p'); setContentText(summary, item.intro || '');
       var schedule = document.createElement('span'); schedule.className = 'publication-date';
       var scheduled = item.publish_time ? new Date(item.publish_time * 1000) : null;
@@ -8960,7 +8960,7 @@
       image.loading = 'lazy'; setCover(image, item, showRank); row.appendChild(image);
       var copy = document.createElement('div'); copy.className = 'publication-copy';
       var title = document.createElement('strong'); setContentText(title, item.title || uiText('ui.unnamedDrama', '未命名短剧'));
-      var meta = document.createElement('span'); meta.textContent = (item.tags || []).slice(0, 3).join(' · ') || uiText('ui.newDrama', '新剧');
+      var meta = document.createElement('span'); setContentText(meta, (item.tags || []).slice(0, 3).join(' · ') || uiText('ui.newDrama', '新剧'));
       var schedule = document.createElement('span'); schedule.className = 'publication-date';
       schedule.textContent = item.publish_text || uiText('ui.upcoming', '待上线');
       if (item.reservation_text) schedule.textContent += ' · ' + item.reservation_text;
@@ -9780,7 +9780,7 @@
     if (item.episode_count) meta.push(uiText('ui.totalEpisodes', '共{count}集', { count: item.episode_count }));
     if (item.score) meta.push(item.score + uiText('ui.scoreSuffix', '分'));
     if (item.tags && item.tags.length) meta.push(item.tags.slice(0, 3).join(' · '));
-    document.getElementById('detail-meta').textContent = meta.join(' · ') || uiText('app.name', '红果短剧');
+    setContentText(document.getElementById('detail-meta'), meta.join(' · ') || uiText('app.name', '红果短剧'));
     setContentText(document.getElementById('detail-intro'), item.intro || '');
     document.getElementById('detail-intro').classList.toggle('is-hidden', !item.intro);
     renderDetailActors(item.actors || []);

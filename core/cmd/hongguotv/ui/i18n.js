@@ -78,6 +78,17 @@
   }
 
   var current = readStoredLocale();
+  var desktopLocalePending = false;
+  function syncDesktopLocale() {
+    if (!root.HongguoDesktop || typeof root.fetch !== 'function' || desktopLocalePending) return;
+    var sent = current;
+    desktopLocalePending = true;
+    root.fetch('/desktop/locale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) }).catch(function () {}).then(function () {
+      desktopLocalePending = false;
+      if (current !== sent) syncDesktopLocale();
+    });
+  }
+  syncDesktopLocale();
 
   function lookup(messages, key) {
     if (!messages) return null;
@@ -181,6 +192,7 @@
       else if (root.localStorage) root.localStorage.setItem(STORAGE_KEY, next);
     } catch (ignored) { return false; }
     current = next;
+    syncDesktopLocale();
     notify();
     return true;
   }

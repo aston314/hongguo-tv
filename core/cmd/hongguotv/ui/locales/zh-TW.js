@@ -1198,7 +1198,7 @@
   "ui.mute": "靜音",
   "ui.volume": "音量",
   "ui.quality": "清晰度",
-  "ui.exitFullscreen": "登出全屏",
+  "ui.exitFullscreen": "退出全螢幕",
   "ui.fullscreen": "全屏",
   "ui.fullscreenFailed": "全螢幕切換失敗，請重試",
   "ui.playbackSettingsSaveFailed": "播放設定未保存",

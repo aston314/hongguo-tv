@@ -8,4 +8,19 @@
     <path d="M51 18 C51 11 56 8 63 8 C63 14 58 19 51 18 Z" fill="#FFFFFF" />
     <path d="M43 36 L43 64 L68 50 Z" fill="#DB411E" stroke="#DB411E" stroke-width="4" stroke-linejoin="round" />
   </g></svg></div><h1 id="message">正在启动红果短剧...</h1><p id="version"></p><button id="retry" hidden>重试</button></main>
-<script>(function(){var config=window.HongguoDesktop||{};document.getElementById('version').textContent=config.version||'';var retry=document.getElementById('retry'),message=document.getElementById('message');function poll(){fetch('/desktop/status').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(s){if(s.ready){location.replace('/index.html');return}retry.hidden=!!s.starting;document.body.classList.toggle('failed',!s.starting);message.textContent=s.error||'正在启动红果短剧...';setTimeout(poll,500)}).catch(function(){message.textContent='启动状态读取失败，请重试。';retry.hidden=false;document.body.classList.add('failed')})}retry.onclick=function(){retry.hidden=true;fetch('/desktop/retry',{method:'POST'}).then(poll).catch(poll)};poll()}());</script></body></html>
+<script>(function(){
+  var config=window.HongguoDesktop||{}, messages=window.HongguoDesktopHostMessages||{};
+  function normalize(value){var v=String(value||'').toLowerCase().replace(/_/g,'-');if(/^zh-(tw|hk|mo|hant)(-|$)/.test(v))return 'zh-TW';if(/^zh(-|$)/.test(v))return 'zh-CN';if(/^ja(-|$)/.test(v))return 'ja-JP';return '';}
+  var locale='';
+  try{locale=normalize(localStorage.getItem('hongguo-tv-locale'));}catch(ignore){}
+  if(!locale){var languages=(navigator.languages||[]).concat([navigator.language]);for(var i=0;i<languages.length&&!locale;i++)locale=normalize(languages[i]);}
+  locale=locale||'zh-CN';
+  function t(source){var pair=messages[source];return pair&&locale!=='zh-CN'?pair[locale==='ja-JP'?1:0]:source;}
+  document.documentElement.lang=locale;document.title=t('红果短剧');
+  document.getElementById('version').textContent=config.version||'';
+  var retry=document.getElementById('retry'),message=document.getElementById('message');
+  retry.textContent=t('重试');message.textContent=t('正在启动红果短剧...');
+  function poll(){fetch('/desktop/status').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(s){if(s.ready){location.replace('/index.html');return}retry.hidden=!!s.starting;document.body.classList.toggle('failed',!s.starting);message.textContent=t(s.error||'正在启动红果短剧...');setTimeout(poll,500)}).catch(function(){message.textContent=t('启动状态读取失败，请重试。');retry.hidden=false;document.body.classList.add('failed')})}
+  retry.onclick=function(){retry.hidden=true;fetch('/desktop/retry',{method:'POST'}).then(poll).catch(poll)};
+  fetch('/desktop/locale',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(locale)}).catch(function(){});poll();
+}());</script></body></html>

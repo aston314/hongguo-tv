@@ -10,7 +10,7 @@ const http=require('node:http');const root=path.resolve(__dirname,'../core/cmd/h
 const id='7720663010133412888';let failRank=true, present=false,writes=0,reads=0,rankReads=0,searchReads=0,playReads=0;
 const item={series_id:id,reservation_id:id,title:'测试新剧',upcoming:true,rank:1,reserved:false};
 const other={series_id:'7720663010221493272',reservation_id:'7720663010221493272',title:'测试新剧第二季',upcoming:true,rank:21,reserved:false};
-const normal={series_id:'1234567890123456789',title:'测试已上线',episode_count:12,vid:'fixture'};
+const normal={series_id:'1234567890123456789',title:'测试已上线',episode_count:12,vid:'fixture',tags:['职场','复仇','爱情']};
 const server=http.createServer((req,res)=>{
  const p=new URL(req.url,'http://localhost');let data={};
  if(p.pathname.startsWith('/api/')){
@@ -24,7 +24,7 @@ const server=http.createServer((req,res)=>{
   }
   if(p.pathname==='/api/v1/lists/search'){searchReads++;data={items:[normal],has_more:false,next_offset:20,source:'app'};}
   if(p.pathname.startsWith('/api/v1/playback')||p.pathname.startsWith('/api/v1/resolve'))playReads++;
-  if(p.pathname==='/api/v1/lists/reservations'){reads++;data={items:present&&p.searchParams.get('mode')==='upcoming'?[{...item,reserved:true}]:[],has_more:false,offline_total_count:present?1:0,online_total_count:0};}
+  if(p.pathname==='/api/v1/lists/reservations'){reads++;data={items:p.searchParams.get('mode')==='online'?[normal]:present&&p.searchParams.get('mode')==='upcoming'?[{...item,reserved:true}]:[],has_more:false,offline_total_count:present?1:0,online_total_count:1};}
   if(p.pathname==='/api/v1/reservation'){writes++;data={accepted:true,confirmed:false};}
   res.end(JSON.stringify({ok:true,data}));return;
  }
@@ -106,6 +106,14 @@ await waitFor("document.querySelectorAll('.search-reservation-row').length===1&&
 assert.equal(await ev("document.querySelector('.search-reservation-row').dataset.reservationId"),other.reservation_id);
 assert.equal(await ev("document.querySelector('.search-reservation-row').getBoundingClientRect().right<=document.querySelector('.main-surface').getBoundingClientRect().right+1"),true);
 console.log('Desktop search result passed');
+await ev("document.querySelector('.side-item[data-page=follows]').click();document.querySelector('[data-follow-view=reservations]').click();document.querySelector('[data-reservation-mode=online]').click()");
+await waitFor("document.querySelector('#reservation-list .new-card-meta')&&document.querySelector('#reservation-list .new-card-meta').textContent.includes('職場')");
+assert.equal(await ev("document.querySelector('#reservation-list .new-card-meta').textContent"),'職場 · 復仇 · 愛情');
+await ev("window.HongguoI18n.setLocale('zh-CN')");
+await waitFor("document.querySelector('#reservation-list .new-card-meta')&&document.querySelector('#reservation-list .new-card-meta').textContent.includes('职场')");
+assert.equal(await ev("document.querySelector('#reservation-list .new-card-meta').textContent"),'职场 · 复仇 · 爱情');
+console.log('Desktop online reservation tags convert and restore original Chinese');
+
 
 }finally{server.close();if(ws)ws.close();proc.kill();setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}},500)}
 })().catch(e=>{console.error(e);process.exitCode=1})

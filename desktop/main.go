@@ -65,7 +65,9 @@ func (a *desktopApp) OpenDownloads() {
 	wruntime.BrowserOpenURL(a.ctx, "https://github.com/aston314/hongguo-tv/releases")
 }
 func (a *desktopApp) GetUpdateStatus() string {
-	b, _ := json.Marshal(a.updater.snapshot())
+	status := a.updater.snapshot()
+	status.Message = desktopText(a.core.currentLocale(), status.Message)
+	b, _ := json.Marshal(status)
 	return string(b)
 }
 func (a *desktopApp) CheckUpdate() { a.updater.check() }
@@ -94,15 +96,18 @@ func (a *desktopApp) beforeClose(ctx context.Context) bool {
 	if a.exitPending.Swap(true) {
 		return true
 	}
-	labels, cancel := []string{"取消", "退出"}, "取消"
+	locale := a.core.currentLocale()
+	exit := desktopText(locale, "退出")
+	cancel := desktopText(locale, "取消")
+	labels := []string{cancel, exit}
 	if runtime.GOOS == "windows" {
 		labels, cancel = []string{"Yes", "No"}, "no"
 	}
 	answer, err := wruntime.MessageDialog(ctx, wruntime.MessageDialogOptions{
-		Type: wruntime.QuestionDialog, Title: "退出红果短剧", Message: "确定退出红果短剧吗？观看记录会保留。",
+		Type: wruntime.QuestionDialog, Title: desktopText(locale, "退出红果短剧"), Message: desktopText(locale, "确定退出红果短剧吗？观看记录会保留。"),
 		Buttons: labels, DefaultButton: cancel, CancelButton: cancel,
 	})
-	if err != nil || answer != "退出" && answer != "Yes" {
+	if err != nil || answer != exit && answer != "Yes" {
 		a.exitPending.Store(false)
 		return true
 	}
@@ -127,7 +132,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &desktopApp{core: newCoreHost(), updater: newDesktopUpdater(code, dataDir, downloads, desktopPlatform())}
+	core := newCoreHost()
+	core.dataDir = dataDir
+	core.loadLocale()
+	app := &desktopApp{core: core, updater: newDesktopUpdater(code, dataDir, downloads, desktopPlatform())}
 	desktopStartPlaybackAwake()
 	err = wails.Run(desktopOptions(app, dataDir))
 	desktopStopPlaybackAwake()
