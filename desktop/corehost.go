@@ -25,17 +25,18 @@ import (
 var localTransport = &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, ResponseHeaderTimeout: 40 * time.Second}
 
 type coreHost struct {
-	mu       sync.RWMutex
-	cmd      *exec.Cmd
-	baseURL  string
-	starting bool
-	stopped  bool
-	failure  string
-	locale   string
-	done     chan struct{}
-	path     string
-	dataDir  string
-	timeout  time.Duration
+	mu            sync.RWMutex
+	cmd           *exec.Cmd
+	baseURL       string
+	starting      bool
+	stopped       bool
+	failure       string
+	locale        string
+	localeChanged func(string)
+	done          chan struct{}
+	path          string
+	dataDir       string
+	timeout       time.Duration
 }
 
 func newCoreHost() *coreHost { return &coreHost{timeout: 20 * time.Second} }

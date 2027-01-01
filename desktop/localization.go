@@ -92,8 +92,18 @@ func (h *coreHost) loadLocale() {
 
 func (h *coreHost) storeLocale(locale string) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	if h.locale == locale {
+		h.mu.Unlock()
+		return
+	}
 	h.locale = locale
+	changed := h.localeChanged
+	defer func() {
+		h.mu.Unlock()
+		if changed != nil {
+			changed(h.currentLocale())
+		}
+	}()
 	if h.dataDir == "" || os.MkdirAll(h.dataDir, 0700) != nil {
 		return
 	}
@@ -107,4 +117,11 @@ func (h *coreHost) storeLocale(locale string) {
 	if err == nil && closeErr == nil {
 		_ = os.Rename(file.Name(), filepath.Join(h.dataDir, "ui-locale"))
 	}
+}
+
+func (h *coreHost) onLocaleChanged(callback func(string)) {
+	h.mu.Lock()
+	h.localeChanged = callback
+	h.mu.Unlock()
+	callback(h.currentLocale())
 }

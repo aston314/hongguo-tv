@@ -9,6 +9,8 @@ import (
 func TestDesktopLocaleMirrorAndNativeText(t *testing.T) {
 	host := newCoreHost()
 	host.dataDir = t.TempDir()
+	var title string
+	host.onLocaleChanged(func(locale string) { title = desktopText(locale, "红果短剧") })
 	for _, tc := range []struct {
 		method, origin, body string
 		want                 int
@@ -27,6 +29,9 @@ func TestDesktopLocaleMirrorAndNativeText(t *testing.T) {
 		if response.Code != tc.want {
 			t.Fatalf("%s %s: got %d want %d", tc.method, tc.body, response.Code, tc.want)
 		}
+	}
+	if title != "紅果短劇" {
+		t.Fatalf("window title %q", title)
 	}
 	relaunched := newCoreHost()
 	relaunched.dataDir = host.dataDir

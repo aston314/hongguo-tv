@@ -38,6 +38,7 @@ type desktopApp struct {
 
 func (a *desktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.core.onLocaleChanged(func(locale string) { wruntime.WindowSetTitle(ctx, desktopText(locale, "红果短剧")) })
 	desktopObserveWindow()
 	configureDesktopMedia()
 	a.core.start()
@@ -150,7 +151,7 @@ func desktopOptions(app *desktopApp, dataDir string) *options.App {
 	// On Linux, queue configuration before the WebView's initial navigation.
 	configureDesktopMedia()
 	return &options.App{
-		Title: "红果短剧", Width: 1280, Height: 800, MinWidth: normalMinWidth, MinHeight: normalMinHeight,
+		Title: desktopText(app.core.currentLocale(), "红果短剧"), Width: 1280, Height: 800, MinWidth: normalMinWidth, MinHeight: normalMinHeight,
 		BackgroundColour: options.NewRGB(12, 13, 18),
 		// No Assets filesystem: the core's embedded index is the actual page.
 		AssetServer: &assetserver.Options{Handler: http.HandlerFunc(app.core.proxy)},
