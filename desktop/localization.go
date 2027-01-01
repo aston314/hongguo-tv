@@ -70,6 +70,10 @@ func desktopText(locale, source string) string {
 }
 
 func (h *coreHost) currentLocale() string {
+	// Desktop diagnostic fixtures may construct a shell without a core host.
+	if h == nil {
+		return "zh-CN"
+	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if validDesktopLocale(h.locale) {

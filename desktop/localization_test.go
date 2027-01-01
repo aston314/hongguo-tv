@@ -46,3 +46,10 @@ func TestDesktopLocaleMirrorAndNativeText(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDesktopLocaleWithoutCoreHost(t *testing.T) {
+	var host *coreHost
+	if got := host.currentLocale(); got != "zh-CN" {
+		t.Fatalf("nil host locale %q", got)
+	}
+}
