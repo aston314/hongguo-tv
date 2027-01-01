@@ -31,6 +31,18 @@ window.__tvQuickLayoutFixture=function(){
  window.__layoutRefresh=function(){syncTvQuickControls();};
  window.__browseFixture=function(){shell.dataset.mode='recommend';shell.classList.remove('is-player');window.__browseSteps=[];switchRecommendation=function(step){window.__browseSteps.push(step);};};
  window.__classicFixture=function(){playbackPreferences.tv_control_mode='classic';syncTvQuickControls();};
+ window.__cinemaControlsFixture=function(mode,style){
+   shell.dataset.mode=mode;shell.classList.toggle('is-player',mode==='player');
+   playbackPreferences.tv_control_mode=style;
+   window.__episodeSteps=[];window.__seekSteps=[];window.__socialClicks=[];
+   toggleSaved=function(item,kind){window.__socialClicks.push(kind);};
+   switchPlayerEpisode=function(step){window.__episodeSteps.push(step);return true;};
+   seekBy=function(step){window.__seekSteps.push(step);return true;};
+   activePlayback.vid='fixture';activePlayback.episode=8;
+   setCinema(true);setPlayerStatus('');hideControls();
+ };
+ window.__hideFixtureControls=function(){hideControls();};
+ window.__openFixtureMenu=function(){return togglePlaybackCommandMenu();};
  return true;
 };
 `;
@@ -90,7 +102,72 @@ for(const [platform,w,h] of [['android',960,540],['android',1280,720],['android'
  // Back restores the sidebar; recommendation re-entry goes via channels.
  await key('ArrowRight',22);await key('ArrowDown',20);assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');assert.equal(await visible(),true);
  await ev('window.__classicFixture()');assert.equal(await visible(),false);await key('ArrowRight',22);assert.equal(await ev("document.activeElement.classList.contains('round-action')"),true);
- console.log(platform,w,'browse, right fullscreen, right action, left, classic passed');
+ // Fullscreen D-pad regression (#402): the only new edge is from the
+ // bottom toolbar's previously unused right boundary to the closest action.
+ const focused=()=>ev('document.activeElement.dataset.focus');
+ const focusZone=()=>ev('document.activeElement.closest("[data-focus-zone]")?.dataset.focusZone');
+ const rightEdge=async()=>{for(let i=0;i<18;i++){if(await focused()==='control-fullscreen')return;await key('ArrowRight',22);}throw Error('fullscreen toolbar control not reachable');};
+ const isCinema=()=>ev("document.querySelector('.app-shell').classList.contains('is-cinema')");
+ const clear=()=>ev("document.querySelector('.app-shell').classList.contains('is-controls-hidden')");
+ for(const mode of ['recommend','player'])for(const style of ['quick','classic']){
+  await ev('window.__cinemaControlsFixture('+JSON.stringify(mode)+','+JSON.stringify(style)+')');
+  assert.equal(await clear(),true);assert.equal(await visible(),false);
+  // Clear screen arrows retain the original episode/seek behavior.
+  await key('ArrowUp',19);await key('ArrowDown',20);await key('ArrowLeft',21);await key('ArrowRight',22);
+  assert.deepEqual(await ev('window.__episodeSteps'),[-1,1]);assert.deepEqual(await ev('window.__seekSteps'),[-10,10]);
+  await key('Enter',23);assert.equal(await clear(),false);assert.equal(await focused(),'control-pause');
+  assert.equal(await visible(),false);await rightEdge();
+  // Up from the fullscreen control still leads to the timeline, if enabled.
+  await ev("document.getElementById('control-progress').disabled=false");
+  await key('ArrowUp',19);assert.equal(await focused(),'control-progress');
+  await key('ArrowLeft',21);await key('ArrowRight',22);
+  assert.deepEqual(await ev('window.__seekSteps'),[-10,10,-10,10]);
+  await key('ArrowDown',20);assert.equal(await focused(),'control-fullscreen');
+  await key('ArrowRight',22);assert.equal(await focused(),'hero-comment');assert.equal(await focusZone(),'actions');
+  await screenshot(platform+'-'+w+'-cinema-'+mode+'-'+style+'-comment');
+  await key('Enter',23);assert.equal(await ev("document.getElementById('discussion-panel').classList.contains('is-hidden')"),false);
+  assert.equal(await ev('document.activeElement.id'),'discussion-close');
+  await key('ArrowDown',20);assert.equal(await ev("document.getElementById('discussion-panel').contains(document.activeElement)"),true);
+  await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  assert.equal(await focused(),'hero-comment');assert.equal(await isCinema(),true);
+  await key('ArrowUp',19);assert.equal(await focused(),'hero-favorite');await key('Enter',23);
+  await key('ArrowUp',19);assert.equal(await focused(),'hero-like');await key('Enter',23);
+  assert.deepEqual(await ev('window.__socialClicks'),['favorite','like']);
+  await key('ArrowUp',19);assert.equal(await focused(),'hero-like','top social edge remains stable');
+  await key('ArrowDown',20);assert.equal(await focused(),'hero-favorite');
+  await key('ArrowDown',20);assert.equal(await focused(),'hero-comment');
+  await key('ArrowDown',20);assert.equal(await focused(),'control-fullscreen');
+  // A disabled or hidden item is skipped; a fully unavailable column is a
+  // stable boundary, and focus never enters a hidden node.
+  await ev("document.querySelector('[data-focus=hero-comment]').disabled=true");
+  await key('ArrowRight',22);assert.equal(await focused(),'hero-favorite');
+  await ev("document.querySelector('[data-focus=hero-comment]').disabled=false");
+  await key('ArrowDown',20);await key('ArrowDown',20);assert.equal(await focused(),'control-fullscreen');
+  await ev("document.querySelector('.right-actions').style.visibility='hidden'");
+  await key('ArrowRight',22);assert.equal(await focused(),'control-fullscreen');
+  await ev("document.querySelector('.right-actions').style.removeProperty('visibility')");
+  assert.deepEqual(await ev('window.__episodeSteps'),[-1,1],'action arrows must not switch episodes');
+  // Left from right side retains the original return to feed; no central shortcut.
+  await key('ArrowRight',22);await key('ArrowLeft',21);
+  assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');assert.equal(await visible(),false);
+  // Re-clear then use the remote's menu path (Android footer, webOS drawer).
+  await ev('window.__hideFixtureControls()');assert.equal(await clear(),true);
+  assert.equal(await ev('window.__openFixtureMenu()'),true);
+  if(platform==='webos'){
+   assert.equal(await focused(),'player-menu-episodes');
+   await key('ArrowRight',22);assert.equal(await focused(),'player-menu-episodes');
+   await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');
+   if(await clear())await key('Enter',23);
+   else {await ev('window.__hideFixtureControls()');await key('Enter',23);}
+  }
+  await rightEdge();await key('ArrowRight',22);assert.equal(await focused(),'hero-comment');
+  await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");assert.equal(await isCinema(),false);assert.equal(await focusZone(),'sidebar');
+  assert.equal(await visible(),false);
+  // Original non-cinema footer right boundary remains unchanged.
+  await ev("document.querySelector('.playback-buttons [data-action=fullscreen]').focus()");
+  await key('ArrowRight',22);assert.equal(await focused(),'control-fullscreen');assert.equal(await visible(),false);
+ }
+ console.log(platform,w,'browse, full-screen actions, clear-screen episode/seek, timeline, menu, Back, classic passed');
 }
 }finally{if(ws)ws.close();server.close();proc.kill();try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}}
 })().catch(e=>{console.error(e);process.exitCode=1});

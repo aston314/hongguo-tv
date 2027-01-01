@@ -92,3 +92,30 @@ test('version update settings are the last settings card', () => {
   assert.equal(cards[cards.length - 1], 'app-update-card');
   assert.equal(cards.filter(id => id === 'app-update-card').length, 1);
 });
+
+test('TV full-screen right edge only enters a visible action when no existing control route remains', () => {
+  const a = source.indexOf("    if (zone === 'controls') {");
+  const b = source.indexOf("    if (zone === 'searchInput')", a);
+  const body = source.slice(a, b);
+  assert.ok(a >= 0 && b > a);
+  const current = { dataset: { action: 'fullscreen' } };
+  const existing = { id: 'existing-control' }, sidebar = { id: 'sidebar' }, progress = {id:'progress'};
+  const favorite = {id:'favorite'}, comment = {id:'comment'};
+  for (const platform of ['android','webos','desktop','browser']) for (const cinema of [true,false]) for (const hidden of [true,false]) {
+    const c = vm.createContext({
+      current, zone:'controls', direction:'right', moveWithinZone:()=>null,
+      tvQuickControlsSupported:()=>platform==='android'||platform==='webos',
+      isPlaybackPage:()=>true, shell:{classList:{contains:n=>n==='is-cinema'?cinema:n==='is-controls-hidden'?hidden:false}},
+      focusables:()=>[favorite,comment], activeSidebar:()=>sidebar, firstVisible:()=>progress
+    });
+    vm.runInContext('function move(){'+body+'}',c);
+    const permitted=(platform==='android'||platform==='webos')&&cinema&&!hidden;
+    assert.equal(c.move(),permitted?comment:null);
+    c.focusables=()=>[favorite];assert.equal(c.move(),permitted?favorite:null);
+    c.focusables=()=>[];assert.equal(c.move(),null);
+    c.moveWithinZone=()=>existing;assert.equal(c.move(),existing);
+    c.moveWithinZone=()=>null;c.direction='left';assert.equal(c.move(),sidebar);
+    c.direction='up';assert.equal(c.move(),progress);
+    c.direction='right';c.current={dataset:{action:'diagnostics'}};assert.equal(c.move(),null);
+  }
+});

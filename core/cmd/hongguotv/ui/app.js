@@ -2087,7 +2087,18 @@
     if (zone === 'controls') {
       if (direction === 'left' || direction === 'right') {
         var controlTarget = moveWithinZone(zone, current, direction);
-        return controlTarget || (direction === 'left' ? activeSidebar() : null);
+        if (controlTarget) return controlTarget;
+        // On TV cinema screens the right edge of the bottom toolbar used to
+        // be a dead end: the feed arrows are reserved for seeking/switching
+        // episodes. Enter the nearest (bottommost) visible social action
+        // from this unused boundary. Its existing Down route returns here.
+        if (direction === 'right' && current.dataset.action === 'fullscreen' &&
+            typeof tvQuickControlsSupported === 'function' && tvQuickControlsSupported() &&
+            isPlaybackPage() && shell.classList.contains('is-cinema') && !shell.classList.contains('is-controls-hidden')) {
+          var sideActions = focusables('.right-actions .round-action');
+          return sideActions[sideActions.length - 1] || null;
+        }
+        return direction === 'left' ? activeSidebar() : null;
       }
       if (direction === 'up') {
         if (current.dataset.action === 'fullscreen') return firstVisible('#control-progress');
