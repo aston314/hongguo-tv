@@ -147,6 +147,9 @@ jobs:
       - name: Verify radar and new-list remote recovery at 540p
         timeout-minutes: 2
         run: node tests/radar-retry-browser.cjs
+      - name: Verify complete TV playback layout and quick-control geometry
+        timeout-minutes: 2
+        run: node tests/tv-quick-layout-browser.cjs
       - name: Verify player comment composer and emoji focus
         timeout-minutes: 2
         run: node tests/discussion-focus-browser.cjs

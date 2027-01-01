@@ -84,3 +84,11 @@ test('the shortcut is a feed-zone route only, the existing footer and full scree
  assert.match(source,/zoneOf\(current\) === 'feed' && pageMode\(\) === 'player' && \(direction === 'up' \|\| direction === 'down'\)/);
  assert.match(css,/\.tv-shell:not\(\.desktop-shell\) \.app-shell:not\(\.is-cinema\):not\(\.is-controls-hidden\)/);
 });
+
+test('TV shortcuts hide only painted labels, preserving the original circle placement and accessible names',()=>{
+ assert.match(css,/\.tv-quick-label\s*\{\s*visibility:\s*hidden;\s*pointer-events:\s*none;\s*margin-top:\s*8px;/);
+ assert.match(css,/\.tv-quick-fullscreen\s*\{\s*\n?\s*position:\s*absolute;\s*z-index:\s*5;\s*top:\s*50%;/);
+ assert.match(html,/id="tv-quick-fullscreen"[^>]*aria-label="全屏"/);
+ const f=fixture();f.c.syncTvQuickControls();
+ assert.equal(f.feed.getAttribute('aria-label'),'暂停');f.video.paused=true;f.c.syncTvQuickControls();assert.equal(f.feed.getAttribute('aria-label'),'播放');
+});
