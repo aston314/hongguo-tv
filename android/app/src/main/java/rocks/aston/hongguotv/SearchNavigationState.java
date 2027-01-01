@@ -13,6 +13,10 @@ final class SearchNavigationState {
         remoteNavigationTarget = active;
     }
 
+    boolean hasRemoteNavigationTarget() {
+        return remoteNavigationTarget;
+    }
+
     boolean routeSearchKey(boolean searchEditing) {
         return InputKeyPolicy.routeSearchKey(searchEditing, fallbackEnabled, remoteNavigationTarget);
     }

@@ -2729,6 +2729,60 @@
     return key;
   }
 
+  // Home can relinquish the renderer's native focus while playback remains
+  // in the same fullscreen page. Restore a player-owned target, not the
+  // first visible navigation button (the player header's return-to-list).
+  function fullscreenResumeFocusAvailable() {
+    return typeof androidShell !== 'undefined' && androidShell && isPlaybackPage() &&
+      shell.classList.contains('is-cinema') && !applicationInBackground && !applicationHidden() &&
+      !coreConnectionModalOpen && !scanModalOpen() && !supportModalOpen &&
+      !accountCountryModalOpen && !accountKeypadOpen() && !rankFilterOpen && !detailCastOpen &&
+      !detailModalOpen && !actorWorksOpen && !confirmOpen && !playerOptionsOpen &&
+      !discussionOpen && !playbackCommandMenuOpen && !aiSearchModalOpen() &&
+      !(endRecommendations && endRecommendations.isOpen()) &&
+      !!document.getElementById('hero-video').getAttribute('src') &&
+      // A genuine failure remains actionable. Do not swallow its retry key.
+      !isFocusTarget(document.getElementById('player-retry'));
+  }
+
+  function fullscreenResumeSafeTarget(element) {
+    return isFocusTarget(element) && (element.id === 'hero-feed-focus' ||
+      element.dataset && element.dataset.action === 'pause');
+  }
+
+  function restoreFullscreenPlaybackFocus(newResume) {
+    if (!fullscreenResumeFocusAvailable()) return false;
+    if (newResume) restoreFullscreenPlaybackFocus.guard = { requested: false };
+    var current = remoteFocusTarget() || document.activeElement;
+    // A user who deliberately navigated to another control stays there.
+    // Only re-anchor on a Home resume or if the native focus was lost.
+    if (!newResume && !restoreFullscreenPlaybackFocus.guard && isFocusTarget(current)) return false;
+    if (!newResume && fullscreenResumeSafeTarget(current)) return false;
+    if (!restoreFullscreenPlaybackFocus.guard) restoreFullscreenPlaybackFocus.guard = { requested: false };
+    var video = document.getElementById('hero-video');
+    if (video.paused) revealControls();
+    goFocus((!shell.classList.contains('is-controls-hidden') &&
+      firstVisible('.playback-buttons [data-action="pause"]')) || document.getElementById('hero-feed-focus'));
+    return true;
+  }
+
+  function confirmFullscreenResume(current) {
+    var guard = restoreFullscreenPlaybackFocus.guard;
+    if (!guard || !fullscreenResumeFocusAvailable()) return false;
+    var safe = fullscreenResumeSafeTarget(current);
+    if (!safe) restoreFullscreenPlaybackFocus(false);
+    var video = document.getElementById('hero-video');
+    var waiting = document.getElementById('player-status').classList.contains('is-loading');
+    // First OK resumes a paused source. A second OK during that resume's
+    // buffering must not activate an accidental focus target or cancel it.
+    if (video.paused && !(guard.requested && waiting) && video.getAttribute('src')) {
+      guard.requested = true;
+      toggleVideo();
+      return true;
+    }
+    return waiting || !safe;
+  }
+
   function handleKey(event) {
     var key = normalizedKey(event);
     if (typeof desktopShell !== 'undefined' && desktopShell && window.HongguoDesktopMini && window.HongguoDesktopMini.handleKey(event, key, goFocus)) return;
@@ -2815,6 +2869,9 @@
     }
     if (current && current.classList.contains('player-text-input') && ['Escape', 'ArrowUp', 'ArrowDown'].indexOf(key) < 0) return;
     var direction = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' })[key];
+    // A directional choice is intentional, even during a resumed buffer.
+    // After it, the ordinary focus graph owns all explicit controls again.
+    if (direction) restoreFullscreenPlaybackFocus.guard = null;
 
     if (typeof actorWorksOpen !== 'undefined' && actorWorksOpen) {
       if (key === 'Escape' || key === 'Backspace') handleBack();
@@ -2832,6 +2889,9 @@
 
     if (key === 'Enter') {
       if (event.repeat) { event.preventDefault(); return; }
+      if (confirmFullscreenResume(current)) {
+        event.preventDefault(); event.stopPropagation(); return;
+      }
       if (zoneOf(current) === 'feed' && shell.classList.contains('is-controls-hidden')) {
         revealControls(); goFocus(firstVisible('.playback-buttons .control-button'));
         event.preventDefault(); event.stopPropagation(); return;
@@ -3911,6 +3971,11 @@
   }
   function setCinema(enabled) {
     shell.classList.toggle('is-cinema', enabled);
+    if (!enabled && typeof restoreFullscreenPlaybackFocus === 'function') restoreFullscreenPlaybackFocus.guard = null;
+    if (typeof androidShell !== 'undefined' && androidShell && window.HongguoTVInput &&
+        typeof window.HongguoTVInput.setPlaybackFullscreenActive === 'function') {
+      window.HongguoTVInput.setPlaybackFullscreenActive(!!enabled);
+    }
     if (!enabled && typeof nextSeasonHint !== 'undefined' && nextSeasonHint) nextSeasonHint.reset();
     updatePlaybackControls();
     if (typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen) updatePlaybackCommandMenu();
@@ -4142,6 +4207,7 @@
     }
     if (typeof syncPhoneSearch === 'function') syncPhoneSearch();
     updatePlaybackControls();
+    if (wasBackground) restoreFullscreenPlaybackFocus(true);
     resumePendingContinuation(activePlayback);
     if (pageMode() === 'account' && document.activeElement && document.activeElement.closest('#account-keypad-modal')) goFocus(firstContentFocus());
     notificationCheck(false);
@@ -4186,7 +4252,7 @@
     pendingAccountHomeProgram = null;
     startPlayer({ series_id: program.series_id, title: program.title, intro: '', cover: '' }, null, { cardLaunch: !!program.cardLaunch });
   }
-  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, trimIdlePlaybackMemory: trimIdlePlaybackMemory, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); else if (current && current.id === 'ai-search-input') goFocus(document.getElementById('ai-search-submit')); }, openHomeProgram: openHomeProgram };
+  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, restoreFullscreenPlaybackFocus: restoreFullscreenPlaybackFocus, trimIdlePlaybackMemory: trimIdlePlaybackMemory, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); else if (current && current.id === 'ai-search-input') goFocus(document.getElementById('ai-search-submit')); }, openHomeProgram: openHomeProgram };
 
   function miniPlayerState() {
     var video = document.getElementById('hero-video');

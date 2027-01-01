@@ -23,6 +23,17 @@ public class InputKeyPolicyTest {
         assertFalse(InputKeyPolicy.routePlaybackMenuKey(true, KeyEvent.KEYCODE_HOME));
     }
 
+    @Test public void fullscreenConfirmUsesThePageOnlyOutsideNativeEditing() {
+        for (int key : new int[]{KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER}) {
+            assertTrue(InputKeyPolicy.routeFullscreenPlaybackConfirm(true, false, false, key));
+            assertFalse(InputKeyPolicy.routeFullscreenPlaybackConfirm(false, false, false, key));
+            assertFalse(InputKeyPolicy.routeFullscreenPlaybackConfirm(true, true, false, key));
+            assertFalse(InputKeyPolicy.routeFullscreenPlaybackConfirm(true, false, true, key));
+        }
+        assertFalse(InputKeyPolicy.routeFullscreenPlaybackConfirm(true, false, false, KeyEvent.KEYCODE_BACK));
+        assertFalse(InputKeyPolicy.routeFullscreenPlaybackConfirm(true, false, false, KeyEvent.KEYCODE_HOME));
+    }
+
     @Test public void backDismissesAnActiveInputBeforeReturningToThePage() {
         InputEditingState state = new InputEditingState();
         assertFalse(InputKeyPolicy.shouldDismissInputBack(state.snapshot()));

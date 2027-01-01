@@ -16,6 +16,12 @@ final class InputKeyPolicy {
                 || keyCode == KeyEvent.KEYCODE_TV_MEDIA_CONTEXT_MENU);
     }
 
+    static boolean routeFullscreenPlaybackConfirm(boolean fullscreenPlayback, boolean editing, boolean keyboardVisible, int keyCode) {
+        return fullscreenPlayback && !editing && !keyboardVisible &&
+                (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+                        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER);
+    }
+
     static boolean shouldDismissInputBack(InputEditingState.Snapshot state) {
         return state != null && state.shouldDismissBack();
     }

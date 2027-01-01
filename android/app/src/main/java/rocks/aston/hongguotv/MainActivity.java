@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private boolean backPending;
     private volatile boolean activityForeground;
     private volatile boolean playbackPageActive;
+    private volatile boolean playbackFullscreenActive;
     private boolean playbackActive;
     private AlertDialog exitDialog;
     private boolean keyboardVisible;
@@ -306,6 +307,7 @@ public class MainActivity extends Activity {
         pageLoadFailed = true;
         webView = null;
         playbackPageActive = false;
+        playbackFullscreenActive = false;
         setKeepScreenOn(false);
         backPending = false;
         inputEditingState.reset();
@@ -471,6 +473,13 @@ public class MainActivity extends Activity {
     private void grantWebViewFocus(boolean repairingSearchInput) {
         if (destroyed || webView == null) return;
         if (!repairingSearchInput && (inputEditingState.snapshot().isEditing() || isKeyboardVisible())) return;
+        if (!repairingSearchInput && playbackPageActive && playbackFullscreenActive) {
+            // Do not reset the renderer's selected control to the first
+            // focusable element when returning from Android Home.
+            if (!webView.hasFocus()) webView.requestFocus();
+            if (pageReady) webView.evaluateJavascript("window.HongguoTV && window.HongguoTV.restoreFullscreenPlaybackFocus(false)", null);
+            return;
+        }
         webView.clearFocus();
         webView.requestFocus(View.FOCUS_DOWN);
     }
@@ -581,9 +590,21 @@ public class MainActivity extends Activity {
                 routedConfirmKeys &= ~confirmBit;
                 return true;
             }
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && pageReady && webView != null && fallbackNavigation) {
+            // The page already reports when focus belongs to an editable field.
+            // Retain native IME activation for those fields; a lost WebView
+            // focus after Home still needs the page router.
+            boolean fullscreenConfirm = pageReady && webView != null &&
+                    (!webView.hasFocus() || searchNavigationState.hasRemoteNavigationTarget()) &&
+                    InputKeyPolicy.routeFullscreenPlaybackConfirm(
+                            activityForeground && playbackPageActive && playbackFullscreenActive,
+                            editing.isEditing(), isKeyboardVisible(), event.getKeyCode());
+            if (event.getAction() == KeyEvent.ACTION_DOWN && pageReady && webView != null &&
+                    (fullscreenConfirm || fallbackNavigation && event.getRepeatCount() == 0)) {
                 routedConfirmKeys |= confirmBit;
-                webView.evaluateJavascript("window.HongguoTV && window.HongguoTV.remoteKey(" + event.getKeyCode() + ",false)", null);
+                // Consume every held-key repeat, but activate the page once.
+                if (event.getRepeatCount() == 0) {
+                    webView.evaluateJavascript("window.HongguoTV && window.HongguoTV.remoteKey(" + event.getKeyCode() + ",false)", null);
+                }
                 return true;
             }
         }
@@ -655,6 +676,12 @@ public class MainActivity extends Activity {
         public void setPlaybackPageActive(boolean active) {
             if (destroyed || rendererGone) return;
             playbackPageActive = active;
+        }
+
+        @JavascriptInterface
+        public void setPlaybackFullscreenActive(boolean active) {
+            if (destroyed || rendererGone) return;
+            playbackFullscreenActive = active;
         }
 
         @JavascriptInterface
@@ -840,6 +867,7 @@ public class MainActivity extends Activity {
         destroyed = true;
         pageReady = false;
         playbackPageActive = false;
+        playbackFullscreenActive = false;
         inputEditingState.reset();
         searchNavigationState.reset();
         if (appUpdater != null) appUpdater.destroy();

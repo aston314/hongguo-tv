@@ -242,3 +242,80 @@ test('single-player feed seeks horizontally only in cinema or hidden-controls mo
   c.handleKey({keyCode:37,preventDefault(){},stopPropagation(){}});
   assert.deepEqual(JSON.parse(JSON.stringify(Array.from(c.played))),[['seek',-10,false]]);
 });
+
+function resumedFullscreenFixture() {
+  const c=keyboard();
+  vm.runInContext(`
+    androidShell=true;
+    pageMode=function(){return 'player'};
+    isPlaybackPage=function(){return true};
+    shellState['is-cinema']=true;
+    var applicationInBackground=false, coreConnectionModalOpen=false, supportModalOpen=false,
+      accountCountryModalOpen=false, rankFilterOpen=false, detailCastOpen=false,
+      actorWorksOpen=false, playbackCommandMenuOpen=false, endRecommendations=null;
+    function applicationHidden(){return false}
+    function scanModalOpen(){return false}
+    function aiSearchModalOpen(){return false}
+    var paused=true, waiting=false, failed=false, source=true, played=0, pauses=0, returns=0;
+    var video={get paused(){return paused},getAttribute:function(){return source?'fixture':null}};
+    var returnButton={id:'page-context',classList:{contains:function(){return false}},click:function(){returns++}};
+    var pauseButton={id:'pause',dataset:{action:'pause'},classList:{contains:function(){return false}},click:function(){toggleVideo()}};
+    var feed={id:'hero-feed-focus',classList:{contains:function(){return false}},click:function(){toggleVideo()}};
+    var retry={id:'player-retry',classList:{contains:function(){return false}},click:function(){clicks++}};
+    var panel={classList:{contains:function(name){return name==='is-loading'&&waiting}}};
+    isFocusTarget=function(element){return element===returnButton||element===pauseButton||element===feed||element===retry&&failed};
+    zoneOf=function(element){return element===feed?'feed':element===pauseButton?'controls':'context'};
+    document.getElementById=function(id){return {'hero-video':video,'hero-feed-focus':feed,'player-status':panel,'player-retry':retry}[id]};
+    firstVisible=function(){return pauseButton};
+    goFocus=function(target){focused.push(target.id);document.activeElement=target;paintedFocus=target};
+    function toggleVideo(){if(paused){played++;paused=false;waiting=true}else{pauses++;paused=true}}
+    function revealControls(){shellState['is-controls-hidden']=false}
+    paintedFocus=returnButton;document.activeElement=returnButton;
+  `,c);
+  return c;
+}
+
+test('Home resume anchors Android fullscreen on playback, and repeated OK while buffering cannot activate a stale return button',()=>{
+  const c=resumedFullscreenFixture();
+  assert.equal(c.restoreFullscreenPlaybackFocus(true),true);
+  assert.equal(c.document.activeElement.id,'pause');
+  assert.equal(c.remoteKey(23,false),true);
+  assert.equal(c.played,1);assert.equal(c.returns,0);
+  // Android reacquiring the renderer can incorrectly focus the first
+  // visible header button; exercise both forwarded and DOM confirm paths.
+  vm.runInContext('paintedFocus=returnButton;document.activeElement=returnButton',c);
+  assert.equal(c.remoteKey(23,false),true);
+  assert.equal(c.document.activeElement.id,'pause');
+  c.handleKey({keyCode:13,preventDefault(){},stopPropagation(){}});
+  assert.equal(c.played,1);assert.equal(c.pauses,0);assert.equal(c.returns,0);
+  assert.equal(c.shellState['is-cinema'],true);
+  c.waiting=false;
+  c.remoteKey(23,false);
+  assert.equal(c.pauses,1,'normal play/pause resumes when ready');
+});
+
+test('deliberate directional navigation, modal actions and genuine retry remain available after Home',()=>{
+  const c=resumedFullscreenFixture();
+  c.restoreFullscreenPlaybackFocus(true);
+  vm.runInContext('moveFrom=function(){return returnButton}',c);
+  c.remoteKey(19,false);
+  c.remoteKey(23,false);
+  assert.equal(c.returns,1,'an explicitly focused return control still works');
+  c.restoreFullscreenPlaybackFocus(true);
+  vm.runInContext('failed=true;paintedFocus=retry;document.activeElement=retry',c);
+  c.remoteKey(23,false);
+  assert.equal(c.clicks,1,'an actual failed source keeps retry actionable');
+  vm.runInContext('failed=false;discussionOpen=true;paintedFocus=returnButton;document.activeElement=returnButton',c);
+  c.remoteKey(23,false);
+  assert.equal(c.returns,2,'modal confirmation is not captured by resume guard');
+});
+
+test('native fullscreen confirm down/up and focus reacquisition keep the page-owned router',()=>{
+ const activity=fs.readFileSync('android/app/src/main/java/rocks/aston/hongguotv/MainActivity.java','utf8');
+ const policy=fs.readFileSync('android/app/src/main/java/rocks/aston/hongguotv/InputKeyPolicy.java','utf8');
+ assert.match(activity,/playbackPageActive && playbackFullscreenActive\) \{[\s\S]{0,350}webView\.requestFocus\(\)[\s\S]{0,350}restoreFullscreenPlaybackFocus\(false\)[\s\S]{0,120}return;/);
+ assert.match(activity,/routeFullscreenPlaybackConfirm\([\s\S]{0,160}editing\.isEditing\(\), isKeyboardVisible\(\), event\.getKeyCode\(\)\)/);
+ assert.match(activity,/fullscreenConfirm \|\| fallbackNavigation[\s\S]{0,650}event\.getRepeatCount\(\) == 0[\s\S]{0,250}remoteKey/);
+ assert.match(policy,/fullscreenPlayback && !editing && !keyboardVisible/);
+ assert.match(source,/if \(wasBackground\) restoreFullscreenPlaybackFocus\(true\)/);
+});
