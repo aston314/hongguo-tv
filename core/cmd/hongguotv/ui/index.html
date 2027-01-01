@@ -456,6 +456,12 @@
           <div class="app-update-actions"><button class="recommendation-direction-action account-action" data-mode="all" data-focus="recommendation-direction-all" aria-pressed="false" data-i18n="settings.recommendationDirectionAll">全部剧</button><button class="recommendation-direction-action account-action" data-mode="landscape" data-focus="recommendation-direction-landscape" aria-pressed="false" data-i18n="settings.recommendationDirectionLandscape">仅横屏剧</button><button class="recommendation-direction-action account-action" data-mode="portrait" data-focus="recommendation-direction-portrait" aria-pressed="false" data-i18n="settings.recommendationDirectionPortrait">仅竖屏剧</button></div>
           <p id="recommendation-direction-state" role="status" aria-live="polite"></p>
         </div>
+        <div class="settings-card app-update-card is-hidden" id="tv-quick-control-settings" data-settings-group="playback">
+          <h2 data-i18n="settings.tvControlMode">播放控制方式</h2>
+          <p data-i18n="settings.tvControlModeDescription">中央快捷键只在非全屏播放区域显示，保留原控制栏、上下切换及清屏逻辑。可随时切回经典方式。</p>
+          <div class="app-update-actions"><button class="tv-quick-control-action account-action account-primary" data-mode="quick" data-focus="tv-control-quick" aria-pressed="true" data-i18n="settings.tvControlModeQuick">中央快捷键</button><button class="tv-quick-control-action account-action" data-mode="classic" data-focus="tv-control-classic" aria-pressed="false" data-i18n="settings.tvControlModeClassic">经典方式</button></div>
+          <p id="tv-quick-control-state" role="status" aria-live="polite"></p>
+        </div>
         <div class="settings-card app-update-card is-hidden" id="auto-cinema-settings" data-settings-group="playback">
           <h2 data-i18n="settings.autoCinema">播放时隐藏侧边栏</h2>
           <p data-i18n="settings.autoCinemaDescription">从卡片进入单剧播放后隐藏左侧菜单。播放控件和自动清屏沿用现有逻辑，推荐页不受影响。</p>
@@ -647,7 +653,8 @@
           <div id="hero-transition" class="hero-transition" aria-hidden="true"><div id="hero-backdrop" class="hero-backdrop"></div><div id="hero-loading-poster" class="hero-loading-poster"></div><div id="hero-episode-cover" class="hero-episode-cover"></div><canvas id="hero-last-frame" class="hero-last-frame" width="0" height="0" aria-hidden="true"></canvas></div>
           <video id="hero-video" class="hero-video" playsinline preload="metadata"></video>
           <div id="danmaku-layer" class="danmaku-layer" aria-hidden="true"></div>
-          <button class="hero-feed-focus" id="hero-feed-focus" data-focus="hero-feed" aria-label="当前推荐短剧" data-i18n-aria-label="hero.currentDrama"></button>
+          <button class="hero-feed-focus" id="hero-feed-focus" data-focus="hero-feed" aria-label="当前推荐短剧" data-i18n-aria-label="hero.currentDrama"><span class="tv-quick-content" aria-hidden="true"><span class="tv-quick-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-play" xlink:href="#icon-play"></use></svg></span><span class="tv-quick-label" data-i18n="ui.play">播放</span></span></button>
+          <button type="button" class="tv-quick-fullscreen is-hidden" id="tv-quick-fullscreen" data-focus="tv-quick-fullscreen" aria-label="全屏" data-i18n-aria-label="ui.fullscreen"><span class="tv-quick-content"><span class="tv-quick-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-fullscreen" xlink:href="#icon-fullscreen"></use></svg></span><span class="tv-quick-label" data-i18n="ui.fullscreen">全屏</span></span></button>
           <div class="hero-placeholder" id="hero-placeholder">
             <div class="placeholder-kicker" data-i18n="app.name">红果短剧</div>
             <h1 id="hero-placeholder-title" data-i18n="hero.loadingRecommendations">正在读取推荐</h1>

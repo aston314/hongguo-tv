@@ -2,6 +2,11 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "settings.tvControlMode": "再生コントロール方式",
+    "settings.tvControlModeDescription": "中央ショートカットは非全画面再生時のみ表示します。従来の操作バー、上下切替、画面クリア操作を維持します。いつでも従来方式に戻せます。",
+    "settings.tvControlModeQuick": "中央ショートカット",
+    "settings.tvControlModeClassic": "従来方式",
+
     "cache.title": "動画キャッシュ",
     "cache.description": "使用していない動画キャッシュを自動削除します。アカウント、お気に入り、視聴履歴は削除されません。",
     "cache.used": "メディアキャッシュ使用量：",

@@ -8,7 +8,7 @@
     sidebar: '.side-item, .watching-return',
     channels: '.channel-tab, #core-status[tabindex="0"]',
     coreConnection: '.core-connection-action, #core-connection-scroll',
-    feed: '.hero-feed-focus',
+    feed: '.hero-feed-focus, #tv-quick-fullscreen',
     catalog: '.catalog-card',
     actions: '.round-action',
     controls: '.playback-buttons .control-button, #player-enable-repair, #player-retry, #player-failure-diagnostics',
@@ -73,6 +73,7 @@
     sidebarDisplay: '.sidebar-display-action',
     startupPage: '.startup-page-action',
     autoCinema: '.auto-cinema-action',
+    tvControlMode: '.tv-quick-control-action',
     recommendationAutoCinema: '.recommendation-auto-cinema-action',
     webosAudio: '.webos-audio-action',
     portraitBackground: '.portrait-background-action',
@@ -1468,7 +1469,7 @@
     if (element.classList.contains('discussion-item') || element.classList.contains('discussion-close')) return 'discussion';
     if (element.classList.contains('side-item') || element.classList.contains('watching-return')) return 'sidebar';
     if (element.classList.contains('channel-tab')) return 'channels';
-    if (element.classList.contains('hero-feed-focus')) return 'feed';
+    if (element.classList.contains('hero-feed-focus') || element.id === 'tv-quick-fullscreen') return 'feed';
     if (element.classList.contains('catalog-card')) return 'catalog';
     if (element.classList.contains('round-action')) return 'actions';
     if (element.id === 'control-progress') return 'timeline';
@@ -1527,6 +1528,7 @@
     if (element.classList.contains('sidebar-display-action')) return 'sidebarDisplay';
     if (element.classList.contains('startup-page-action')) return 'startupPage';
     if (element.classList.contains('auto-cinema-action')) return 'autoCinema';
+    if (element.classList.contains('tv-quick-control-action')) return 'tvControlMode';
     if (element.classList.contains('recommendation-auto-cinema-action')) return 'recommendationAutoCinema';
     if (element.classList.contains('webos-audio-action')) return 'webosAudio';
     if (element.classList.contains('portrait-background-action')) return 'portraitBackground';
@@ -2045,6 +2047,11 @@
       return null;
     }
     if (zone === 'feed') {
+      // Only the two visible TV shortcuts extend the horizontal feed route.
+      // Vertical episode/recommendation navigation is still handled by handleKey.
+      var quick = typeof tvQuickControlsVisible === 'function' && tvQuickControlsVisible();
+      if (quick && current.id === 'tv-quick-fullscreen' && direction === 'left') return document.getElementById('hero-feed-focus');
+      if (quick && current.id === 'hero-feed-focus' && direction === 'right') return firstVisible('#tv-quick-fullscreen') || firstVisible('.round-action') || firstVisible('.playback-buttons .control-button');
       if (direction === 'left') return shell.classList.contains('is-cinema') ? firstVisible('.playback-buttons .control-button') : activeSidebar();
       if (direction === 'right') return firstVisible('.round-action') || firstVisible('.playback-buttons .control-button');
       if (direction === 'down') return firstVisible('.playback-buttons .control-button');
@@ -2893,7 +2900,10 @@
         event.preventDefault(); event.stopPropagation(); return;
       }
       if (zoneOf(current) === 'feed' && shell.classList.contains('is-controls-hidden')) {
-        revealControls(); goFocus(firstVisible('.playback-buttons .control-button'));
+        // The first OK only reveals controls, as before. A non-cinema TV can
+        // now reveal them at the existing feed/play anchor rather than the footer.
+        var tvQuick = typeof tvQuickControlsAvailable === 'function' && tvQuickControlsAvailable();
+        revealControls(); goFocus(tvQuick ? document.getElementById('hero-feed-focus') : firstVisible('.playback-buttons .control-button'));
         event.preventDefault(); event.stopPropagation(); return;
       }
       if (current && current.id === 'control-progress') {
@@ -3280,6 +3290,65 @@
   }
 
   function isPlaybackPage() { return pageMode() === 'recommend' || pageMode() === 'player'; }
+  // TV-only, non-cinema playback. Keep all existing playback/focus commands
+  // on the original feed node and never show a second overlay over loading or a modal.
+  function tvQuickControlsSupported() {
+    return (androidShell || webosShell) && !desktopShell;
+  }
+  function tvQuickControlsAvailable() {
+    if (!tvQuickControlsSupported() || playbackPreferences.tv_control_mode === 'classic' || !isPlaybackPage() ||
+        shell.classList.contains('is-cinema') || applicationInBackground || applicationHidden() ||
+        detailModalOpen || actorWorksOpen || confirmOpen || playerOptionsOpen || discussionOpen ||
+        playbackCommandMenuOpen || scanModalOpen() || supportModalOpen || coreConnectionModalOpen ||
+        accountCountryModalOpen || accountKeypadOpen() || rankFilterOpen || detailCastOpen ||
+        aiSearchModalOpen() || (endRecommendations && endRecommendations.isOpen())) return false;
+    var hero = document.getElementById('hero'), status = document.getElementById('player-status');
+    var video = document.getElementById('hero-video');
+    return !!(video && video.getAttribute('src') && !video.ended &&
+      !hero.classList.contains('is-catalog-loading') && !hero.classList.contains('is-preparing-video') &&
+      !hero.classList.contains('is-transition-loading') && !status.classList.contains('is-loading') &&
+      status.classList.contains('is-hidden') && !(activePlayback && activePlayback.continuationPending));
+  }
+  function tvQuickControlsVisible() {
+    var hero = document.getElementById('hero'), current = document.activeElement;
+    return tvQuickControlsAvailable() && !shell.classList.contains('is-controls-hidden') &&
+      !!hero && hero.classList.contains('is-tv-quick-controls') && !!current &&
+      (current.id === 'hero-feed-focus' || current.id === 'tv-quick-fullscreen');
+  }
+  function syncTvQuickControls() {
+    // Skip every desktop/ordinary browser tick; no layout reads or repeated DOM writes.
+    if ((!androidShell && !webosShell) || desktopShell) return;
+    var hero = document.getElementById('hero'), feed = document.getElementById('hero-feed-focus'), full = document.getElementById('tv-quick-fullscreen');
+    if (!hero || !feed || !full) return;
+    var current = document.activeElement;
+    var show = tvQuickControlsAvailable() && !shell.classList.contains('is-controls-hidden') &&
+      (current === feed || current === full);
+    if (hero.classList.contains('is-tv-quick-controls') !== show) hero.classList.toggle('is-tv-quick-controls', show);
+    if (full.classList.contains('is-hidden') !== !show) full.classList.toggle('is-hidden', !show);
+    var video = document.getElementById('hero-video');
+    var paused = video.paused || video.ended;
+    var key = show ? (paused ? 'ui.play' : 'ui.pause') : 'hero.currentDrama';
+    var label = uiText(key, show ? (paused ? '播放' : '暂停') : '当前推荐短剧');
+    if (feed.getAttribute('data-i18n-aria-label') !== key) feed.setAttribute('data-i18n-aria-label', key);
+    if (feed.getAttribute('aria-label') !== label) feed.setAttribute('aria-label', label);
+    if (show) {
+      var labelNode = feed.querySelector('.tv-quick-label'), use = feed.querySelector('use');
+      if (labelNode.getAttribute('data-i18n') !== key) labelNode.setAttribute('data-i18n', key);
+      if (labelNode.textContent !== label) labelNode.textContent = label;
+      var icon = paused ? '#icon-play' : '#icon-pause';
+      if (use.getAttribute('href') !== icon) {
+        use.setAttribute('href', icon);
+        use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', icon);
+      }
+    }
+    // A hidden fullscreen shortcut cannot keep focus. The feed anchor is
+    // still valid during episode switches; an open modal owns its own focus.
+    if (!show && current === full && isPlaybackPage() && !detailModalOpen && !confirmOpen &&
+        !playerOptionsOpen && !discussionOpen && !playbackCommandMenuOpen &&
+        !scanModalOpen() && !supportModalOpen && !coreConnectionModalOpen &&
+        !accountCountryModalOpen && !accountKeypadOpen() && !rankFilterOpen && !detailCastOpen &&
+        !actorWorksOpen && !aiSearchModalOpen() && !(endRecommendations && endRecommendations.isOpen())) goFocus(feed);
+  }
   function scheduleControlsHide() {
     clearTimeout(controlsTimer);
     var video = document.getElementById('hero-video');
@@ -3294,6 +3363,7 @@
       updatePlaybackControls();
       shell.classList.remove('is-controls-hidden');
     }
+    if (typeof syncTvQuickControls === 'function') syncTvQuickControls();
     scheduleControlsHide();
   }
   function hideControls() {
@@ -3303,6 +3373,7 @@
     var wasHidden = shell.classList.contains('is-controls-hidden');
     shell.classList.add('is-controls-hidden');
     goFocus(document.getElementById('hero-feed-focus'));
+    if (typeof syncTvQuickControls === 'function') syncTvQuickControls();
     if (!wasHidden) enterRecommendationCinemaOnClear();
   }
   function enterRecommendationCinemaOnClear() {
@@ -3428,6 +3499,7 @@
       revealControls();
       if (zoneOf(document.activeElement) === 'feed') goFocus(document.getElementById('player-retry'));
     }
+    if (typeof syncTvQuickControls === 'function') syncTvQuickControls();
   }
   function episodeLoadingText(episode) { return episode > 0 ? uiText('content.episodeNumber', '第{episode}集', { episode: episode }) : '…'; }
   function setControlIcon(action, label, icon) {
@@ -3498,6 +3570,7 @@
     setControlIcon('quality', playbackQuality ? (playbackPreferences.quality ? '' : uiText('diagnostic.auto', '自动') + ' · ') + playbackQuality : uiText('ui.quality', '清晰度'), 'icon-quality');
     var cinema = playbackFullscreenActive();
     setControlIcon('fullscreen', cinema ? uiText('ui.exitFullscreen', '退出全屏') : uiText('ui.fullscreen', '全屏'), cinema ? 'icon-fullscreen-exit' : 'icon-fullscreen');
+    if (typeof syncTvQuickControls === 'function') syncTvQuickControls();
   }
   function savePlaybackPreferences() {
     try {
@@ -3508,10 +3581,12 @@
     } catch (error) { showNotice(uiText('ui.playbackSettingsSaveFailed', '播放设置未保存')); return false; }
   }
   function restorePlaybackPreferences() {
+    if (typeof tvQuickControlsSupported === 'function' && tvQuickControlsSupported()) playbackPreferences.tv_control_mode = 'quick';
     if (typeof webosShell !== "undefined" && webosShell) { playbackPreferences.webos_prefetch_count = 2; playbackPreferences.webos_episode_badge = "bottom-left"; playbackPreferences.webos_badge_background = false; }
     try {
       var value = androidShell && window.HongguoTVPreferences ? window.HongguoTVPreferences.read() : localStorage.getItem('hongguo-tv-playback');
       var saved = JSON.parse(value || '{}');
+      if (typeof tvQuickControlsSupported === 'function' && tvQuickControlsSupported()) playbackPreferences.tv_control_mode = saved.tv_control_mode === 'classic' ? 'classic' : 'quick';
       if (playbackSpeeds.indexOf(saved.speed) >= 0) playbackPreferences.speed = saved.speed;
       if (Number.isFinite(saved.volume) && saved.volume >= 0 && saved.volume <= 100) playbackPreferences.volume = saved.volume;
       if (/^[1-9][0-9]{2,3}P$/.test(saved.quality || '')) playbackPreferences.quality = saved.quality;
@@ -10072,6 +10147,7 @@
     if (zone === 'sidebar') clearTimeout(controlsTimer);
     else if (isPlaybackPage() && ['controls', 'timeline', 'actions', 'channels'].indexOf(zone) >= 0) revealControls();
     else if (isPlaybackPage() && zone === 'feed') scheduleControlsHide();
+    if (typeof syncTvQuickControls === 'function') syncTvQuickControls();
     if (!scanModalOpen() && !accountKeypadOpen() && !detailModalOpen && !(typeof actorWorksOpen !== 'undefined' && actorWorksOpen) && !confirmOpen && !playerOptionsOpen && !(typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen) && !discussionOpen && zone !== 'sidebar') {
       lastContentFocus = event.target;
       lastPageFocus[pageMode()] = event.target;
@@ -10327,6 +10403,11 @@
     confirmOperation().then(function (ok) { if (generation !== confirmationGeneration) return; button.disabled = false; if (ok && confirmOpen) closeConfirmation(); });
   });
   document.getElementById('hero-feed-focus').addEventListener('click', toggleVideo);
+  document.getElementById('tv-quick-fullscreen').addEventListener('click', function () {
+    if (!tvQuickControlsVisible()) return;
+    toggleCinema();
+    goFocus(document.getElementById('hero-feed-focus'));
+  });
   installRecommendationGestures();
   if (desktopShell && window.HongguoPlaybackPointer) {
     window.HongguoPlaybackPointer.attach(document.getElementById('hero'), {
@@ -11464,6 +11545,34 @@
     cancelPendingAutoCinema();
     if (!autoCinemaPreferences.choose(autoCinemaPreferences.enabled() ? 'disabled' : 'enabled')) showNotice(uiText('settings.saveFailed', '设置未能保存，请重试。'));
   });
+  function initTvQuickControlSettings() {
+    var card = document.getElementById('tv-quick-control-settings');
+    if (!card || !tvQuickControlsSupported()) return;
+    card.classList.remove('is-hidden');
+    var status = document.getElementById('tv-quick-control-state');
+    var buttons = card.querySelectorAll('.tv-quick-control-action');
+    function render() {
+      var mode = playbackPreferences.tv_control_mode === 'classic' ? 'classic' : 'quick';
+      Array.prototype.forEach.call(buttons, function (button) {
+        var selected = button.getAttribute('data-mode') === mode;
+        button.classList.toggle('account-primary', selected);
+        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      });
+    }
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.addEventListener('click', function () {
+        var previous = playbackPreferences.tv_control_mode;
+        playbackPreferences.tv_control_mode = button.getAttribute('data-mode') === 'classic' ? 'classic' : 'quick';
+        if (!savePlaybackPreferences()) {
+          playbackPreferences.tv_control_mode = previous;
+          status.textContent = uiText('settings.saveFailed', '设置未能保存，请重试。');
+        } else status.textContent = '';
+        render();
+        syncTvQuickControls();
+      });
+    });
+    render();
+  }
   function initRecommendationAutoCinemaSettings() {
     var card = document.getElementById('recommendation-auto-cinema-settings');
     var toggle = document.getElementById('recommendation-auto-cinema-toggle');
@@ -11793,6 +11902,7 @@
   goFocus(document.querySelector('.side-item.is-active'));
   playbackMenuHintSeen = readPlaybackMenuHintSeen();
   restorePlaybackPreferences();
+  initTvQuickControlSettings();
   initEpisodePrefetchSettings();
   initWebOSMSE();
   initWebOSExtras();

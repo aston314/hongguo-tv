@@ -5,6 +5,11 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "settings.tvControlMode": "播放控制方式",
+    "settings.tvControlModeDescription": "中央快捷键只在非全屏播放区域显示，保留原控制栏、上下切换及清屏逻辑。可随时切回经典方式。",
+    "settings.tvControlModeQuick": "中央快捷键",
+    "settings.tvControlModeClassic": "经典方式",
+
     "cache.title": "视频缓存",
     "cache.description": "自动回收闲置视频缓存。清理不会删除账号、收藏或观看记录。",
     "cache.used": "媒体缓存占用：",

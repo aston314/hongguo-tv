@@ -2,6 +2,11 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "settings.tvControlMode": "播放控制方式",
+    "settings.tvControlModeDescription": "中央快捷鍵只在非全螢幕播放區域顯示，保留原控制列、上下切換及清屏邏輯。可隨時切回經典方式。",
+    "settings.tvControlModeQuick": "中央快捷鍵",
+    "settings.tvControlModeClassic": "經典方式",
+
     "cache.title": "影片快取",
     "cache.description": "自動回收閒置影片快取。清理不會刪除帳號、收藏或觀看記錄。",
     "cache.used": "媒體快取佔用：",
