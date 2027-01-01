@@ -92,3 +92,14 @@ test('TV shortcuts hide only painted labels, preserving the original circle plac
  const f=fixture();f.c.syncTvQuickControls();
  assert.equal(f.feed.getAttribute('aria-label'),'暂停');f.video.paused=true;f.c.syncTvQuickControls();assert.equal(f.feed.getAttribute('aria-label'),'播放');
 });
+
+test('browsing suppression survives buffering and repeated control refresh without clearing the ordinary controls',()=>{
+ for(const platform of ['android','webos']){
+  const f=fixture(platform);f.c.syncTvQuickControls();f.document.activeElement=f.full;
+  f.c.setTvQuickControlsSuppressed(true);assert.equal(f.document.activeElement,f.feed);assert.equal(f.c.tvQuickControlsVisible(),false);
+  assert.equal(f.shell.classList.contains('is-controls-hidden'),false);
+  f.status.classList.add('is-loading');f.c.syncTvQuickControls();f.status.classList.remove('is-loading');
+  for(let i=0;i<5;i++)f.c.syncTvQuickControls();assert.equal(f.c.tvQuickControlsVisible(),false);
+  f.c.setTvQuickControlsSuppressed(false);assert.equal(f.c.tvQuickControlsVisible(),true);
+ }
+});

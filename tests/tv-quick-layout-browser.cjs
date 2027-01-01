@@ -29,6 +29,8 @@ window.__tvQuickLayoutFixture=function(){
  var art=document.createElement('div');art.setAttribute('style','position:absolute;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at 65% 35%,#a98b78 0%,#485f62 38%,#171d29 82%);');hero.querySelector('.hero-media').appendChild(art);
  setCinema(false);setPlayerStatus('');revealControls();goFocus(document.querySelector('[data-focus="sidebar-recommend"]')||activeSidebar());
  window.__layoutRefresh=function(){syncTvQuickControls();};
+ window.__browseFixture=function(){shell.dataset.mode='recommend';shell.classList.remove('is-player');window.__browseSteps=[];switchRecommendation=function(step){window.__browseSteps.push(step);};};
+ window.__classicFixture=function(){playbackPreferences.tv_control_mode='classic';syncTvQuickControls();};
  return true;
 };
 `;
@@ -70,6 +72,25 @@ for(const [platform,w,h] of [['android',960,540],['android',1280,720],['android'
  await ev("document.querySelectorAll('.tv-quick-label').forEach(n=>n.style.removeProperty('visibility'))");
  assert.ok(after.circle.bottom<after.title.top,'realistic long title must not intersect circle');
  await screenshot(platform+'-'+w+'-full-player');console.log(platform,w,JSON.stringify(after));
+ // Execute the actual remote input router; only replace the network-dependent
+ // series transition, then simulate its loading/ready updates.
+ const key=async(k,code)=>platform==='android'?ev('window.HongguoTV.remoteKey('+code+',false)'):ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'"+k+"',bubbles:true,cancelable:true}))");
+ const visible=()=>ev("document.getElementById('hero').classList.contains('is-tv-quick-controls')");
+ await ev('window.__browseFixture()');await key('ArrowDown',20);assert.deepEqual(await ev('window.__browseSteps'),[1]);assert.equal(await visible(),false);
+ assert.equal(await ev("document.activeElement.id"),'hero-feed-focus');assert.equal(await ev("document.querySelector('.app-shell').classList.contains('is-controls-hidden')"),false);
+ await ev('window.__layoutRefresh()');await key('ArrowUp',19);await ev('window.__layoutRefresh()');assert.deepEqual(await ev('window.__browseSteps'),[1,-1]);assert.equal(await visible(),false);
+ assert.ok((await layout()).title.height>0);await screenshot(platform+'-'+w+'-browse-hidden');
+ await key('ArrowRight',22);assert.equal(await visible(),true);assert.equal(await ev('document.activeElement.id'),'tv-quick-fullscreen');
+ await key('ArrowRight',22);assert.equal(await ev("document.activeElement.classList.contains('round-action')"),true);assert.equal(await visible(),false);
+ await key('ArrowLeft',21);assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');assert.equal(await visible(),true);
+ await key('ArrowRight',22);await key('ArrowDown',20);assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');assert.equal(await visible(),false);assert.deepEqual(await ev('window.__browseSteps'),[1,-1,1]);
+ await key('ArrowRight',22);await screenshot(platform+'-'+w+'-browse-fullscreen-focus');
+ await key('Enter',23);assert.equal(await ev("document.querySelector('.app-shell').classList.contains('is-cinema')"),true);assert.equal(await visible(),false);
+ await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");assert.equal(await ev("document.querySelector('.app-shell').classList.contains('is-cinema')"),false);
+ // Back restores the sidebar; recommendation re-entry goes via channels.
+ await key('ArrowRight',22);await key('ArrowDown',20);assert.equal(await ev('document.activeElement.id'),'hero-feed-focus');assert.equal(await visible(),true);
+ await ev('window.__classicFixture()');assert.equal(await visible(),false);await key('ArrowRight',22);assert.equal(await ev("document.activeElement.classList.contains('round-action')"),true);
+ console.log(platform,w,'browse, right fullscreen, right action, left, classic passed');
 }
 }finally{if(ws)ws.close();server.close();proc.kill();try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}}
 })().catch(e=>{console.error(e);process.exitCode=1});

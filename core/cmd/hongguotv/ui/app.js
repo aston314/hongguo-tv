@@ -2903,6 +2903,7 @@
         // The first OK only reveals controls, as before. A non-cinema TV can
         // now reveal them at the existing feed/play anchor rather than the footer.
         var tvQuick = typeof tvQuickControlsAvailable === 'function' && tvQuickControlsAvailable();
+        if (tvQuick && typeof setTvQuickControlsSuppressed === 'function') setTvQuickControlsSuppressed(false);
         revealControls(); goFocus(tvQuick ? document.getElementById('hero-feed-focus') : firstVisible('.playback-buttons .control-button'));
         event.preventDefault(); event.stopPropagation(); return;
       }
@@ -2948,7 +2949,12 @@
       event.preventDefault(); event.stopPropagation(); return;
     }
     if (!detailModalOpen && !playerOptionsOpen && !confirmOpen && !discussionOpen && pageMode() === 'recommend' && zoneOf(current) === 'feed' && (direction === 'up' || direction === 'down')) {
-      if (!event.repeat) switchRecommendation(direction === 'up' ? -1 : 1);
+      if (!event.repeat) {
+        // A vertical browse command is not an invitation to show playback
+        // shortcuts. Keep this independent of the normal controls/clear state.
+        if (typeof setTvQuickControlsSuppressed === 'function' && tvQuickControlsSupported() && playbackPreferences.tv_control_mode !== 'classic') setTvQuickControlsSuppressed(true);
+        switchRecommendation(direction === 'up' ? -1 : 1);
+      }
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -2965,9 +2971,14 @@
       if (!seeked) showNotice(uiText('ui.videoReadySeek', '视频准备好后才能快进或后退'));
       event.preventDefault(); event.stopPropagation(); return;
     }
+    // Right from the existing feed anchor explicitly restores the two
+    // shortcuts before resolving the normal route to fullscreen.
+    if (direction === 'right' && current && current.id === 'hero-feed-focus' &&
+        typeof setTvQuickControlsSuppressed === 'function' && tvQuickControlsAvailable()) setTvQuickControlsSuppressed(false);
     if (isPlaybackPage() && !detailModalOpen && !playerOptionsOpen && !confirmOpen && !discussionOpen && (direction !== 'left' || shell.classList.contains('is-cinema') || zoneOf(current) !== 'feed')) revealControls();
     var target = moveFrom(current, direction);
     if (target) {
+      if (target.id === 'hero-feed-focus' && zoneOf(current) !== 'feed' && typeof setTvQuickControlsSuppressed === 'function') setTvQuickControlsSuppressed(false);
       goFocus(target);
     }
     // Consume boundary keys too; WebView must not scroll the page or perform
@@ -3309,9 +3320,14 @@
       !hero.classList.contains('is-transition-loading') && !status.classList.contains('is-loading') &&
       status.classList.contains('is-hidden') && !(activePlayback && activePlayback.continuationPending));
   }
+  function setTvQuickControlsSuppressed(suppressed) {
+    if (!tvQuickControlsSupported()) return;
+    tvQuickControlsAvailable.suppressed = !!suppressed;
+    syncTvQuickControls();
+  }
   function tvQuickControlsVisible() {
     var hero = document.getElementById('hero'), current = document.activeElement;
-    return tvQuickControlsAvailable() && !shell.classList.contains('is-controls-hidden') &&
+    return tvQuickControlsAvailable() && !tvQuickControlsAvailable.suppressed && !shell.classList.contains('is-controls-hidden') &&
       !!hero && hero.classList.contains('is-tv-quick-controls') && !!current &&
       (current.id === 'hero-feed-focus' || current.id === 'tv-quick-fullscreen');
   }
@@ -3321,7 +3337,7 @@
     var hero = document.getElementById('hero'), feed = document.getElementById('hero-feed-focus'), full = document.getElementById('tv-quick-fullscreen');
     if (!hero || !feed || !full) return;
     var current = document.activeElement;
-    var show = tvQuickControlsAvailable() && !shell.classList.contains('is-controls-hidden') &&
+    var show = tvQuickControlsAvailable() && !tvQuickControlsAvailable.suppressed && !shell.classList.contains('is-controls-hidden') &&
       (current === feed || current === full);
     if (hero.classList.contains('is-tv-quick-controls') !== show) hero.classList.toggle('is-tv-quick-controls', show);
     if (full.classList.contains('is-hidden') !== !show) full.classList.toggle('is-hidden', !show);
@@ -4045,7 +4061,9 @@
     return hasDesktopFullscreenWindow() ? nativeFullscreen : shell.classList.contains('is-cinema');
   }
   function setCinema(enabled) {
+    var wasCinema = typeof setTvQuickControlsSuppressed === 'function' && shell.classList.contains('is-cinema');
     shell.classList.toggle('is-cinema', enabled);
+    if (wasCinema && !enabled) setTvQuickControlsSuppressed(false);
     if (!enabled && typeof restoreFullscreenPlaybackFocus === 'function') restoreFullscreenPlaybackFocus.guard = null;
     if (typeof androidShell !== 'undefined' && androidShell && window.HongguoTVInput &&
         typeof window.HongguoTVInput.setPlaybackFullscreenActive === 'function') {
@@ -9962,6 +9980,7 @@
     if (typeof watchStatisticsView !== 'undefined' && watchStatisticsView && watchStatisticsView.isOpen()) closeWatchStatistics(false);
     if (portraitBackdrop) portraitBackdrop.reset();
     if (accountQR && accountQR.snapshot().active && item.dataset.page !== 'account') cancelAccountQR(false);
+    if (typeof setTvQuickControlsSuppressed === 'function' && (!restoring || priorPage !== item.dataset.page)) setTvQuickControlsSuppressed(false);
     if (item.dataset.page === 'recommend' && pageMode() === 'recommend') {
       if (!restoring) { revealControls(); goFocus(firstContentFocus()); }
       return;
