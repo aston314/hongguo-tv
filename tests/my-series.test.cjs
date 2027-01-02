@@ -31,6 +31,18 @@ test('reservation lists must finish both categories and exact account totals; pr
  await assert.rejects(M.readReservations(async(mode)=>({items:[booked(1,1)],online_total_count:1,offline_total_count:1,has_more:false})),/moved/);
  await assert.rejects(M.readReservations(async(mode)=>({items:[],online_total_count:mode==='online'?0:1,offline_total_count:0,has_more:false})),/changed/);
 });
+test('observed live pagination reports 108/34 totals on initial pages and zero on continuation, still requires exact counts',async()=>{
+ const calls=[];
+ const fetch=async(mode,offset,session)=>{
+   const total=mode==='online'?108:34,base=mode==='online'?2000:3000,chunk=Math.min(20,total-offset);
+   calls.push([mode,offset,session]);
+   return {items:Array.from({length:chunk},(_,i)=>booked(base+offset+i,1)),online_total_count:offset?0:108,offline_total_count:offset?0:34,has_more:offset+chunk<total,next_offset:offset+chunk,session_id:'snapshot-'+mode};
+ };
+ const all=await M.readReservations(fetch);assert.equal(all.length,142);assert.deepEqual(calls.map(x=>x.slice(0,2)),[['online',0],['online',20],['online',40],['online',60],['online',80],['online',100],['upcoming',0],['upcoming',20]]);
+ await assert.rejects(M.readReservations(async(mode,offset,session)=>{const data=await fetch(mode,offset,session);if(mode==='online'&&offset===100)data.items.pop();return data;}),/incomplete/);
+ await assert.rejects(M.readReservations(async(mode,offset,session)=>{const data=await fetch(mode,offset,session);if(mode==='online'&&offset===20)data.online_total_count=109;return data;}),/changed/);
+ await assert.rejects(M.readReservations(async(mode,offset,session)=>{const data=await fetch(mode,offset,session);if(mode==='upcoming'&&offset===0)data.offline_total_count=35;return data;}),/changed/);
+});
 test('missing requested season needs reciprocal proof of membership; invalid catalog does not match',async()=>{
  assert.deepEqual((await M.resolve(id(1),async x=>({items:x===id(1)?[item(2,2)]:[item(1,1)]}))).map(x=>x.series_id),[id(1),id(2)]);
  await assert.rejects(M.resolve(id(1),async()=>({items:[item(2,2)]})),/reciprocal/);

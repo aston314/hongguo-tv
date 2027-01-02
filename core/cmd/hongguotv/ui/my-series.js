@@ -28,6 +28,11 @@
           ['online_total_count','offline_total_count'].forEach(function(k){
             if(result[k]===undefined)return;
             if(typeof result[k]!=='number'||!isFinite(result[k])||result[k]<0)throw Error('invalid reservation count');
+            // Live personal-reservation API supplies totals on the first page
+            // only, then emits zero placeholders on continuation pages.
+            // Keep the first-page truth; final unique-count and cursor checks
+            // still reject partial, duplicated or changing lists.
+            if(offset>0&&result[k]===0)return;
             if(totals[k]!==undefined&&totals[k]!==result[k])throw Error('reservation totals changed');
             totals[k]=result[k];
           });

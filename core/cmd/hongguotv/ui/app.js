@@ -8795,7 +8795,8 @@
       if (local && local.expires > Date.now()) local.seen = true;
       applyReservationOverride(item);
     });
-    updateReservationCounts(data, pager);
+    // Continuation responses use zero placeholders, not account totals.
+    if(!pager||!Number(pager.cursor&&pager.cursor.offset))updateReservationCounts(data);
   }
   function updateReservationCounts(data) {
     var pending = activeReservationOverrideCount() > 0;
@@ -9184,7 +9185,7 @@
     var needSnapshot=force||!mySeriesSnapshot||Date.now()-mySeriesSnapshotAt>=5*60000;
     var snapshotRead=needSnapshot?HongguoMySeries.readReservations(function(mode,offset,session){
       var params={mode:mode,offset:String(offset)};if(session)params.session_id=session;
-      return read('/api/v1/lists/reservations?'+new URLSearchParams(params).toString()).then(function(data){if(current())updateReservationCounts(data);return data;});
+      return read('/api/v1/lists/reservations?'+new URLSearchParams(params).toString()).then(function(data){if(current()&&offset===0)updateReservationCounts(data);return data;});
     }):Promise.resolve(mySeriesSnapshot);
     var successes=0;
     snapshotRead.then(function(items){
