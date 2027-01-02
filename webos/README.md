@@ -22,7 +22,7 @@ webOS 4 的旧 Node 服务启动与上游证书链兼容修复、测试范围见
 
 协议、解密和媒体文件已在 macOS 网络环境中用真实上游数据验证。优先使用 Range/CENC 按需读取；缺少强 ETag 等条件时仍安全回退到完整下载后解密，不会将失败的预取变为整集后台下载。磁盘缓存具有 512 MiB 总预算、2 小时闲置清理和播放占用保护，详见 [缓存策略](../docs/webos-media-cache.md)。
 
-0.2.219 与统一主线同步版本号。新增「追更 → 预约 → 系列剧」，基于观看记录发现新季。全屏底部全屏按钮向右可进入右侧操作栏，保留非全屏快捷键、经典方式、切集切剧和进度控制，保留可回退的单播放器连续播放及预下载能力，仍为实验测试版渠道，兼容性和连续播放需要目标电视真机验收。[下载 webOS 0.2.219 测试版](https://github.com/aston314/hongguo-tv-releases/releases/tag/webos-v0.2.219-test.27)。
+0.2.220 与统一主线同步版本号。「追更 → 预约 → 发现新季」仅检查个人预约的未预约后续季，不再扫描观看历史。全屏底部全屏按钮向右可进入右侧操作栏，保留非全屏快捷键、经典方式、切集切剧和进度控制，保留可回退的单播放器连续播放及预下载能力，仍为实验测试版渠道，兼容性和连续播放需要目标电视真机验收。[下载 webOS 0.2.220 测试版](https://github.com/aston314/hongguo-tv-releases/releases/tag/webos-v0.2.220-test.27)。
 
 2026-10-25，用户在 [Issue #57](https://github.com/aston314/hongguo-tv-releases/issues/57) 回报 LG OLED65C5PTA（台湾版，固件 43.21.77、webOS SDK 11.2.0）安装 `hongguo-webos-0.2.117-test.25.ipk` 后，安装、启动、1080P 视频画面、声音、账号登录及原生遥控器滚轮均正常。安装方式为 Developer Mode + webOS Dev Manager 1.99.20，网络为台湾 Wi-Fi。
 

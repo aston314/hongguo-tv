@@ -1,88 +1,62 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),M=require('../core/cmd/hongguotv/ui/my-series.js');
 const id=n=>String(1000000000000000000n+BigInt(n));
-const item=(n,s,extra={})=>({series_id:id(n),title:'Title '+n,season_index:s,episode_count:20,playable:true,...extra});
-const entry=(n,s,ep,last=100)=>({drama:item(n,s),episode:ep,last_played_at:last,completed:true});
-const rows=[item(1,1),item(2,2),item(3,3,{upcoming:true,playable:false,episode_count:0})];
+const item=(n,s,extra={})=>({series_id:id(n),reservation_id:id(1000+n),title:'Title '+n,season_index:s,episode_count:20,playable:true,...extra});
+const booked=(n,s,extra={})=>item(n,s,{reserved:true,...extra});
+const rows=[item(1,1),item(2,2),item(3,3,{upcoming:true,playable:false,episode_count:0}),item(4,4,{upcoming:true,playable:false,reservation_id:'',episode_count:0})];
 const now=100000000;
-test('series discovery from a formerly single-season watched drama includes available later seasons and unavailable reservation',async()=>{
- const calls=[];const result=await M.resolve(id(1),async x=>{calls.push(x);return{items:rows}});assert.equal(calls.length,1);
+test('only actual personal reservations anchor later seasons; already reserved, unrelated and earlier seasons excluded',async()=>{
+ const result=await M.resolve(id(1),async()=>({items:rows}));
  const records={};M.storeResult(records,id(1),result,now);
- const g=M.groups([entry(1,1,20)],records)[0];assert.equal(g.state,'new');assert.equal(g.target.series_id,id(2));assert.equal(g.count,3);
- assert.equal(M.groups([entry(1,1,20),entry(2,2,5)],records)[0].state,'progress');assert.equal(M.groups([entry(1,1,20),entry(2,2,5)],records)[0].episode,6);
- assert.equal(M.groups([entry(1,1,20),entry(2,2,20)],records)[0].state,'waiting');
- assert.equal(M.groups([],records).length,0);
+ const g=M.groups([booked(1,1),booked(3,3)],records)[0];
+ assert.equal(g.state,'new');assert.equal(g.target.series_id,id(2));assert.equal(g.availableCount,1);assert.equal(g.upcomingCount,1);
+ assert.equal(M.groups([booked(3,3)],records)[0].target.series_id,id(4),'never suggest earlier season');
+ assert.equal(M.groups([{drama:item(1,1),last_played_at:now,episode:20}],records).length,0,'history never qualifies');
+ assert.equal(M.due([{drama:item(1,1),last_played_at:now}],{},now,false).length,0);
+ assert.equal(M.groups([booked(1,1),booked(2,2),booked(3,3),booked(4,4)],records).length,0);
+ assert.equal(M.groups([booked(1,1),booked(3,3)],records,x=>x.series_id===id(2))[0].target.series_id,id(4),'pending/override excluded');
 });
-test('omitted requested season requires reciprocal proof; unknown or conflicting relations are not grouped',async()=>{
+test('official reservation ID and server reserved flag both exclude a season even with different series identity',()=>{
+ const r={};M.storeResult(r,id(1),[item(1,1),item(2,2,{reserved:true}),item(3,3),item(4,4)],now);
+ const groups=M.groups([booked(1,1),booked(99,3,{reservation_id:id(1003)})],r);
+ assert.equal(groups[0].target.series_id,id(4));assert.equal(groups[0].availableCount,1);
+});
+test('reservation lists must finish both categories and exact account totals; preserve opaque session cursor',async()=>{
+ const calls=[];
+ const read=async(mode,offset,session)=>{calls.push([mode,offset,session]);return {items:mode==='online'?(offset===0?[booked(1,1)]:[booked(2,2)]):[booked(3,3)],online_total_count:2,offline_total_count:1,has_more:mode==='online'&&offset===0,next_offset:20,session_id:'cursor-1'}};
+ assert.equal((await M.readReservations(read)).length,3);
+ const noReservationID=await M.readReservations(async mode=>({items:mode==='online'?[booked(1,1,{reservation_id:''})]:[],online_total_count:1,offline_total_count:0,has_more:false}));assert.equal(M.due(noReservationID,{},now,false).length,1);
+ assert.deepEqual(calls,[['online',0,''],['online',20,'cursor-1'],['upcoming',0,'']]);
+ await assert.rejects(M.readReservations(async()=>({items:[booked(1,1)],online_total_count:2,has_more:false})),/incomplete/);
+ await assert.rejects(M.readReservations(async()=>({items:[booked(1,1)],online_total_count:2,has_more:true,next_offset:0})),/stalled/);
+ await assert.rejects(M.readReservations(async(mode)=>({items:[booked(1,1)],online_total_count:1,offline_total_count:1,has_more:false})),/moved/);
+ await assert.rejects(M.readReservations(async(mode)=>({items:[],online_total_count:mode==='online'?0:1,offline_total_count:0,has_more:false})),/changed/);
+});
+test('missing requested season needs reciprocal proof of membership; invalid catalog does not match',async()=>{
  assert.deepEqual((await M.resolve(id(1),async x=>({items:x===id(1)?[item(2,2)]:[item(1,1)]}))).map(x=>x.series_id),[id(1),id(2)]);
  await assert.rejects(M.resolve(id(1),async()=>({items:[item(2,2)]})),/reciprocal/);
  await assert.rejects(M.resolve(id(1),async()=>({items:[item(1,1),item(2,1)]})),/conflicting/);
  await assert.rejects(M.resolve(id(1),async()=>({items:rows,source:'random'})),/unverified/);
- assert.equal((await M.resolve(id(1),async()=>({items:rows,source:'webos-plan'}))).length,3);
+ assert.equal((await M.resolve(id(1),async()=>({items:rows,source:'webos-plan'}))).length,4);
 });
-test('fresh positive aliases deduplicate scan, stale failure retains old grouping without a new season claim',()=>{
+test('fresh reservation anchors deduplicate by verified siblings and failure cannot claim new seasons',()=>{
  const records={};M.storeResult(records,id(1),rows,now);
- const history=[entry(1,1,20),entry(2,2,5)];
- assert.equal(M.due(history,records,now,false).length,0);
- assert.equal(M.due(history,records,now,true).length,1);
- M.storeResult(records,id(2),rows,now+1);assert.equal(Object.keys(records).length,1);assert.equal(M.groups(history,records).length,1);
- M.storeFailure(records,id(1),now+2);assert.equal(M.groups(history,records)[0].state,'failed');
- assert.equal(M.due(history,records,now+2,false).length,0);
- M.storeResult(records,id(1),[],now+3);assert.equal(M.groups(history,records)[0].state,'failed');
+ const reservations=[booked(1,1),booked(2,2)];
+ assert.equal(M.due(reservations,records,now,false).length,0);
+ assert.equal(M.knownRefresh(reservations,records,now).length,1);
+ M.storeResult(records,id(2),rows,now+1);
+ assert.equal(Object.keys(records).length,1);assert.equal(M.groups(reservations,records).length,1);
+ M.storeFailure(records,id(1),now+2);assert.equal(M.groups(reservations,records).length,0);
+ assert.equal(M.knownRefresh(reservations,records,now).length,1);
  assert.equal(Object.keys(M.prune(records,[])).length,0);
+ const raw=JSON.stringify({owner:'a',records});assert.equal(Object.keys(M.load(raw,'a')).length,1);assert.equal(Object.keys(M.load(raw,'b')).length,0);
 });
-test('account cache is isolated, corrupt and cross-owner records discarded, unviewed or favorites omitted',()=>{
- const records={};M.storeResult(records,id(1),rows,now);
- const raw=JSON.stringify({owner:'a',records});assert.equal(Object.keys(M.load(raw,'a')).length,1);assert.equal(Object.keys(M.load(raw,'b')).length,0);assert.equal(Object.keys(M.load('{','a')).length,0);
- assert.equal(M.groups([{drama:item(1,1),favorite_at:now}],records).length,0);
- assert.equal(M.groups([entry(2,2,20)],records)[0].state,'available','older unseen season is not a new season'); 
-});
-
-test('large-watch-history scan prioritizes known series without starving newest discoveries, and negative cache expires more slowly',()=>{
- const day=86400000, current=100*day, records={};
- const history=[];
- const positiveCount=15;
- for(let i=0;i<positiveCount;i++){
-   const base=1000+i*2;
-   M.storeResult(records,id(base),[item(base,1),item(base+1,2)],current-7*3600000);
-   history.push(entry(base,1,20,current-i));
- }
- // Most recent unscanned dramas, then older ones. One recent negative
- // and one old negative must not compete during their freshness window.
- for(let i=1;i<=4000;i++)history.push(entry(10000+i,1,20,current-i));
- M.storeResult(records,id(10001),[item(10001,1)],current-7*3600000);
- M.storeResult(records,id(10002),[],current-7*3600000);
- assert.equal(records[id(10001)].items.length,0);
- const selected=M.batch(history,records,current);
- assert.equal(selected.length,8);
- assert.deepEqual(selected.slice(0,2),[id(1000),id(1002)]);
- assert.deepEqual(selected.slice(2),[10003,10004,10005,10006,10007,10008].map(id));
- assert.equal(M.knownRefresh(history,records,current).length,15);
- assert.equal(M.due(history,records,current,false).length,4013);
- assert.equal(M.stillDue(records,id(10001),current-1,current),false);
- assert.equal(M.stillDue(records,id(10001),current-1,current+day),true);
- assert.equal(M.stillDue(records,id(10001),current-31*day,current+day),false);
- assert.equal(M.stillDue(records,id(10001),current-31*day,current+3*day),true);
- // A newly discovered sibling does not require a duplicate lookup.
- M.storeResult(records,id(10003),[item(10003,1),item(10004,2)],current);
- assert.equal(M.stillDue(records,id(10004),current-4,current),false);
- assert.equal(M.batch(history,records,current).includes(id(10004)),false);
- // Even a failed older lookup must not delay never-checked recent histories.
- M.storeFailure(records,id(10005),current-3600000);
- assert.equal(M.batch(history,records,current).includes(id(10005)),false);
-});
-test('new-season card counts exactly unwatched playable and upcoming seasons, not already viewed or unavailable',()=>{
- const all=[item(1,1),item(2,2),item(3,3),item(4,4,{upcoming:true,playable:false}),item(5,5,{playable:false})];
- const records={};M.storeResult(records,id(1),all,now);
- const g=M.groups([entry(1,1,20)],records)[0];assert.equal(g.availableCount,2);assert.equal(g.upcomingCount,1);assert.equal(g.target.series_id,id(2));
- const resumed=M.groups([entry(1,1,20),entry(2,2,7)],records)[0];assert.equal(resumed.availableCount,1);assert.equal(resumed.target.series_id,id(3));
- M.storeFailure(records,id(1),now+1);assert.equal(M.groups([entry(1,1,20)],records)[0].state,'failed');
-});
-
-test('explicit refresh immediately retries failed histories without revisiting the entire negative cache',()=>{
- const records={};const history=[entry(1,1,20,now-1),entry(2,1,20,now-2)];
- M.storeFailure(records,id(1),now);M.storeResult(records,id(2),[],now);
- assert.equal(M.due(history,records,now,false).length,0);
- assert.deepEqual(M.manualRefresh(history,records,now),[id(1)]);
- M.storeResult(records,id(1),[],now);
- assert.deepEqual(M.manualRefresh(history,records,now),[id(1),id(2)]);
+test('3928 non-reservation history entries do not enter the scan queue; 142 reservations do',()=>{
+ const base=2000,r={},entries=Array.from({length:142},(_,i)=>booked(base+i,1));
+ const history=Array.from({length:3928},(_,i)=>({drama:item(10000+i,1),last_played_at:now}));
+ assert.equal(M.due(entries.concat(history),r,now,false).length,142);
+ assert.equal(M.batch(entries.concat(history),r,now).length,8);
+ M.storeResult(r,id(base),[item(base,1),item(base+1,2)],now);
+ assert.equal(M.stillDue(r,id(base+1),0,now),false);
+ M.storeFailure(r,id(base+2),now);
+ assert.ok(M.manualRefresh(entries,r,now).includes(id(base+2)));
 });

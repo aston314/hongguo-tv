@@ -406,7 +406,7 @@
   var radarRequest = null;
   var radarGeneration = 0;
   var reservationMode = 'online';
-  var mySeriesOwner=null, mySeriesRecords=Object.create(null), mySeriesTimer=null, mySeriesGeneration=0, mySeriesRequests=[], mySeriesForced=[], mySeriesBusy=false, mySeriesDirty=false, mySeriesSignature='', mySeriesDetailTarget='';
+  var mySeriesOwner=null, mySeriesRecords=Object.create(null), mySeriesTimer=null, mySeriesGeneration=0, mySeriesRequests=[], mySeriesForced=[], mySeriesBusy=false, mySeriesDirty=false, mySeriesSignature='', mySeriesDetailTarget='', mySeriesSnapshot=null, mySeriesSnapshotAt=0, mySeriesListError=false;
   var followView = 'reservations';
   var reservationCounts = { online: null, upcoming: null };
   var activeSearchQuery = '';
@@ -4536,7 +4536,6 @@
         updateSavedButtons();
         updateDetailProgress();
         if (isLibraryPage()) renderLibrary(true);
-        if(typeof mySeriesVisible==='function'&&mySeriesVisible()) {renderMySeries();scheduleMySeries(0);}
         return true;
       }).catch(function (error) { libraryError = localizedError(error, 'ui.recordInvalid', '记录读取失败'); if (isLibraryPage()) renderLibrary(true); return false; });
   }
@@ -4559,7 +4558,6 @@
           if (detailModalOpen && currentDetail && currentDetail.series_id === changedSeriesID) updateDetailActions();
           updateDetailProgress();
           if (isLibraryPage()) renderLibrary(!!quiet);
-          if(typeof mySeriesVisible==='function'&&mySeriesVisible()) {renderMySeries();scheduleMySeries(1000);}
           return true;
         });
     });
@@ -8715,6 +8713,11 @@
   function rememberReservationOverride(item, reserved) {
     var id = item && item.reservation_id;
     if (!id) return;
+    if(typeof resetMySeries==='function'){
+      Object.keys(mySeriesRecords).forEach(function(key){(mySeriesRecords[key].items||[]).forEach(function(row){if(row.reservation_id===id){row.reserved=!!reserved;mySeriesDirty=true;}});});
+      if(mySeriesDirty)saveMySeries();mySeriesSnapshot=null;mySeriesSnapshotAt=0;
+      if(mySeriesVisible()){stopMySeries();renderMySeries();scheduleMySeries(0);}
+    }
     if (typeof reservationRankStates !== 'undefined') reservationRankStates[id] = !!reserved;
     if (!reserved) { delete reservationOverrides[id]; return; }
     reservationOverrides[id] = {
@@ -9093,26 +9096,27 @@
     else { if (!newPager.loaded) loadNew(); else queueTailCheck(); }
     if (typeof refreshPagedViews === 'function') refreshPagedViews();
   }
-  // A separate, read-only discovery surface. History is the authority for
-  // membership, while official/reciprocal catalogs supply series identity.
+  // Discovery is scoped exclusively to the complete personal reservation lists.
+  // Never read or scan watching history for candidates.
   function mySeriesVisible(){return pageMode()==='follows'&&followView==='reservations'&&reservationMode==='series'&&!detailModalOpen&&!applicationInBackground&&!applicationHidden();}
   function mySeriesReady(){
     var owner=String(accountData&&accountData.profile&&accountData.profile.uid||'');
-    return libraryLoaded&&accountStatusInitialized&&String(libraryData.owner_id||'')===owner;
+    return !!(accountStatusInitialized&&accountData&&accountData.logged_in&&owner);
   }
   function mySeriesCache(){
-    var owner=String(libraryData.owner_id||'');
-    if(mySeriesOwner!==owner){mySeriesOwner=owner;mySeriesSignature='';try{mySeriesRecords=HongguoMySeries.load(localStorage.getItem('hongguo-my-series-v1'),owner);}catch(e){mySeriesRecords=Object.create(null);}}
-    var before=Object.keys(mySeriesRecords).length;mySeriesRecords=HongguoMySeries.prune(mySeriesRecords,libraryData.entries);if(Object.keys(mySeriesRecords).length!==before)saveMySeries();
+    var owner=String(accountData&&accountData.profile&&accountData.profile.uid||'');
+    if(mySeriesOwner!==owner){mySeriesOwner=owner;mySeriesSignature='';mySeriesSnapshot=null;mySeriesSnapshotAt=0;mySeriesListError=false;
+      try{localStorage.removeItem('hongguo-my-series-v1');mySeriesRecords=HongguoMySeries.load(localStorage.getItem('hongguo-reservation-series-v1'),owner);}catch(e){mySeriesRecords=Object.create(null);}}
+    if(mySeriesSnapshot){var before=Object.keys(mySeriesRecords).length;mySeriesRecords=HongguoMySeries.prune(mySeriesRecords,mySeriesSnapshot);if(Object.keys(mySeriesRecords).length!==before)saveMySeries();}
   }
-  function saveMySeries(){mySeriesDirty=false;try{localStorage.setItem('hongguo-my-series-v1',JSON.stringify({owner:mySeriesOwner,records:mySeriesRecords}));}catch(e){}}
+  function saveMySeries(){mySeriesDirty=false;try{localStorage.setItem('hongguo-reservation-series-v1',JSON.stringify({owner:mySeriesOwner,records:mySeriesRecords}));}catch(e){}}
   function stopMySeries(){
     if(mySeriesDirty)saveMySeries();
     clearTimeout(mySeriesTimer);mySeriesTimer=null;++mySeriesGeneration;
     mySeriesRequests.forEach(function(request){request.abort();});mySeriesRequests=[];mySeriesForced=[];mySeriesBusy=false;
   }
   function resetMySeries(){
-    stopMySeries();mySeriesOwner=null;mySeriesRecords=Object.create(null);mySeriesSignature='';
+    stopMySeries();mySeriesOwner=null;mySeriesRecords=Object.create(null);mySeriesSignature='';mySeriesSnapshot=null;mySeriesSnapshotAt=0;mySeriesListError=false;
     var grid=document.getElementById('my-series-grid');if(grid){var focused=grid.contains(document.activeElement);grid.innerHTML='';if(focused)goFocus(firstVisible('.reservation-tab.is-active')||activeSidebar());}
     var summary=document.getElementById('my-series-summary');if(summary)summary.textContent='';
   }
@@ -9120,25 +9124,26 @@
     var season=group.target.season_index||0, label=season?uiText('mySeries.season','第{count}季',{count:season}):group.target.label||uiText('modal.series','系列剧');
     var availableSummary=uiText('mySeries.availableCount','{count}季可看',{count:group.availableCount})+(group.upcomingCount?' · '+uiText('mySeries.upcomingCount','{count}季待上线',{count:group.upcomingCount}):'');
     if(group.state==='new')return [uiText('mySeries.new','新季可看'),availableSummary,'is-new'];
-    if(group.state==='progress')return [uiText('mySeries.resume','继续观看'),uiText('mySeries.resumeMeta','{season} · 第{episode}集',{season:label,episode:group.episode}),''];
-    if(group.state==='available')return [uiText('mySeries.available','未观看'),availableSummary,''];
-    if(group.state==='waiting')return [uiText('ui.upcoming','待上线'),label+' · '+(group.target.reserved?uiText('mySeries.reserved','已预约'):group.target.reservation_id?uiText('mySeries.reservable','可预约'):uiText('mySeries.notReservable','未开放预约')),'is-wait'];
-    if(group.state==='failed')return [uiText('mySeries.failed','更新失败'),uiText('mySeries.cached','保留上次系列记录'),'is-wait'];
-    if(group.state==='complete')return [uiText('mySeries.complete','已看完'),uiText('mySeries.allComplete','当前全部已看完'),'is-complete'];
-    return [uiText('ui.unavailable','暂不可播放'),uiText('mySeries.unavailable','暂时没有可看的新季'),'is-wait'];
+    return [uiText('mySeries.unreserved','未预约'),label+' · '+(group.target.reservation_id?uiText('mySeries.reservable','可预约'):uiText('mySeries.notReservable','未开放预约')),'is-wait'];
+  }
+  function mySeriesExcluded(item){
+    return !!(item.reservation_id&&(reservationPendingFor(item)||reservationOverrides[item.reservation_id]&&reservationOverrides[item.reservation_id].expires>Date.now()&&reservationOverrides[item.reservation_id].reserved));
   }
   function renderMySeries(){
     if(!mySeriesVisible())return;
     var grid=document.getElementById('my-series-grid'),empty=document.getElementById('my-series-empty'),summary=document.getElementById('my-series-summary'),refresh=document.getElementById('my-series-refresh');
     refresh.setAttribute('aria-busy',String(mySeriesBusy));refresh.querySelector('.action-button-label').textContent=mySeriesBusy?uiText('mySeries.checking','正在检查…'):uiText('mySeries.refresh','刷新系列剧');
-    if(!mySeriesReady()){grid.innerHTML='';mySeriesSignature='';summary.textContent=libraryError||uiText('mySeries.loadingHistory','正在读取观看记录…');empty.classList.add('is-hidden');return;}
-    mySeriesCache();var groups=HongguoMySeries.groups(libraryData.entries,mySeriesRecords),pending=Math.max(mySeriesForced.length,HongguoMySeries.due(libraryData.entries,mySeriesRecords,Date.now(),false).length);
-    var fresh=groups.filter(function(g){return g.state==='new';}).length;
+    if(!mySeriesReady()||!mySeriesSnapshot||mySeriesListError){
+      var hadFocus=grid.contains(document.activeElement);grid.innerHTML='';mySeriesSignature='';
+      summary.textContent=!accountStatusInitialized?uiText('mySeries.loadingReservations','正在读取预约…'):!mySeriesReady()?uiText('ui.reservationLoginHint','登录后查看你的预约'):mySeriesListError?uiText('mySeries.reservationFailed','预约列表读取失败，请重试'):uiText('mySeries.loadingReservations','正在读取预约…');
+      empty.classList.add('is-hidden');if(hadFocus)goFocus(refresh);return;
+    }
+    mySeriesCache();var groups=HongguoMySeries.groups(mySeriesSnapshot,mySeriesRecords,mySeriesExcluded),pending=Math.max(mySeriesForced.length,HongguoMySeries.due(mySeriesSnapshot,mySeriesRecords,Date.now(),false).length);
     var errors=Object.keys(mySeriesRecords).filter(function(id){return mySeriesRecords[id].errorAt;}).length;
-    summary.textContent=uiText('mySeries.summary','共{count}个系列 · {fresh}个系列有新季',{count:groups.length,fresh:fresh})+(pending? ' · '+uiText('mySeries.pending','{count}部待检查',{count:pending}):'')+(errors?' · '+uiText('mySeries.failedCount','{count}项检查失败',{count:errors}):'');
+    summary.textContent=uiText('mySeries.reservationSummary','{total}部预约 · {count}个系列有未预约新季',{total:mySeriesSnapshot.length,count:groups.length})+(pending? ' · '+uiText('mySeries.pending','{count}部待检查',{count:pending}):'')+(errors?' · '+uiText('mySeries.failedCount','{count}项检查失败',{count:errors}):'');
     var signature=JSON.stringify(groups.map(function(g){return [g.key,g.anchor.series_id,g.target.series_id,g.cover.title,g.cover.cover,g.count,mySeriesStatus(g)];}));
     empty.classList.toggle('is-hidden',!!groups.length||mySeriesBusy);
-    if(!groups.length&&!mySeriesBusy)renderRecordEmpty(empty,errors?uiText('mySeries.failed','更新失败'):uiText('mySeries.empty','暂无系列剧'),pending||errors?uiText('mySeries.retryHint','可刷新继续检查，已有记录不会丢失。'):uiText('mySeries.emptyHint','看过的短剧存在明确同系列关系后，将自动出现在这里。'),'seasons');
+    if(!groups.length&&!mySeriesBusy)renderRecordEmpty(empty,pending?uiText('mySeries.checking','正在检查…'):errors?uiText('mySeries.failed','更新失败'):uiText('mySeries.empty','暂无未预约新季'),pending||errors?uiText('mySeries.retryHint','可刷新继续检查，已有记录不会丢失。'):uiText('mySeries.emptyHint','已预约短剧有未预约的后续季时，将显示在这里。'),'seasons');
     if(signature===mySeriesSignature&&grid.children.length===groups.length)return;
     mySeriesSignature=signature;
     var focused=document.activeElement,focusKey=focused&&grid.contains(focused)&&focused.dataset.focus,scroll=followPage.scrollTop;
@@ -9166,32 +9171,47 @@
   }
   function refreshMySeries(force){
     if(!mySeriesVisible()||!mySeriesReady()||mySeriesBusy)return;
-    mySeriesCache();if(force)mySeriesForced=HongguoMySeries.manualRefresh(libraryData.entries,mySeriesRecords,Date.now());
-    var forcedBatch=mySeriesForced.length>0,due=forcedBatch?mySeriesForced.splice(0,8):HongguoMySeries.batch(libraryData.entries,mySeriesRecords,Date.now());
-    if(!due.length){renderMySeries();scheduleMySeries(60000);return;}
-    // Eight histories per pass, two concurrent metadata requests; never run
-    // while the user is playing, in another tab or in a season selector.
-    var selected=due.slice(0,8),generation=++mySeriesGeneration,epoch=accountEpoch,owner=mySeriesOwner,index=0,successes=0,watched=HongguoMySeries.history(libraryData.entries);
-    mySeriesBusy=true;renderMySeries();
+    mySeriesCache();
+    var generation=++mySeriesGeneration,epoch=accountEpoch,owner=mySeriesOwner;
+    mySeriesBusy=true;mySeriesListError=false;renderMySeries();
     function current(){return generation===mySeriesGeneration&&epoch===accountEpoch&&owner===mySeriesOwner&&mySeriesVisible();}
-    function fetchCatalog(id){
+    function read(url){
       if(!current())return Promise.reject(new Error('cancelled'));
       var request=new AbortController(),timeout=setTimeout(function(){request.abort();},12000);
       mySeriesRequests.push(request);
-      return fetchData('/api/v1/series/seasons?series_id='+encodeURIComponent(id),{signal:request.signal}).then(function(value){clearTimeout(timeout);mySeriesRequests=mySeriesRequests.filter(function(x){return x!==request;});return value;},function(error){clearTimeout(timeout);mySeriesRequests=mySeriesRequests.filter(function(x){return x!==request;});throw error;});
+      return fetchData(url,{signal:request.signal}).then(function(value){clearTimeout(timeout);mySeriesRequests=mySeriesRequests.filter(function(x){return x!==request;});return value;},function(error){clearTimeout(timeout);mySeriesRequests=mySeriesRequests.filter(function(x){return x!==request;});throw error;});
     }
-    function worker(){
-      if(!current()||index>=selected.length)return Promise.resolve();
-      var id=selected[index++];
-      if(!watched[id]||(!forcedBatch&&!HongguoMySeries.stillDue(mySeriesRecords,id,watched[id].last_played_at,Date.now())))return worker();
-      return HongguoMySeries.resolve(id,fetchCatalog).then(function(items){
-        if(!current())return;
-        HongguoMySeries.storeResult(mySeriesRecords,id,items,Date.now());mySeriesDirty=true;successes++;
-      },function(){if(current()){HongguoMySeries.storeFailure(mySeriesRecords,id,Date.now());mySeriesDirty=true;}}).then(function(){
-        if(!current())return;return worker();
-      });
-    }
-    Promise.all([worker(),worker()]).then(function(){if(generation!==mySeriesGeneration)return;mySeriesBusy=false;if(current()){if(mySeriesDirty)saveMySeries();renderMySeries();var pending=mySeriesForced.length||HongguoMySeries.due(libraryData.entries,mySeriesRecords,Date.now(),false).length;scheduleMySeries(pending&&successes?15000:60000);}});
+    var needSnapshot=force||!mySeriesSnapshot||Date.now()-mySeriesSnapshotAt>=5*60000;
+    var snapshotRead=needSnapshot?HongguoMySeries.readReservations(function(mode,offset,session){
+      var params={mode:mode,offset:String(offset)};if(session)params.session_id=session;
+      return read('/api/v1/lists/reservations?'+new URLSearchParams(params).toString()).then(function(data){if(current())updateReservationCounts(data);return data;});
+    }):Promise.resolve(mySeriesSnapshot);
+    var successes=0;
+    snapshotRead.then(function(items){
+      if(!current())return;
+      if(needSnapshot){mySeriesSnapshot=items;mySeriesSnapshotAt=Date.now();mySeriesCache();}
+      if(force)mySeriesForced=HongguoMySeries.manualRefresh(mySeriesSnapshot,mySeriesRecords,Date.now());
+      var forcedBatch=mySeriesForced.length>0,selected=forcedBatch?mySeriesForced.splice(0,8):HongguoMySeries.batch(mySeriesSnapshot,mySeriesRecords,Date.now()),index=0,booked=HongguoMySeries.reservations(mySeriesSnapshot);
+      renderMySeries();
+      function fetchCatalog(id){return read('/api/v1/series/seasons?series_id='+encodeURIComponent(id));}
+      function worker(){
+        if(!current()||index>=selected.length)return Promise.resolve();
+        var id=selected[index++];
+        if(!booked[id]||(!forcedBatch&&!HongguoMySeries.stillDue(mySeriesRecords,id,0,Date.now())))return worker();
+        return HongguoMySeries.resolve(id,fetchCatalog).then(function(items){
+          if(!current())return;
+          HongguoMySeries.storeResult(mySeriesRecords,id,items,Date.now());mySeriesDirty=true;successes++;
+        },function(){if(current()){HongguoMySeries.storeFailure(mySeriesRecords,id,Date.now());mySeriesDirty=true;}}).then(function(){if(current())return worker();});
+      }
+      return Promise.all([worker(),worker()]);
+    },function(){if(current()){mySeriesListError=true;mySeriesSnapshot=null;mySeriesSnapshotAt=0;}}).then(function(){
+      if(generation!==mySeriesGeneration)return;
+      mySeriesBusy=false;if(current()){
+        if(mySeriesDirty)saveMySeries();renderMySeries();
+        var pending=mySeriesSnapshot&&(mySeriesForced.length||HongguoMySeries.due(mySeriesSnapshot,mySeriesRecords,Date.now(),false).length);
+        scheduleMySeries(pending&&successes?15000:60000);
+      }
+    });
   }
 
   function renderReservations(mode, restoring) {
@@ -9645,12 +9665,8 @@
       if (seasonSwitchID === item.series_id) status = uiText('ui.switching', '正在切换…');
       if (seriesReservationID === item.reservation_id && seriesReservationRequest) status = uiText('ui.submittingReservation', '正在提交…');
       var statusNode=row.querySelector('.series-status');
-      if(detailModal.classList.contains('is-my-series')&&!playing&&!item.upcoming&&item.playable&&seasonSwitchID!==item.series_id){
-        if(entry&&entry.last_played_at&&HongguoMySeries.completed(entry,item))status=uiText('mySeries.complete','已看完');
-        else if(!entry||!entry.last_played_at)status=uiText('mySeries.start','开始观看');
-      }
-      statusNode.classList.toggle('is-new',detailModal.classList.contains('is-my-series')&&!playing&&item.playable&&!item.upcoming&&(!entry||!entry.last_played_at));
-      statusNode.classList.toggle('is-complete',detailModal.classList.contains('is-my-series')&&!!entry&&HongguoMySeries.completed(entry,item));
+      statusNode.classList.toggle('is-new',detailModal.classList.contains('is-my-series')&&!playing&&item.playable&&!item.upcoming&&item.series_id===mySeriesDetailTarget);
+      statusNode.classList.remove('is-complete');
       statusNode.classList.toggle('is-wait',detailModal.classList.contains('is-my-series')&&item.upcoming&&!item.reservation_id);
       statusNode.textContent = status;
       row.setAttribute('aria-busy', seasonSwitchID === item.series_id || seriesReservationID === item.reservation_id && !!seriesReservationRequest ? 'true' : 'false');
@@ -9715,7 +9731,10 @@
     seriesMessage(uiText('ui.readingSeries', '正在读取系列剧…'));
     getSeasonCatalog(seriesRootID).then(function (items) {
       if (!detailModalOpen || request.signal.aborted || generation !== seriesGeneration || epoch !== accountEpoch) return;
-      seriesItems = items; seriesLoaded = true;
+      seriesItems = detailModal.classList.contains('is-my-series')&&mySeriesSnapshot?items.map(function(item){
+        var reserved=mySeriesSnapshot.some(function(row){return row.series_id===item.series_id||item.reservation_id&&row.reservation_id===item.reservation_id;});
+        return reserved&&!item.reserved?Object.assign({},item,{reserved:true}):item;
+      }):items; seriesLoaded = true;
       var list = document.getElementById('detail-series-list'); list.innerHTML = '';
       seriesItems.forEach(function (item) {
         var row = document.createElement('button'); row.className = 'series-row'; row.dataset.seriesId = item.series_id; row.dataset.focus = 'series-' + item.series_id;
@@ -9726,7 +9745,7 @@
         var seasonMeta=item.subtitle||(item.episode_count?uiText('content.episodeCount','全{count}集',{count:item.episode_count}):'');
         if(detailModal.classList.contains('is-my-series')){
           if(item.upcoming&&!item.reservation_id)seasonMeta=[seasonMeta,uiText('mySeries.notReservable','未开放预约')].filter(Boolean).join(' · ');
-          else if(item.playable&&item.series_id===mySeriesDetailTarget&&!libraryEntry(item.series_id))seasonMeta=[seasonMeta,uiText('mySeries.available','未观看')].filter(Boolean).join(' · ');
+          else if(item.playable&&item.series_id===mySeriesDetailTarget&&!item.reserved)seasonMeta=[seasonMeta,uiText('mySeries.unreserved','未预约')].filter(Boolean).join(' · ');
         }
         setContentText(meta,[item.label,seasonMeta].filter(Boolean).join(' · '));
         copy.appendChild(title); copy.appendChild(meta);
@@ -10435,7 +10454,7 @@
   document.querySelectorAll('.reservation-tab').forEach(function (item) {
     item.addEventListener('click', function () { renderReservations(item.dataset.reservationMode); goFocus(item); });
   });
-  document.getElementById('my-series-refresh').addEventListener('click',function(){if(mySeriesBusy)return;if(!mySeriesReady()){loadLibrary().then(function(){if(mySeriesVisible()&&mySeriesReady())refreshMySeries(true);});return;}refreshMySeries(true);});
+  document.getElementById('my-series-refresh').addEventListener('click',function(){if(mySeriesBusy)return;if(!mySeriesReady()){if(accountStatusInitialized&&(!accountData||!accountData.logged_in))activatePage(document.querySelector('.side-item[data-page="account"]'));return;}refreshMySeries(true);});
   document.querySelectorAll('.library-tab').forEach(function (item) {
     item.addEventListener('click', function () { switchLibraryView(item.dataset.libraryView); });
   });

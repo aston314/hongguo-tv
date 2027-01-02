@@ -1,20 +1,57 @@
 (function(root,factory){var api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.HongguoMySeries=api;})(typeof window==='object'?window:this,function(){
   'use strict';
   var TTL=6*60*60*1000, ERROR_TTL=20*60*1000, DAY=24*60*60*1000;
-  // A negative lookup is useful evidence, but not permanent: a single drama
-  // can acquire another season later. Revisit recent negatives daily, older
-  // ones every three days rather than letting them swamp newly found series.
+  // A negative lookup is useful evidence, but not permanent: a reserved drama
+  // can acquire another season later. Revisit negatives daily or on explicit refresh.
   function interval(record,last,now){
     if(record.errorAt)return ERROR_TTL;
     if(record.items.length>=2)return TTL;
-    return now-Number(last)<30*DAY?DAY:3*DAY;
+    return DAY;
   }
   function isDue(record,last,now){return !record||now-(record.errorAt||record.checked||0)>=interval(record,last,now);}
   function valid(id){return typeof id==='string'&&/^[1-9][0-9]*$/.test(id);}
-  function history(entries){
+  function reservations(items){
     var map=Object.create(null);
-    (entries||[]).forEach(function(e){var id=e&&e.drama&&e.drama.series_id;if(valid(id)&&Number(e.last_played_at)>0&&(!map[id]||map[id].last_played_at<e.last_played_at))map[id]=e;});
+    (items||[]).forEach(function(item){if(item&&valid(item.series_id))map[item.series_id]=item;});
     return map;
+  }
+  // Only a complete traversal of both official personal-reservation lists
+  // can establish that a season has not been reserved. Never use history.
+  function readReservations(read){
+    var all=[],totals=Object.create(null);
+    function mode(which){
+      var seen=Object.create(null),pages=0,key=which==='online'?'online_total_count':'offline_total_count';
+      function page(offset,session){
+        if(++pages>64)return Promise.reject(Error('reservation page limit'));
+        return read(which,offset,session).then(function(result){
+          if(!result||!Array.isArray(result.items))throw Error('incomplete reservations');
+          ['online_total_count','offline_total_count'].forEach(function(k){
+            if(result[k]===undefined)return;
+            if(typeof result[k]!=='number'||!isFinite(result[k])||result[k]<0)throw Error('invalid reservation count');
+            if(totals[k]!==undefined&&totals[k]!==result[k])throw Error('reservation totals changed');
+            totals[k]=result[k];
+          });
+          result.items.forEach(function(item){
+            if(!item||!valid(item.series_id))throw Error('invalid reservation identity');
+            var identity=valid(item.reservation_id)?'reservation:'+item.reservation_id:'series:'+item.series_id;
+            if(seen[identity])throw Error('duplicate reservation');
+            seen[identity]=true;all.push(item);
+          });
+          if(result.has_more){
+            var next=Number(result.next_offset);
+            if(!result.items.length||!isFinite(next)||next<=offset)throw Error('reservation cursor stalled');
+            return page(next,result.session_id||session);
+          }
+          if(Object.keys(seen).length!==totals[key])throw Error('incomplete reservation count');
+        });
+      }
+      return page(0,'');
+    }
+    return mode('online').then(function(){return mode('upcoming');}).then(function(){
+      var ids=Object.create(null);
+      all.forEach(function(item){var identity=valid(item.reservation_id)?'reservation:'+item.reservation_id:'series:'+item.series_id;if(ids[identity])throw Error('reservation moved during reading');ids[identity]=true;});
+      return all;
+    });
   }
   function compact(item){
     if(!item||!valid(item.series_id))return null;
@@ -48,7 +85,7 @@
     });
   }
   function prune(records,entries){
-    var watched=history(entries),out=Object.create(null);
+    var watched=reservations(entries),out=Object.create(null);
     Object.keys(records||{}).forEach(function(id){var r=records[id];if(r&&(watched[id]||(r.items||[]).some(function(x){return watched[x.series_id];})))out[id]=r;});
     return out;
   }
@@ -56,35 +93,20 @@
     var found=null;Object.keys(records||{}).forEach(function(key){var r=records[key];if(key===id||has(r.items||[],id)){if(!found||r.checked>found.record.checked)found={key:key,record:r};}});return found;
   }
   function candidates(entries,records,now,force){
-    var watched=history(entries),list=[],covered=Object.create(null),byID=Object.create(null);
+    var watched=reservations(entries),list=[],covered=Object.create(null),byID=Object.create(null);
     Object.keys(records||{}).forEach(function(key){var r=records[key],ids=[key].concat((r.items||[]).map(function(x){return x.series_id;}));ids.forEach(function(id){if(!byID[id]||r.checked>byID[id].record.checked)byID[id]={key:key,record:r};});});
     Object.keys(watched).forEach(function(id){
-      var f=byID[id],r=f&&f.record,last=Number(watched[id].last_played_at),known=!!(r&&r.items.length>=2);
-      if((force&&known)||isDue(r,last,now))list.push({id:id,key:f&&f.key||id,time:r&&r.checked||0,last:last,known:known,priority:known?0:!r?1:r.errorAt?3:2});
+      var f=byID[id],r=f&&f.record,last=Number(watched[id].publish_time)||0,known=!!(r&&r.items.length>=2);
+      if(force||isDue(r,last,now))list.push({id:id,key:f&&f.key||id,time:r&&r.checked||0,last:last,known:known,priority:known?0:!r?(watched[id].is_multi_season||Number(watched[id].season_index)>0?1:2):r.errorAt?4:3});
     });
-    // Known series first, then never-checked histories newest first. Expired
-    // negatives and failed requests never starve unseen older histories.
-    list.sort(function(a,b){return a.priority-b.priority||(a.known||a.priority>1?a.time-b.time:0)||b.last-a.last||a.id.localeCompare(b.id);});
+    // Known series first, then explicit multi-season hints and unchecked reservations.
+    // Expired negatives and failures cannot starve unchecked reservations.
+    list.sort(function(a,b){return a.priority-b.priority||(a.known||a.priority>2?a.time-b.time:0)||b.last-a.last||a.id.localeCompare(b.id);});
     return list.filter(function(x){if(covered[x.key])return false;covered[x.key]=true;return true;});
   }
   function due(entries,records,now,force){return candidates(entries,records,now,force).map(function(x){return x.id;});}
   function knownRefresh(entries,records,now){return candidates(entries,records,now,true).filter(function(x){return x.known;}).map(function(x){return x.id;});}
-  function manualRefresh(entries,records,now){
-    var known=knownRefresh(entries,records,now),watched=history(entries);
-    // Retry a bounded number of failed histories immediately on explicit
-    // refresh (even during error cooldown); don't rescan thousands of fresh
-    // negatives. When everything is caught up and nothing is known, allow
-    // a deliberate recheck of the most recent negatives.
-    var failed=[],recent=[];
-    Object.keys(watched).forEach(function(id){
-      var record=records[id];if(!record||record.items.length>=2)return;
-      if(record.errorAt)failed.push(id);else recent.push(id);
-    });
-    function latest(a,b){return watched[b].last_played_at-watched[a].last_played_at;}
-    failed.sort(latest);recent.sort(latest);
-    if(!known.length&&!failed.length&&!due(entries,records,now,false).length)return recent.slice(0,8);
-    return known.concat(failed.slice(0,8));
-  }
+  function manualRefresh(entries,records,now){return due(entries,records,now,true);}
   function batch(entries,records,now){
     var all=candidates(entries,records,now,false),known=all.filter(function(x){return x.known;}),other=all.filter(function(x){return !x.known;});
     // Reserve discovery slots even when many known series expire together.
@@ -94,29 +116,27 @@
     return selected.map(function(x){return x.id;});
   }
   function stillDue(records,id,last,now){var f=freshest(records,id);return isDue(f&&f.record,last,now);}
-  function completed(entry,item){var total=Number(item.episode_count||entry&&entry.drama&&entry.drama.episode_count)||0;return !!(entry&&total>0&&Number(entry.episode)>=total);}
-  function nextEpisode(entry,item){if(!entry||!entry.episode)return 1;return entry.completed&&!completed(entry,item)?Number(entry.episode)+1:Number(entry.episode);}
-  function groups(entries,records){
-    var watched=history(entries),used=Object.create(null),out=[];
+    function groups(entries,records,excluded){
+    var booked=reservations(entries),reservedIDs=Object.create(null),used=Object.create(null),out=[];
+    (entries||[]).forEach(function(item){if(item&&item.reservation_id)reservedIDs[item.reservation_id]=true;});
     Object.keys(records||{}).sort(function(a,b){return records[b].checked-records[a].checked;}).forEach(function(key){
       var r=records[key],items=r.items||[];
-      if(items.length<2||items.some(function(x){return used[x.series_id];}))return;
-      var seen=items.filter(function(x){return watched[x.series_id];});if(!seen.length)return;
+      if(r.errorAt||items.length<2||items.some(function(x){return used[x.series_id];}))return;
+      var seen=items.filter(function(x){return booked[x.series_id]||reservedIDs[x.reservation_id];});
+      if(!seen.length)return;
       items.forEach(function(x){used[x.series_id]=true;});
-      var anchor=seen.slice().sort(function(a,b){return watched[b.series_id].last_played_at-watched[a.series_id].last_played_at;})[0];
-      var maxSeason=seen.reduce(function(n,x){return Math.max(n,x.season_index||0);},0);
-      var fresh=items.filter(function(x){return x.playable&&!watched[x.series_id]&&maxSeason>0&&x.season_index>maxSeason;})[0];
-      var resume=seen.filter(function(x){return x.playable&&!completed(watched[x.series_id],x);}).sort(function(a,b){return watched[b.series_id].last_played_at-watched[a.series_id].last_played_at;})[0];
-      var unwatched=items.filter(function(x){return x.playable&&!watched[x.series_id];})[0];
-      var waiting=items.filter(function(x){return x.upcoming;})[0];
-      var state=r.errorAt?'failed':fresh?'new':resume?'progress':unwatched?'available':waiting?'waiting':items.every(function(x){return x.playable&&completed(watched[x.series_id],x);})?'complete':'unavailable';
-      var target=fresh||resume||unwatched||waiting||anchor;
-      var availableCount=items.filter(function(x){return x.playable&&!watched[x.series_id];}).length;
-      var upcomingCount=items.filter(function(x){return x.upcoming;}).length;
-      out.push({key:items[0].series_id,cover:items[0],anchor:anchor,target:target,state:state,count:items.length,availableCount:availableCount,upcomingCount:upcomingCount,episode:resume&&nextEpisode(watched[resume.series_id],resume)||0,last:watched[anchor.series_id].last_played_at});
+      // Only later seasons with official season numbers. Earlier seasons,
+      // same-season duplicates, currently reserved items and disabled
+      // episodes do not get labeled as missed reservations.
+      var earliest=seen.reduce(function(n,x){return x.season_index>0?Math.min(n,x.season_index):n;},Infinity);
+      if(!isFinite(earliest))return;
+      var missing=items.filter(function(x){return x.season_index>earliest&&!booked[x.series_id]&&!reservedIDs[x.reservation_id]&&!x.reserved&&!(excluded&&excluded(x))&&(x.playable||x.upcoming);});
+      if(!missing.length)return;
+      var available=missing.filter(function(x){return x.playable;}),upcoming=missing.filter(function(x){return x.upcoming;});
+      var target=available[0]||upcoming[0],anchor=seen.filter(function(x){return x.season_index>0&&x.season_index<target.season_index;}).pop()||seen[0];
+      out.push({key:items[0].series_id,cover:items[0],anchor:anchor,target:target,state:available.length?'new':'waiting',count:items.length,availableCount:available.length,upcomingCount:upcoming.length});
     });
-    var order={new:0,progress:1,available:2,waiting:3,failed:4,unavailable:5,complete:6};
-    return out.sort(function(a,b){return order[a.state]-order[b.state]||b.last-a.last||a.key.localeCompare(b.key);});
+    return out.sort(function(a,b){return (a.state==='new'?0:1)-(b.state==='new'?0:1)||a.target.season_index-b.target.season_index||a.key.localeCompare(b.key);});
   }
   function storeResult(records,id,items,now){
     var prior=freshest(records,id);if(items.length<2&&prior&&prior.record.items.length>=2){prior.record.errorAt=now;return;}
@@ -129,5 +149,5 @@
   function load(raw,owner){
     try{var p=JSON.parse(raw||'null');if(!p||p.owner!==owner||!p.records)return Object.create(null);var out=Object.create(null);Object.keys(p.records).forEach(function(id){if(!valid(id))return;var r=p.records[id];if(!r||!Array.isArray(r.items))return;var items=validate(r.items.map(compact).filter(Boolean));out[id]={items:items.length>=2?items:[],checked:Number(r.checked)||0,errorAt:Number(r.errorAt)||0};});return out;}catch(e){return Object.create(null);}
   }
-  return {history:history,resolve:resolve,prune:prune,due:due,batch:batch,knownRefresh:knownRefresh,manualRefresh:manualRefresh,stillDue:stillDue,groups:groups,storeResult:storeResult,storeFailure:storeFailure,load:load,completed:completed,nextEpisode:nextEpisode};
+  return {reservations:reservations,readReservations:readReservations,resolve:resolve,prune:prune,due:due,batch:batch,knownRefresh:knownRefresh,manualRefresh:manualRefresh,stillDue:stillDue,groups:groups,storeResult:storeResult,storeFailure:storeFailure,load:load};
 });
