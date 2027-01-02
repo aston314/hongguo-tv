@@ -298,9 +298,15 @@
           <div class="reservation-tabs" data-focus-zone="reservationTabs" role="tablist" aria-label="预约状态" data-i18n-aria-label="reservation.status">
             <button type="button" class="reservation-tab is-active" data-reservation-mode="online" data-focus="reservation-online" role="tab" aria-selected="true" data-i18n="common.online">已上线</button>
             <button type="button" class="reservation-tab" data-reservation-mode="upcoming" data-focus="reservation-upcoming" role="tab" aria-selected="false" data-i18n="common.upcoming">待上线</button>
+            <button type="button" class="reservation-tab" data-reservation-mode="series" data-focus="reservation-series" role="tab" aria-selected="false" data-i18n="modal.series">系列剧</button>
           </div>
           <div class="calendar-list" id="reservation-list" data-focus-zone="reservationItems"></div>
           <div id="reservation-pagination" class="list-status" role="status"></div>
+          <div id="my-series-view" class="is-hidden">
+            <div class="my-series-tools"><span id="my-series-summary" role="status" aria-live="polite"></span><button type="button" class="library-toolbar-button my-series-refresh" id="my-series-refresh" data-focus="my-series-refresh" data-action-icon="true"><span class="action-button-content"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-retry" xlink:href="#icon-retry"></use></svg><span class="action-button-label" data-i18n="mySeries.refresh">刷新系列剧</span></span></button></div>
+            <div class="follow-grid my-series-grid" id="my-series-grid" data-focus-zone="mySeriesItems"></div>
+            <div id="my-series-empty" class="is-hidden"></div>
+          </div>
         </div>
       </section>
 
@@ -850,6 +856,7 @@
   <script src="/windows-wasm-player.js"></script>
   <script src="/ai-search.js"></script>
   <script src="/playback-buffer.js"></script>
+  <script src="/my-series.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

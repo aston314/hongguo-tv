@@ -1628,3 +1628,28 @@ html.android-shell .control-content > .control-label { position: relative; top: 
 .account-page #account-login-back { margin-top: .8rem; }
 
 .account-page.is-account-manager.is-account-guest .account-sync-card { display: none; }
+
+/* My series uses existing reservation tabs, poster cards and series detail. */
+.my-series-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; color:#a9a9b3; font-size:14px; }
+.my-series-tools .library-toolbar-button { min-height:36px; padding:0 12px; flex-shrink:0; }
+.my-series-grid { gap:22px 16px; align-items:start; }
+.my-series-badge { position:absolute; z-index:2; left:7px; top:7px; max-width:calc(100% - 14px); overflow:hidden; text-overflow:ellipsis; padding:4px 7px; background:rgba(21,21,28,.86); color:#e8e8ef; border-radius:5px; font-size:12px; font-weight:600; line-height:1.2; white-space:nowrap; }
+.my-series-badge.is-new { background:#f35d7b; color:#fff; }
+.my-series-badge.is-wait, .my-series-status.is-wait { color:#f2c69a; }
+.my-series-status.is-complete { color:#a9a9b3; }
+.detail-modal.is-my-series .series-status.is-new { color:#f58ca2; border-color:#f35d7b; }
+.detail-modal.is-my-series .series-status.is-complete { color:#a9a9b3; }
+@media (max-height:620px) {
+  .detail-modal.is-my-series #detail-series-panel { padding:8px 18px 12px; }
+  .detail-modal.is-my-series #detail-series-list { gap:7px; padding:4px; }
+  .detail-modal.is-my-series .series-row { min-height:72px; padding:5px 12px; border-radius:10px; }
+  .detail-modal.is-my-series .series-cover { flex-basis:40px; width:40px; height:56px; }
+  .detail-modal.is-my-series .series-title { font-size:18px; }
+  .detail-modal.is-my-series .series-meta { font-size:14px; margin-top:3px; }
+  .detail-modal.is-my-series .series-status { font-size:15px; padding:6px 10px; }
+}
+
+.detail-modal.is-my-series .series-status.is-wait {color:#f2c69a}
+@keyframes my-series-spin {to {transform:rotate(360deg)}}
+.my-series-refresh[aria-busy="true"] .action-button-content svg {animation:my-series-spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce) {.my-series-refresh[aria-busy="true"] .action-button-content svg {animation:none}}

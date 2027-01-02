@@ -313,3 +313,5 @@ html.tv-shell .radar-rank { font-size: 17px; }
 
 .legacy-flex-gap .search-reservation-row > * + * { margin-left: 14px; }
 .legacy-flex-gap #search-reservation-list > * + * { margin-top: 10px; }
+
+@media (max-height:620px) { .legacy-flex-gap .detail-modal.is-my-series .series-row + .series-row { margin-top:7px; } }

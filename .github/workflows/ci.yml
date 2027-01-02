@@ -125,6 +125,7 @@ jobs:
           node --check core/cmd/hongguotv/ui/account-scan.js
           node --check core/cmd/hongguotv/ui/reservation-confirmation.js
           node --check core/cmd/hongguotv/ui/reservation-search.js
+          node --check core/cmd/hongguotv/ui/my-series.js
           node --check core/cmd/hongguotv/ui/numeric-keypad.js
           node --check core/cmd/hongguotv/ui/number-input.js
           node --check core/cmd/hongguotv/ui/phone-search.js
@@ -144,6 +145,9 @@ jobs:
       - name: Verify reservation confirmation and localized rank retry
         timeout-minutes: 2
         run: node tests/reservation-browser.cjs
+      - name: Verify series discovery with history and remote focus
+        timeout-minutes: 2
+        run: node tests/my-series-browser.cjs
       - name: Verify radar and new-list remote recovery at 540p
         timeout-minutes: 2
         run: node tests/radar-retry-browser.cjs
