@@ -9,7 +9,7 @@ let ws;
 const http=require('node:http');const root=path.resolve(__dirname,'../core/cmd/hongguotv/ui');
 const ids=[1,2,3,4,5,6].map(n=>'100000000000000000'+n);let checks=0,active=0,peak=0,writes=0,originalReads=0,fail=false;
 const one=(i,season,title,upcoming=false)=>({series_id:ids[i],title,season_index:season,label:'第'+season+'季',episode_count:upcoming?0:20,playable:!upcoming,upcoming,vid:upcoming?'':String(100+i),cover:'/poster.svg',tags:['测试']});
-const a=[one(0,1,'山海归途'),one(1,2,'山海归途 第二季'),one(2,3,'山海归途 第三季',true)],b=[one(3,1,'春日有约'),one(4,2,'春日有约 第二季')],single=[one(5,1,'独立剧')];
+const a=[one(0,1,'山海归途'),one(1,2,'山海归途 第二季'),one(2,3,'山海归途 第三季',true)],b=[one(3,1,'春日有约：一个需要换行展示的长标题'),one(4,2,'春日有约 第二季')],single=[one(5,1,'独立剧')];
 const history=[{drama:a[0],last_played_at:90,episode:20,completed:true},{drama:b[0],last_played_at:80,episode:20,completed:true},{drama:single[0],last_played_at:70,episode:20,completed:true}];
 const server=http.createServer((req,res)=>{
  const p=new URL(req.url,'http://localhost');let data={};
@@ -47,7 +47,7 @@ const [width,height]=(process.env.MY_SERIES_SIZE||'960x540').split('x').map(Numb
 await c('Page.navigate',{url:endpoint+'/'});
 for(let i=0;i<100;i++){if(await ev('!!window.HongguoTV'))break;await delay(100);}
 await delay(500);
-
+if(process.env.MY_SERIES_SIDEBAR==='icons')await ev("document.querySelector('.sidebar-display-action[data-mode=icons]').click()");
 async function waitFor(x){for(let i=0;i<100;i++){if(await ev(x))return;await delay(100)}throw Error('Timeout '+x);}
 const focus=()=>ev('document.activeElement.dataset.focus'),key=k=>ev('window.HongguoTV.remoteKey('+k+',false)');
 await ev("document.querySelector('.side-item[data-page=follows]').click()");
@@ -58,6 +58,10 @@ await waitFor('document.querySelectorAll(".my-series-card").length===2&&!documen
 assert.equal(peak,2);assert.equal(checks,3);assert.equal(originalReads,before);assert.equal(writes,0);
 assert.equal(await ev('document.querySelector(".my-series-card").dataset.focus'),'my-series-'+ids[0]);
 assert.match(await ev('document.querySelector(".my-series-card").innerText'),/新季可看/);
+assert.match(await ev('document.querySelector(".my-series-card .my-series-status").textContent'),/1季可看 · 1季待上线/);
+assert.equal(await ev('getComputedStyle(document.querySelector("#reservation-list")).display'),"none");
+const listBounds=await ev('(()=>{let p=document.querySelector("#follow-page").getBoundingClientRect(),cards=[...document.querySelectorAll(".my-series-card")];return cards.map(n=>({bottom:n.querySelector(".my-series-status").getBoundingClientRect().bottom,clip:p.bottom}))})()');
+assert.ok(listBounds.every(x=>x.bottom<=x.clip), JSON.stringify(listBounds));
 await ev("document.querySelector('[data-reservation-mode=series]').focus()");await key(20);assert.equal(await focus(),'my-series-'+ids[0]);
 await key(23);await waitFor('document.querySelectorAll("#detail-series-list .series-row").length===3');
 await waitFor('document.activeElement.dataset.focus==="series-'+ids[1]+'"');

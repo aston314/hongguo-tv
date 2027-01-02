@@ -36,3 +36,53 @@ test('account cache is isolated, corrupt and cross-owner records discarded, unvi
  assert.equal(M.groups([{drama:item(1,1),favorite_at:now}],records).length,0);
  assert.equal(M.groups([entry(2,2,20)],records)[0].state,'available','older unseen season is not a new season'); 
 });
+
+test('large-watch-history scan prioritizes known series without starving newest discoveries, and negative cache expires more slowly',()=>{
+ const day=86400000, current=100*day, records={};
+ const history=[];
+ const positiveCount=15;
+ for(let i=0;i<positiveCount;i++){
+   const base=1000+i*2;
+   M.storeResult(records,id(base),[item(base,1),item(base+1,2)],current-7*3600000);
+   history.push(entry(base,1,20,current-i));
+ }
+ // Most recent unscanned dramas, then older ones. One recent negative
+ // and one old negative must not compete during their freshness window.
+ for(let i=1;i<=4000;i++)history.push(entry(10000+i,1,20,current-i));
+ M.storeResult(records,id(10001),[item(10001,1)],current-7*3600000);
+ M.storeResult(records,id(10002),[],current-7*3600000);
+ assert.equal(records[id(10001)].items.length,0);
+ const selected=M.batch(history,records,current);
+ assert.equal(selected.length,8);
+ assert.deepEqual(selected.slice(0,2),[id(1000),id(1002)]);
+ assert.deepEqual(selected.slice(2),[10003,10004,10005,10006,10007,10008].map(id));
+ assert.equal(M.knownRefresh(history,records,current).length,15);
+ assert.equal(M.due(history,records,current,false).length,4013);
+ assert.equal(M.stillDue(records,id(10001),current-1,current),false);
+ assert.equal(M.stillDue(records,id(10001),current-1,current+day),true);
+ assert.equal(M.stillDue(records,id(10001),current-31*day,current+day),false);
+ assert.equal(M.stillDue(records,id(10001),current-31*day,current+3*day),true);
+ // A newly discovered sibling does not require a duplicate lookup.
+ M.storeResult(records,id(10003),[item(10003,1),item(10004,2)],current);
+ assert.equal(M.stillDue(records,id(10004),current-4,current),false);
+ assert.equal(M.batch(history,records,current).includes(id(10004)),false);
+ // Even a failed older lookup must not delay never-checked recent histories.
+ M.storeFailure(records,id(10005),current-3600000);
+ assert.equal(M.batch(history,records,current).includes(id(10005)),false);
+});
+test('new-season card counts exactly unwatched playable and upcoming seasons, not already viewed or unavailable',()=>{
+ const all=[item(1,1),item(2,2),item(3,3),item(4,4,{upcoming:true,playable:false}),item(5,5,{playable:false})];
+ const records={};M.storeResult(records,id(1),all,now);
+ const g=M.groups([entry(1,1,20)],records)[0];assert.equal(g.availableCount,2);assert.equal(g.upcomingCount,1);assert.equal(g.target.series_id,id(2));
+ const resumed=M.groups([entry(1,1,20),entry(2,2,7)],records)[0];assert.equal(resumed.availableCount,1);assert.equal(resumed.target.series_id,id(3));
+ M.storeFailure(records,id(1),now+1);assert.equal(M.groups([entry(1,1,20)],records)[0].state,'failed');
+});
+
+test('explicit refresh immediately retries failed histories without revisiting the entire negative cache',()=>{
+ const records={};const history=[entry(1,1,20,now-1),entry(2,1,20,now-2)];
+ M.storeFailure(records,id(1),now);M.storeResult(records,id(2),[],now);
+ assert.equal(M.due(history,records,now,false).length,0);
+ assert.deepEqual(M.manualRefresh(history,records,now),[id(1)]);
+ M.storeResult(records,id(1),[],now);
+ assert.deepEqual(M.manualRefresh(history,records,now),[id(1),id(2)]);
+});

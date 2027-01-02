@@ -1,6 +1,15 @@
 (function(root,factory){var api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.HongguoMySeries=api;})(typeof window==='object'?window:this,function(){
   'use strict';
-  var TTL=6*60*60*1000, ERROR_TTL=20*60*1000;
+  var TTL=6*60*60*1000, ERROR_TTL=20*60*1000, DAY=24*60*60*1000;
+  // A negative lookup is useful evidence, but not permanent: a single drama
+  // can acquire another season later. Revisit recent negatives daily, older
+  // ones every three days rather than letting them swamp newly found series.
+  function interval(record,last,now){
+    if(record.errorAt)return ERROR_TTL;
+    if(record.items.length>=2)return TTL;
+    return now-Number(last)<30*DAY?DAY:3*DAY;
+  }
+  function isDue(record,last,now){return !record||now-(record.errorAt||record.checked||0)>=interval(record,last,now);}
   function valid(id){return typeof id==='string'&&/^[1-9][0-9]*$/.test(id);}
   function history(entries){
     var map=Object.create(null);
@@ -46,14 +55,45 @@
   function freshest(records,id){
     var found=null;Object.keys(records||{}).forEach(function(key){var r=records[key];if(key===id||has(r.items||[],id)){if(!found||r.checked>found.record.checked)found={key:key,record:r};}});return found;
   }
-  function due(entries,records,now,force){
+  function candidates(entries,records,now,force){
     var watched=history(entries),list=[],covered=Object.create(null),byID=Object.create(null);
     Object.keys(records||{}).forEach(function(key){var r=records[key],ids=[key].concat((r.items||[]).map(function(x){return x.series_id;}));ids.forEach(function(id){if(!byID[id]||r.checked>byID[id].record.checked)byID[id]={key:key,record:r};});});
-    Object.keys(watched).forEach(function(id){var f=byID[id],r=f&&f.record;if(force||!r||now-(r.errorAt||r.checked||0)>=(r.errorAt?ERROR_TTL:TTL))list.push({id:id,key:f&&f.key||id,time:r&&r.checked||0,last:watched[id].last_played_at});});
-    // A known series needs only one refresh, even if many seasons were watched.
-    list.sort(function(a,b){return a.time-b.time||b.last-a.last||a.id.localeCompare(b.id);});
-    return list.filter(function(x){if(covered[x.key])return false;covered[x.key]=true;return true;}).map(function(x){return x.id;});
+    Object.keys(watched).forEach(function(id){
+      var f=byID[id],r=f&&f.record,last=Number(watched[id].last_played_at),known=!!(r&&r.items.length>=2);
+      if((force&&known)||isDue(r,last,now))list.push({id:id,key:f&&f.key||id,time:r&&r.checked||0,last:last,known:known,priority:known?0:!r?1:r.errorAt?3:2});
+    });
+    // Known series first, then never-checked histories newest first. Expired
+    // negatives and failed requests never starve unseen older histories.
+    list.sort(function(a,b){return a.priority-b.priority||(a.known||a.priority>1?a.time-b.time:0)||b.last-a.last||a.id.localeCompare(b.id);});
+    return list.filter(function(x){if(covered[x.key])return false;covered[x.key]=true;return true;});
   }
+  function due(entries,records,now,force){return candidates(entries,records,now,force).map(function(x){return x.id;});}
+  function knownRefresh(entries,records,now){return candidates(entries,records,now,true).filter(function(x){return x.known;}).map(function(x){return x.id;});}
+  function manualRefresh(entries,records,now){
+    var known=knownRefresh(entries,records,now),watched=history(entries);
+    // Retry a bounded number of failed histories immediately on explicit
+    // refresh (even during error cooldown); don't rescan thousands of fresh
+    // negatives. When everything is caught up and nothing is known, allow
+    // a deliberate recheck of the most recent negatives.
+    var failed=[],recent=[];
+    Object.keys(watched).forEach(function(id){
+      var record=records[id];if(!record||record.items.length>=2)return;
+      if(record.errorAt)failed.push(id);else recent.push(id);
+    });
+    function latest(a,b){return watched[b].last_played_at-watched[a].last_played_at;}
+    failed.sort(latest);recent.sort(latest);
+    if(!known.length&&!failed.length&&!due(entries,records,now,false).length)return recent.slice(0,8);
+    return known.concat(failed.slice(0,8));
+  }
+  function batch(entries,records,now){
+    var all=candidates(entries,records,now,false),known=all.filter(function(x){return x.known;}),other=all.filter(function(x){return !x.known;});
+    // Reserve discovery slots even when many known series expire together.
+    var selected=known.slice(0,other.length?2:8);
+    selected=selected.concat(other.slice(0,8-selected.length));
+    if(selected.length<8&&other.length)selected=selected.concat(known.slice(2,2+8-selected.length));
+    return selected.map(function(x){return x.id;});
+  }
+  function stillDue(records,id,last,now){var f=freshest(records,id);return isDue(f&&f.record,last,now);}
   function completed(entry,item){var total=Number(item.episode_count||entry&&entry.drama&&entry.drama.episode_count)||0;return !!(entry&&total>0&&Number(entry.episode)>=total);}
   function nextEpisode(entry,item){if(!entry||!entry.episode)return 1;return entry.completed&&!completed(entry,item)?Number(entry.episode)+1:Number(entry.episode);}
   function groups(entries,records){
@@ -71,7 +111,9 @@
       var waiting=items.filter(function(x){return x.upcoming;})[0];
       var state=r.errorAt?'failed':fresh?'new':resume?'progress':unwatched?'available':waiting?'waiting':items.every(function(x){return x.playable&&completed(watched[x.series_id],x);})?'complete':'unavailable';
       var target=fresh||resume||unwatched||waiting||anchor;
-      out.push({key:items[0].series_id,cover:items[0],anchor:anchor,target:target,state:state,count:items.length,episode:resume&&nextEpisode(watched[resume.series_id],resume)||0,last:watched[anchor.series_id].last_played_at});
+      var availableCount=items.filter(function(x){return x.playable&&!watched[x.series_id];}).length;
+      var upcomingCount=items.filter(function(x){return x.upcoming;}).length;
+      out.push({key:items[0].series_id,cover:items[0],anchor:anchor,target:target,state:state,count:items.length,availableCount:availableCount,upcomingCount:upcomingCount,episode:resume&&nextEpisode(watched[resume.series_id],resume)||0,last:watched[anchor.series_id].last_played_at});
     });
     var order={new:0,progress:1,available:2,waiting:3,failed:4,unavailable:5,complete:6};
     return out.sort(function(a,b){return order[a.state]-order[b.state]||b.last-a.last||a.key.localeCompare(b.key);});
@@ -81,11 +123,11 @@
     // Replace overlapping verified snapshots; do not let stale siblings
     // reintroduce an obsolete membership or duplicate a group.
     Object.keys(records).forEach(function(k){if(k===id||has(records[k].items||[],id)||items.some(function(x){return has(records[k].items||[],x.series_id);}))delete records[k];});
-    records[id]={items:items,checked:now,errorAt:0};
+    records[id]={items:items.length>=2?items:[],checked:now,errorAt:0};
   }
   function storeFailure(records,id,now){var f=freshest(records,id);if(f)f.record.errorAt=now;else records[id]={items:[],checked:0,errorAt:now};}
   function load(raw,owner){
-    try{var p=JSON.parse(raw||'null');if(!p||p.owner!==owner||!p.records)return Object.create(null);var out=Object.create(null);Object.keys(p.records).forEach(function(id){if(!valid(id))return;var r=p.records[id];if(!r||!Array.isArray(r.items))return;out[id]={items:validate(r.items.map(compact).filter(Boolean)),checked:Number(r.checked)||0,errorAt:Number(r.errorAt)||0};});return out;}catch(e){return Object.create(null);}
+    try{var p=JSON.parse(raw||'null');if(!p||p.owner!==owner||!p.records)return Object.create(null);var out=Object.create(null);Object.keys(p.records).forEach(function(id){if(!valid(id))return;var r=p.records[id];if(!r||!Array.isArray(r.items))return;var items=validate(r.items.map(compact).filter(Boolean));out[id]={items:items.length>=2?items:[],checked:Number(r.checked)||0,errorAt:Number(r.errorAt)||0};});return out;}catch(e){return Object.create(null);}
   }
-  return {history:history,resolve:resolve,prune:prune,due:due,groups:groups,storeResult:storeResult,storeFailure:storeFailure,load:load,completed:completed,nextEpisode:nextEpisode};
+  return {history:history,resolve:resolve,prune:prune,due:due,batch:batch,knownRefresh:knownRefresh,manualRefresh:manualRefresh,stillDue:stillDue,groups:groups,storeResult:storeResult,storeFailure:storeFailure,load:load,completed:completed,nextEpisode:nextEpisode};
 });

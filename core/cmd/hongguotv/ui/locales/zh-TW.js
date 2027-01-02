@@ -2,6 +2,8 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-TW'] = {
+    "mySeries.availableCount": "{count}季可看",
+    "mySeries.upcomingCount": "{count}季待上線",
     "mySeries.refresh": "重新整理系列劇",
     "mySeries.season": "第{count}季",
     "mySeries.new": "新季可看",

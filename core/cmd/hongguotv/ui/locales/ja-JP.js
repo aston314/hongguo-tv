@@ -2,6 +2,8 @@
   'use strict';
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['ja-JP'] = {
+    "mySeries.availableCount": "視聴可能{count}季",
+    "mySeries.upcomingCount": "配信予定{count}季",
     "mySeries.refresh": "シリーズを更新",
     "mySeries.season": "シーズン{count}",
     "mySeries.new": "新シーズン",

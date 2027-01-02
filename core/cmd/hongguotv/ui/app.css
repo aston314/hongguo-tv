@@ -1630,8 +1630,9 @@ html.android-shell .control-content > .control-label { position: relative; top: 
 .account-page.is-account-manager.is-account-guest .account-sync-card { display: none; }
 
 /* My series uses existing reservation tabs, poster cards and series detail. */
-.my-series-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; color:#a9a9b3; font-size:14px; }
-.my-series-tools .library-toolbar-button { min-height:36px; padding:0 12px; flex-shrink:0; }
+.reservations-view.is-series .reservation-tabs { margin-bottom:10px; }
+.my-series-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; color:#a9a9b3; font-size:14px; }
+.my-series-tools .library-toolbar-button { min-height:34px; padding:0 12px; flex-shrink:0; }
 .my-series-grid { gap:22px 16px; align-items:start; }
 .my-series-badge { position:absolute; z-index:2; left:7px; top:7px; max-width:calc(100% - 14px); overflow:hidden; text-overflow:ellipsis; padding:4px 7px; background:rgba(21,21,28,.86); color:#e8e8ef; border-radius:5px; font-size:12px; font-weight:600; line-height:1.2; white-space:nowrap; }
 .my-series-badge.is-new { background:#f35d7b; color:#fff; }

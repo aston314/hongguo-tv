@@ -5,6 +5,8 @@
   // without changing the UI or the focus model.
   root.HongguoLocales = root.HongguoLocales || {};
   root.HongguoLocales['zh-CN'] = {
+    "mySeries.availableCount": "{count}季可看",
+    "mySeries.upcomingCount": "{count}季待上线",
     "mySeries.refresh": "刷新系列剧",
     "mySeries.season": "第{count}季",
     "mySeries.new": "新季可看",
